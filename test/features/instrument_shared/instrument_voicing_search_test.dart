@@ -330,6 +330,95 @@ void main() {
     );
   }
 
+  testWidgets('Shapes places a moveable shape and slides it along the neck', (
+    tester,
+  ) async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    await _pumpSearch(
+      tester,
+      container,
+      guitar: true,
+      size: const Size(390, 800),
+    );
+    await tester.tap(find.byKey(const Key('voicingsShapes')));
+    await tester.pumpAndSettle();
+    final selectors = find.byType(DropdownButton<String>);
+    tester.widget<DropdownButton<String>>(selectors.last).onChanged!('add9');
+    await tester.pumpAndSettle();
+    expect(
+      _text(tester, 'voicingResultCount'),
+      '3 moveable shapes · tap to place',
+    );
+    final first = tester.widget<ChordDiagram>(find.byType(ChordDiagram).first);
+    expect(first.labels, ['3', '9', '5', '3', 'R', null]);
+    VoidCallback? slide(String key) =>
+        tester.widget<IconButton>(find.byKey(Key(key))).onPressed;
+    // Slide controls are visible from the start, inactive until a placement.
+    expect(slide('shapeSlideUp'), isNull);
+    expect(slide('shapeSlideDown'), isNull);
+
+    String board() {
+      final cells = container.read(fretboardProvider).selectedCells;
+      return [
+        for (var string = 5; string >= 0; string--)
+          cells
+                  .where((cell) => cell.stringIndex == string)
+                  .map((cell) => '${cell.fret}')
+                  .firstOrNull ??
+              'x',
+      ].join(' ');
+    }
+
+    await tester.tap(find.byType(ChordDiagram).first);
+    await tester.pumpAndSettle();
+    expect(board(), 'x 3 2 0 3 0');
+    expect(find.text('✓ Applied'), findsOneWidget);
+    expect(_text(tester, 'voicingResultCount'), 'Cadd9 · C shape · fret 3');
+
+    await tester.tap(find.byKey(const Key('shapeSlideUp')));
+    await tester.pumpAndSettle();
+    expect(board(), 'x 4 3 1 4 1');
+    expect(_text(tester, 'voicingResultCount'), 'C#add9 · C shape · fret 4');
+    expect(container.read(activeChordProvider), (root: 'C#', quality: 'add9'));
+    expect(container.read(fretboardChordCommittedProvider), isTrue);
+    expect(tester.widget<DropdownButton<String>>(selectors.first).value, 'C#');
+    expect(find.text('✓ Applied'), findsOneWidget);
+
+    // The C shape needs two frets below its root, so fret 3 is its floor.
+    await tester.tap(find.byKey(const Key('shapeSlideDown')));
+    await tester.pumpAndSettle();
+    expect(board(), 'x 3 2 0 3 0');
+    expect(slide('shapeSlideDown'), isNull);
+    expect(slide('shapeSlideUp'), isNotNull);
+
+    // A manual edit ends the slide; the board is the user's again.
+    container.read(fretboardProvider.notifier).toggleCell(0, 5, 'A');
+    container.read(fretboardManualEditProvider.notifier).state++;
+    await tester.pumpAndSettle();
+    expect(
+      _text(tester, 'voicingResultCount'),
+      '3 moveable shapes · tap to place',
+    );
+    expect(slide('shapeSlideUp'), isNull);
+    expect(find.text('✓ Applied'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('Shapes is a guitar-only mode', (tester) async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    await _pumpSearch(
+      tester,
+      container,
+      guitar: false,
+      size: const Size(390, 800),
+    );
+    expect(find.byKey(const Key('voicingsShapes')), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets(
     'pending detected chord selects By chord without applying notes',
     (tester) async {

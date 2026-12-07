@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:muzician/models/fretboard.dart';
 import 'package:muzician/schema/rules/instrument_voicing_search_rules.dart';
 import 'package:muzician/utils/note_utils.dart';
 
@@ -116,6 +117,79 @@ void main() {
 
   group('generateFretboardChordVoicings', () {
     final standardStringMidis = [64, 59, 55, 50, 45, 40];
+
+    List<String> firstShapes(
+      String root,
+      String quality, {
+      int count = 1,
+      int capo = 0,
+    }) =>
+        generateFretboardChordVoicings(
+              root: root,
+              quality: quality,
+              stringMidis: standardStringMidis,
+              capo: capo,
+              numFrets: 24,
+            )
+            .take(count)
+            .map((v) => v.positions.reversed.map((f) => f ?? 'x').join(' '))
+            .toList();
+
+    test('presents the common shapes first', () {
+      // Open chords lead, then the moveable shapes by popularity and
+      // position, then the same shapes an octave higher.
+      expect(firstShapes('C', '', count: 6), [
+        'x 3 2 0 1 0',
+        'x 3 5 5 5 3',
+        '8 10 10 9 8 8',
+        'x x 10 12 13 12',
+        '8 7 5 5 5 8',
+        'x 15 17 17 17 15',
+      ]);
+      expect(firstShapes('G', ''), ['3 2 0 0 0 3']);
+      expect(firstShapes('A', 'm'), ['x 0 2 2 1 0']);
+      expect(firstShapes('E', '7'), ['0 2 0 1 0 0']);
+      expect(firstShapes('F', ''), ['1 3 3 2 1 1']);
+      expect(firstShapes('B', '', count: 2), ['x 2 4 4 4 2', '7 9 9 8 7 7']);
+      expect(firstShapes('C', 'add9'), ['x 3 2 0 3 0']);
+      expect(firstShapes('F', 'maj7'), ['x x 3 2 1 0']);
+      // With a capo, shapes that ring the capo strings count as open.
+      expect(firstShapes('D', '', capo: 2), ['x 5 4 2 3 2']);
+    });
+
+    test('orders playable root-position shapes before uncommon voicings', () {
+      final voicings = generateFretboardChordVoicings(
+        root: 'C',
+        quality: '',
+        stringMidis: standardStringMidis,
+        capo: 0,
+        numFrets: 24,
+      );
+      int bassPc(ChordVoicing v) =>
+          [
+            for (var i = 0; i < v.positions.length; i++)
+              if (v.positions[i] case final fret?)
+                standardStringMidis[i] + fret,
+          ].reduce((a, b) => a < b ? a : b) %
+          12;
+      final firstInversion = voicings.indexWhere((v) => bassPc(v) != 0);
+      final lastRootPosition = voicings.lastIndexWhere((v) => bassPc(v) == 0);
+      expect(firstInversion, greaterThan(0));
+      // Inversions only appear after the playable root-position shapes; the
+      // tail still contains root-position shapes that need five fingers.
+      expect(
+        voicings.take(firstInversion).every((v) => bassPc(v) == 0),
+        isTrue,
+      );
+      expect(lastRootPosition, greaterThan(firstInversion));
+      // C/E with the open low E string is no longer the first result.
+      expect(
+        voicings.indexWhere(
+          (v) => v.positions.reversed.join(',') == '0,3,2,0,1,0',
+        ),
+        greaterThan(firstInversion - 1),
+      );
+    });
 
     test('searches the complete configured fret range deterministically', () {
       final first = generateFretboardChordVoicings(

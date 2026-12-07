@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- Fretboard: **Shapes** in Voicings lists the moveable shapes for a chord type (E, A, D, C and G shapes, compact and power shapes, for all 17 chord types), each labelled with its root string and chord degrees. Tap one to place it at the chosen root, then slide it along the neck with ◀ ▶: the chord name follows. Shapes adapt to the tuning and capo.
 - Writer: **Import** in the Writer menu reads a `muzician-exchange` v1 file, validates it against the bundled schema, and creates a new project from it — no project needs to be open — with the file's tempo, key, sections and chords; sub-bar chords play on their own beats and keep the names and Roman numerals written in the file.
 - Writer: imported chords are saved to the project's Harmony library as Fretboard and Piano shapes, and each chord of an imported bar, including sub-bar ones, opens in the Fretboard (with its tuning, capo and frets) or the Piano.
 - Feedback capture: a composer in Settings, or a shake on a phone or tablet, sending the message with app version, platform, OS version, screen, locale and the tab you were on. Delivery goes through Firestore with create-only rules; nothing is readable back.
@@ -17,6 +18,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- Fretboard: **By chord** and **From notes** list the most common shapes first: open chords, then the moveable barre shapes, then playable root-position shapes, and inversions and shapes needing more than four fingers last.
 - The Song workspace is gone. The Writer keeps the playback harness, the audio clip sink and the saves, and persisted Song data is discarded during hydration.
 
 ### Fixed

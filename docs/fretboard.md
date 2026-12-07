@@ -39,7 +39,7 @@ controls at enlarged text sizes.
 | Tab | Controls |
 | --- | --- |
 | Notes | Selected pitch classes, chord detection, compatible scales and Clear |
-| Voicings | From notes / By chord search and a horizontal native-diagram carousel |
+| Voicings | From notes / By chord / Shapes search and a horizontal native-diagram carousel |
 | Setup | Tuning and capo; Clear all selections remains a secondary action |
 
 ### Voicing search
@@ -62,7 +62,26 @@ controls at enlarged text sizes.
   applying does not rewrite search criteria, change result order or reset the
   horizontal carousel. Explicit **By chord** choices retain key-conflict
   confirmation before applying.
-- Selecting a detected chord opens By chord in the existing inline picker.
+- **Shapes** lists the moveable shapes for the chosen chord type, from a
+  curated library covering every chord type: E, A, D, C and G shapes,
+  compact shapes and power chords. Each card names the shape and its root
+  string and labels every dot with its chord degree (R, ♭3, 3, 5, ♭7, 9…).
+  Cards show each shape at its lowest position for the chosen root; a shape
+  that cannot fit the tuning, capo or fret range is left out. Tapping a card
+  places it on the board.
+- The ◀ ▶ buttons on the line above the cards slide the placed shape one fret
+  down or up the neck. The chord root, the root selector and the line's
+  label (`Cadd9 · C shape · fret 3`) follow; a button is disabled when the
+  next fret would leave the board or put a note behind the nut or capo.
+  Sliding is an explicit choice and keeps the project-key confirmation. A
+  manual edit on the board ends the slide.
+- Shapes are stored as intervals above the root string, so they slide to any
+  root and adapt to other tunings: a retuned string moves its note to the fret
+  that keeps the same interval (Drop D turns the E shape's low strings into a
+  one-finger barre). A placement must fit the four-fret hand span. At the nut,
+  the CAGED shapes are the open chords.
+- Selecting a detected chord opens By chord in the existing inline picker,
+  or keeps Shapes when it is open.
   Empty selection and no-result states explain what to change; the filter is
   never silently relaxed.
 
@@ -70,6 +89,21 @@ Generation uses every supported root/quality. Guitar results cover the configure
 physical fret range, requiring every chord tone within a four-fret hand span
 plus open/capo strings. Muted inner strings are allowed; results are generated
 shapes, not finger-assignment guarantees. There is no arbitrary 24-result cap.
+
+Guitar results are ordered most common first:
+
+1. Placements of the moveable-shape library: open chords (shapes that ring an
+   open or capo string) first, then each shape's lowest placement before its
+   higher octave, then the more common shape families, then lower position.
+2. Root in the bass, no muted inner string, playable with four fingers (a
+   barre counts once when every string under it is fretted).
+3. Other shapes playable with four fingers: inversions and inner mutes.
+4. Shapes needing more than four fingers.
+
+Within tiers 2–4, fuller shapes and lower positions come first. For C this puts
+`x32010`, then the A shape at 3 and the E shape at 8, ahead of C/E with the
+open low E. Cards are unchanged; only their order is. From notes interleaves
+each chord's ordered list as before.
 
 Notes Clear deselects notes; Setup Clear all stays in the workspace. Project-key
 changes keep their existing confirmation flow. Root/quality controls adapt to
@@ -155,8 +189,11 @@ custom Save names and exact Harmony labels stay literal and unchanged.
 - `lib/features/fretboard/fretboard.dart`: native board, pointer guard,
   one-shot scroll-to-fret and immutable painter palette.
 - `chord_voicing_picker.dart` / `chord_diagram.dart`: search/application state
-  and centered native mini-diagrams with balanced string-grid margins. Shared voicing rules live in
-  `lib/schema/rules/instrument_voicing_search_rules.dart`.
+  and centered native mini-diagrams with balanced string-grid margins and
+  optional chord-degree labels. Shared voicing rules and the common-first
+  ordering live in `lib/schema/rules/instrument_voicing_search_rules.dart`;
+  the moveable-shape library, placement and degree labels in
+  `lib/schema/rules/moveable_shape_rules.dart`.
 - `capo_control.dart`, `tuning_selector.dart`, `fretboard_save_panel.dart`:
   instrument settings and Save browser integration.
 - `lib/models/fretboard.dart`, `lib/schema/rules/fretboard_rules.dart`,

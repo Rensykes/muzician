@@ -29,6 +29,10 @@ class ChordDiagram extends StatelessWidget {
   final bool isSelected;
   final VoidCallback onPress;
 
+  /// Optional chord-degree label per string index (R, 3, ♭7…), drawn inside
+  /// fretted dots and in place of the open-string mark.
+  final List<String?>? labels;
+
   const ChordDiagram({
     super.key,
     required this.voicing,
@@ -36,6 +40,7 @@ class ChordDiagram extends StatelessWidget {
     required this.openNotes,
     required this.isSelected,
     required this.onPress,
+    this.labels,
   });
 
   @override
@@ -65,6 +70,7 @@ class ChordDiagram extends StatelessWidget {
             voicing: voicing,
             rootNote: rootNote,
             openNotes: openNotes,
+            labels: labels,
           ),
         ),
       ),
@@ -77,13 +83,21 @@ class _ChordDiagramPainter extends CustomPainter {
   final ChordVoicing voicing;
   final String? rootNote;
   final List<String> openNotes;
+  final List<String?>? labels;
 
   _ChordDiagramPainter({
     required this.colors,
     required this.voicing,
     this.rootNote,
     required this.openNotes,
+    this.labels,
   });
+
+  String? _labelFor(int stringIndex) {
+    final values = labels;
+    if (values == null || stringIndex >= values.length) return null;
+    return values[stringIndex];
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -158,7 +172,7 @@ class _ChordDiagramPainter extends CustomPainter {
         final isRoot = rootNote != null && openNote == rootNote;
         final tp = TextPainter(
           text: TextSpan(
-            text: '○',
+            text: _labelFor(si) ?? '○',
             style: TextStyle(
               color: isRoot ? colors.sky : colors.textSecondary,
               fontSize: 10,
@@ -178,7 +192,27 @@ class _ChordDiagramPainter extends CustomPainter {
                 openNotes[si] == rootNote)
             ? colors.sky
             : colors.violet;
-        canvas.drawCircle(Offset(cx, cy), _fg * 0.32, Paint()..color = fill);
+        final label = _labelFor(si);
+        canvas.drawCircle(
+          Offset(cx, cy),
+          _fg * (label == null ? 0.32 : 0.42),
+          Paint()..color = fill,
+        );
+        if (label != null) {
+          final tp = TextPainter(
+            text: TextSpan(
+              text: label,
+              style: TextStyle(
+                color: colors.onAccent,
+                fontSize: label.length > 2 ? 5.5 : 7,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            textDirection: TextDirection.ltr,
+          )..layout();
+          tp.paint(canvas, Offset(cx - tp.width / 2, cy - tp.height / 2));
+          tp.dispose();
+        }
       }
     }
     canvas.restore();
@@ -189,5 +223,6 @@ class _ChordDiagramPainter extends CustomPainter {
       old.colors != colors ||
       old.voicing != voicing ||
       old.rootNote != rootNote ||
-      old.openNotes != openNotes;
+      old.openNotes != openNotes ||
+      old.labels != labels;
 }
