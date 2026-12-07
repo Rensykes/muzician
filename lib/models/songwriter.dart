@@ -59,6 +59,11 @@ class ChordSegment {
   /// pitch classes, stacked upward from octave 4.
   final List<int> midiNotes;
 
+  /// Harmony library saves of this chord, at most one per instrument (an
+  /// imported chord's Fretboard and Piano shapes). The one matching its lane's
+  /// instrument is canonical for playback.
+  final List<String> librarySaveIds;
+
   const ChordSegment({
     required this.id,
     required this.startTick,
@@ -70,6 +75,7 @@ class ChordSegment {
     this.romanNumeral,
     this.saveId,
     this.midiNotes = const [],
+    this.librarySaveIds = const [],
   });
 
   ChordSegment copyWith({
@@ -82,6 +88,7 @@ class ChordSegment {
     String? romanNumeral,
     String? saveId,
     List<int>? midiNotes,
+    List<String>? librarySaveIds,
     bool clearRomanNumeral = false,
     bool clearSaveId = false,
   }) => ChordSegment(
@@ -97,6 +104,7 @@ class ChordSegment {
         : (romanNumeral ?? this.romanNumeral),
     saveId: clearSaveId ? null : (saveId ?? this.saveId),
     midiNotes: midiNotes ?? this.midiNotes,
+    librarySaveIds: librarySaveIds ?? this.librarySaveIds,
   );
 
   Map<String, dynamic> toJson() => {
@@ -110,6 +118,7 @@ class ChordSegment {
     'romanNumeral': romanNumeral,
     'saveId': saveId,
     if (midiNotes.isNotEmpty) 'midiNotes': midiNotes,
+    if (librarySaveIds.isNotEmpty) 'librarySaveIds': librarySaveIds,
   };
 
   factory ChordSegment.fromJson(Map<String, dynamic> json) => ChordSegment(
@@ -126,6 +135,9 @@ class ChordSegment {
     saveId: json['saveId'] as String?,
     midiNotes:
         (json['midiNotes'] as List?)?.map((e) => e as int).toList() ?? const [],
+    librarySaveIds:
+        (json['librarySaveIds'] as List?)?.map((e) => e as String).toList() ??
+        const [],
   );
 }
 

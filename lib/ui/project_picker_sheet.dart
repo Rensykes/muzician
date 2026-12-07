@@ -196,8 +196,10 @@ Future<WriterProjectCreationResult?> showWriterProjectCreationFlow(
 /// Creates a Writer project, asking what to do with the outgoing session when
 /// it differs from its bound Save and showing a dialog when creation fails.
 ///
-/// [projectConfig] and [initialSession] let a caller open the new project with
-/// its own tempo / metre / key and Writer content, as an import does.
+/// [projectConfig], [initialSession] and [initialLibrary] let a caller open the
+/// new project with its own tempo / metre / key, Writer content and saves, as
+/// an import does; an import also passes [requireSelectedProject] false, since
+/// it does not need a project to start from.
 Future<WriterProjectCreationResult?> createWriterProjectWithPrompts(
   BuildContext context,
   WidgetRef ref, {
@@ -205,6 +207,8 @@ Future<WriterProjectCreationResult?> createWriterProjectWithPrompts(
   required HarmonyLaneInstrument defaultHarmonyInstrument,
   ProjectConfig? projectConfig,
   SongwriterProjectSnapshot? initialSession,
+  WriterProjectLibrarySeed? initialLibrary,
+  bool requireSelectedProject = true,
 }) async {
   final notifier = ref.read(songwriterProvider.notifier);
   var result = await notifier.createSaveProject(
@@ -213,6 +217,8 @@ Future<WriterProjectCreationResult?> createWriterProjectWithPrompts(
     disposition: null,
     projectConfig: projectConfig,
     initialSession: initialSession,
+    initialLibrary: initialLibrary,
+    requireSelectedProject: requireSelectedProject,
   );
   if (!context.mounted) return result;
   if (result.status == WriterProjectCreationStatus.dispositionRequired) {
@@ -228,6 +234,8 @@ Future<WriterProjectCreationResult?> createWriterProjectWithPrompts(
       disposition: disposition ?? WriterProjectCreationDisposition.cancel,
       projectConfig: projectConfig,
       initialSession: initialSession,
+      initialLibrary: initialLibrary,
+      requireSelectedProject: requireSelectedProject,
     );
   }
   if (!context.mounted ||

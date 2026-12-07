@@ -118,6 +118,19 @@ class WriterProjectCreationResult {
   bool get succeeded => status == WriterProjectCreationStatus.created;
 }
 
+/// Saves filed in a new folder of a project created by
+/// [SongwriterNotifier.createSaveProject]. Each save keeps the [id] its
+/// Writer content already refers to.
+class WriterProjectLibrarySeed {
+  const WriterProjectLibrarySeed({
+    required this.folderName,
+    required this.saves,
+  });
+
+  final String folderName;
+  final List<({String id, String name, InstrumentSnapshot snapshot})> saves;
+}
+
 class _RemovedWriterFolderSubtree {
   const _RemovedWriterFolderSubtree({
     required this.folders,
@@ -1932,14 +1945,21 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
   /// default behavior when the current session is clean.
   ///
   /// [projectConfig] replaces the default tempo / metre / key of the new
-  /// project folder, and [initialSession] replaces its empty Writer session —
-  /// together they let an imported project open with its own content.
+  /// project folder, [initialSession] replaces its empty Writer session, and
+  /// [initialLibrary] files saves in a new folder of the project — together
+  /// they let an imported project open with its own content.
+  ///
+  /// New project starts from a selected project; with
+  /// [requireSelectedProject] false (an import), the project is also created
+  /// when none is selected or the Dump is, keeping the outgoing session.
   Future<WriterProjectCreationResult> createSaveProject({
     required String name,
     required HarmonyLaneInstrument defaultHarmonyInstrument,
     WriterProjectCreationDisposition? disposition,
     ProjectConfig? projectConfig,
     SongwriterProjectSnapshot? initialSession,
+    WriterProjectLibrarySeed? initialLibrary,
+    bool requireSelectedProject = true,
   }) async {
     WriterProjectCreationResult finish(WriterProjectCreationResult result) {
       lastProjectCreationResult = result;
@@ -1979,8 +1999,10 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
         : initialSaveState.folders
               .where((folder) => folder.id == oldProjectId)
               .firstOrNull;
-    if (oldProjectId == null ||
-        outgoingProject?.kind != SaveFolderKind.project) {
+    final outgoingProjectId = outgoingProject?.kind == SaveFolderKind.project
+        ? oldProjectId
+        : null;
+    if (outgoingProjectId == null && requireSelectedProject) {
       return finish(
         const WriterProjectCreationResult(
           status: WriterProjectCreationStatus.noSelectedProject,
@@ -1988,11 +2010,14 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
       );
     }
 
-    final effectiveDisposition =
-        disposition ??
-        (isProjectDirty(oldProjectId)
-            ? null
-            : WriterProjectCreationDisposition.keep);
+    // Without an outgoing project (none, or the Dump) there is no named
+    // Writer Save to restore, so the outgoing session is simply kept.
+    final effectiveDisposition = outgoingProjectId == null
+        ? WriterProjectCreationDisposition.keep
+        : disposition ??
+              (isProjectDirty(outgoingProjectId)
+                  ? null
+                  : WriterProjectCreationDisposition.keep);
     if (effectiveDisposition == null) {
       return finish(
         const WriterProjectCreationResult(
@@ -2041,8 +2066,9 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
       final nextBindings = {...bindings.state};
 
       if (effectiveDisposition == WriterProjectCreationDisposition.keep) {
-        nextDrafts[oldProjectId] = state;
+        if (oldProjectId != null) nextDrafts[oldProjectId] = state;
       } else {
+        final oldProjectId = outgoingProjectId!;
         final binding = nextBindings[oldProjectId];
         final boundSaveId = binding?.activeSaveId;
         final boundEntry = boundSaveId == null
@@ -2094,6 +2120,31 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
           );
       nextDrafts[folder.id] = newProject.copyWith(name: folder.name);
       nextBindings.remove(folder.id);
+
+      if (initialLibrary != null && initialLibrary.saves.isNotEmpty) {
+        final libraryFolder = createFolder(
+          initialLibrary.folderName,
+          folder.id,
+          0,
+        );
+        final now = DateTime.now().millisecondsSinceEpoch;
+        nextSaveState = nextSaveState.copyWith(
+          folders: [...nextSaveState.folders, libraryFolder],
+          saves: [
+            ...nextSaveState.saves,
+            for (var i = 0; i < initialLibrary.saves.length; i++)
+              SaveEntry(
+                id: initialLibrary.saves[i].id,
+                name: initialLibrary.saves[i].name,
+                folderId: libraryFolder.id,
+                snapshot: initialLibrary.saves[i].snapshot,
+                createdAt: now,
+                updatedAt: now,
+                order: i,
+              ),
+          ],
+        );
+      }
 
       await sync.commitWriterTransactionAfterPersist(
         projectId: folder.id,

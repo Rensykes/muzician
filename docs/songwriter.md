@@ -144,10 +144,32 @@ run of bars, carrying every chord of that run as tick-based
 `SongBlock.chordSegments`, so a 1- or 2-beat chord plays on its own beat. Blocks
 keep the file's literal chord names and Roman numerals and carry no chord root or
 quality, so nothing is renamed or re-derived; the cells list each sub-bar chord
-with its own numeral. The file's `voicing`, `instrument.tuning` and `capo` are
-not imported: the Writer keeps no per-chord guitar positions, and playback uses
-the file's `midi` pitches. Imported chords are placement-only content, so they
-offer play, lyrics and removal rather than chord editing.
+with its own numeral.
+
+Import needs no open project: a file is a whole song, so it creates its project
+whether a project, the Dump or nothing is selected. Leaving the Dump keeps its
+sketch; leaving a project with unsaved changes asks Keep / Discard / Cancel as
+**New project** does. **New project** itself still starts from a project.
+
+Every distinct chord becomes exact Harmony saves in an **Imported chords**
+folder of the new project, so it appears in the Harmony library and the Save
+System: a **Piano** save of its `midi` pitches (each pitch once, on the
+smallest of the 49/61/88-key ranges that holds them) and, when the file's
+tuning matches a Fretboard preset (FACGCE, DADGAD, standard and the others), a
+**Fretboard** save of its `voicing` with the file's `capo`. Repeated chords with
+the same shape share a save; a second shape of the same name on one instrument
+is saved as `Name (2)`. Each segment lists its saves in
+`ChordSegment.librarySaveIds`, and they are canonical: playback and Guitar
+Strum sound the save for the lane's instrument (then the other one), falling
+back to the file's `midi` when both are gone. A tuning with no preset adds
+Piano saves only; a voicing behind the capo, past fret 24 or with two notes on a
+string adds no Fretboard save, and pitches outside the 88 keys add no Piano
+save. The import confirmation names what was left out; every chord still plays
+from the file. A bar's action sheet lists **Fretboard: chord · bar N, beat M**
+and **Piano: chord · bar N, beat M** for each of its chords: they load that
+shape — with its tuning and capo on the Fretboard — into the instrument tab to
+look at, without a linked edit. Imported chords are otherwise placement-only
+content, offering play, lyrics and removal rather than chord editing.
 
 **Add chord** creates one Harmony block and one linked `HarmonyChordSnapshot`
 in that section's Harmony folder. The snapshot keeps the Writer chord and its

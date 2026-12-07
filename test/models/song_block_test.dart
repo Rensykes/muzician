@@ -56,6 +56,7 @@ void main() {
           spanTicks: 8,
           chordSymbol: 'Fsus13/Bb',
           romanNumeral: 'Vadd11',
+          librarySaveIds: ['fretboard-save', 'piano-save'],
         ),
       ],
     );
@@ -66,6 +67,12 @@ void main() {
     expect(back.chordSegments.first.midiNotes, [44, 48, 51]);
     expect(back.chordSegments.last.startTick, 8);
     expect(back.chordSegments.last.midiNotes, isEmpty);
+    expect(back.chordSegments.last.librarySaveIds, [
+      'fretboard-save',
+      'piano-save',
+    ]);
+    expect(back.chordSegments.first.librarySaveIds, isEmpty);
+    expect(b.toJson()['chordSegments'][0].containsKey('librarySaveIds'), false);
 
     expect(back.copyWith(startBar: 2).chordSegments, hasLength(2));
     expect(back.copyWith(clearChordData: true).chordSegments, isEmpty);

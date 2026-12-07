@@ -73,6 +73,11 @@ from it. The file is checked against the bundled
 `version`, a schema violation or text that is not JSON is refused in a dialog,
 and the current project stays as it was.
 
+No project needs to be open: a file is a whole song, so Import creates its own
+project even from the Dump or a fresh install. Leaving the Dump keeps its
+sketch; leaving a project with unsaved changes asks **Keep**, **Discard** or
+**Cancel**, as **New project** does.
+
 An accepted file becomes a new Save System project named after its `title`:
 
 - `tempo` (rounded to a whole BPM), `timeSignature` and `key` become the
@@ -86,19 +91,38 @@ An accepted file becomes a new Save System project named after its `title`:
 - Names and Roman numerals are shown exactly as written in the file; imported
   blocks carry no chord root or quality, so the app never renames or re-derives
   them, and the Sharps/Flats preference leaves them alone.
-- The file's `midi` pitches are what playback sounds. Its `voicing`, tuning and
-  capo are not imported: the Writer stores no per-chord guitar positions, and
-  its Voicings tab keeps suggesting shapes from the chord notes.
+- Each distinct chord is saved to the project's **Imported chords** folder,
+  so it shows in the Harmony library and can be placed on other bars: as a
+  **Piano** shape of the file's `midi` pitches, and as a **Fretboard** shape of
+  its `voicing` when the file's tuning is one of the Fretboard presets. A chord
+  repeated with the same shape is saved once; another shape of the same name
+  is saved as `Name (2)`. Saves are exact Harmony: their names are the file's,
+  with no inferred root, quality or numeral.
+- Playback sounds each chord's library shape for the lane's instrument,
+  falling back to the file's `midi` pitches if its saves are deleted.
+- A tuning with no Fretboard preset adds Piano shapes only. A voicing behind
+  the capo, past fret 24 or with two notes on one string adds no Fretboard
+  shape, and pitches outside the 88 keys add no Piano shape. The import
+  confirmation says which chords were left out; they still play from the file.
 
-Because imported chords are placement-only content, their bar actions are play,
-lyrics and removal rather than chord editing; replacing a chord starts from an
-empty bar.
+**Look at a chord on the Fretboard or Piano.** Tap an imported bar: its action
+sheet has a **Fretboard: chord · bar N, beat M** and a **Piano: chord · bar N,
+beat M** action per chord, sub-bar ones included. They open that instrument's
+tab with the chord's shape — on the Fretboard with its tuning, capo and frets.
+This only shows the shape — it is not a linked edit, so changes stay in the
+instrument until you save them there.
+
+Imported chords are otherwise placement-only content: their bar actions are
+play, lyrics and removal rather than chord editing, and replacing a chord starts
+from an empty bar.
 
 **Code:** `lib/schema/rules/muzician_exchange_import_rules.dart` (validation and
 mapping), `lib/utils/json_schema_validator.dart` (schema subset),
 `lib/features/songwriter/songwriter_import_flow.dart` (file picker and dialogs),
-`SongBlock.chordSegments` in `lib/models/songwriter.dart`, and the segment paths
-in `lib/schema/rules/songwriter_playback_rules.dart`.
+`SongBlock.chordSegments` in `lib/models/songwriter.dart`, the segment paths
+(`segmentMidiNotes`) in `lib/schema/rules/songwriter_playback_rules.dart`, the
+library seed in `SongwriterNotifier.createSaveProject`, and
+`_showSaveInInstrument` in `lib/main.dart`.
 
 ---
 

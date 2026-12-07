@@ -3,6 +3,7 @@ import 'package:muzician/models/guitar_sound.dart' show GuitarTone;
 import 'package:muzician/models/fretboard.dart';
 import 'package:muzician/models/harmony_lane_instrument.dart';
 import 'package:muzician/models/piano.dart';
+import 'package:muzician/models/project_config.dart';
 import 'package:muzician/models/save_system.dart';
 import 'package:muzician/models/arrangement_content.dart';
 import 'package:muzician/models/songwriter.dart';
@@ -1303,6 +1304,182 @@ void main() {
       expect(events, hasLength(1));
       expect(events.single.midiNotes, isNotEmpty);
       expect(events.single.drumLanes, [DrumLaneId.kick]);
+    });
+  });
+
+  group('sub-bar chord segments', () {
+    // A Harmony library save in project `p`: an E5 shape on standard tuning.
+    final shape = FretboardSnapshot(
+      tuning: TuningName.standard,
+      numFrets: 24,
+      capo: 0,
+      selectedCells: const [
+        FretCoordinate(stringIndex: 5, fret: 0, noteName: 'E'),
+        FretCoordinate(stringIndex: 4, fret: 2, noteName: 'B'),
+      ],
+      selectedNotes: const ['E', 'B'],
+      viewMode: FretboardViewMode.exact,
+      inputMode: FretboardInputMode.chord,
+    );
+    final save = SaveEntry(
+      id: 'e5',
+      name: 'E5',
+      folderId: 'imported',
+      snapshot: HarmonyChordSnapshot(
+        harmonyInstrument: HarmonyLaneInstrument.fretboard,
+        writerBlock: const WriterBlockSnapshot(
+          laneKind: SongLaneKind.harmony,
+          chordSymbol: 'E5',
+          chordNotes: ['E', 'B'],
+        ),
+        instrumentState: shape,
+      ),
+      createdAt: 0,
+      updatedAt: 0,
+      order: 0,
+    );
+    const folders = [
+      SaveFolder(
+        id: 'p',
+        name: 'Project',
+        createdAt: 0,
+        order: 0,
+        kind: SaveFolderKind.project,
+        projectConfig: ProjectConfig(),
+      ),
+      SaveFolder(
+        id: 'imported',
+        name: 'Imported chords',
+        parentId: 'p',
+        createdAt: 0,
+        order: 0,
+      ),
+    ];
+    const segment = ChordSegment(
+      id: 'seg',
+      startTick: 4,
+      spanTicks: 4,
+      chordSymbol: 'E5',
+      saveId: 'e5',
+      midiNotes: [60, 67],
+    );
+
+    test('the save for the lane instrument sounds first', () {
+      final pianoSave = SaveEntry(
+        id: 'e5-piano',
+        name: 'E5',
+        folderId: 'imported',
+        snapshot: HarmonyChordSnapshot(
+          harmonyInstrument: HarmonyLaneInstrument.piano,
+          writerBlock: const WriterBlockSnapshot(
+            laneKind: SongLaneKind.harmony,
+            chordSymbol: 'E5',
+            chordNotes: ['E', 'B'],
+          ),
+          instrumentState: PianoSnapshot(
+            currentRange: PianoRangeName.key49,
+            selectedKeys: const [
+              PianoCoordinate(keyIndex: 16, midiNote: 52, noteName: 'E'),
+              PianoCoordinate(keyIndex: 23, midiNote: 59, noteName: 'B'),
+            ],
+            selectedNotes: const ['E', 'B'],
+            viewMode: PianoViewMode.exact,
+          ),
+        ),
+        createdAt: 0,
+        updatedAt: 0,
+        order: 0,
+      );
+      const both = ChordSegment(
+        id: 'both',
+        startTick: 0,
+        spanTicks: 4,
+        chordSymbol: 'E5',
+        librarySaveIds: ['e5-piano', 'e5'],
+        midiNotes: [60, 67],
+      );
+
+      expect(
+        segmentMidiNotes(
+          both,
+          [save, pianoSave],
+          projectId: 'p',
+          folders: folders,
+        ),
+        [40, 47],
+      );
+      expect(
+        segmentMidiNotes(
+          both,
+          [save, pianoSave],
+          projectId: 'p',
+          folders: folders,
+          instrument: HarmonyLaneInstrument.piano,
+        ),
+        [52, 59],
+      );
+      // Without the Fretboard save, the Piano one still sounds.
+      expect(
+        segmentMidiNotes(both, [pianoSave], projectId: 'p', folders: folders),
+        [52, 59],
+      );
+    });
+
+    test('the linked library save is canonical, low string first', () {
+      expect(
+        segmentMidiNotes(segment, [save], projectId: 'p', folders: folders),
+        [40, 47],
+      );
+    });
+
+    test('falls back to the file pitches outside the save\'s project', () {
+      expect(
+        segmentMidiNotes(segment, [save], projectId: 'q', folders: folders),
+        [60, 67],
+      );
+      expect(
+        segmentMidiNotes(segment, const [], projectId: 'p', folders: folders),
+        [60, 67],
+      );
+    });
+
+    test('a segment plays its save on its own beat', () {
+      const project = SongwriterProjectSnapshot(
+        config: SongwriterConfig(tempo: 120, beatsPerBar: 4, beatUnit: 4),
+        sections: [
+          SongSection(
+            id: 's',
+            lengthBars: 1,
+            order: 0,
+            lanes: [
+              SongLane(
+                id: 'h',
+                kind: SongLaneKind.harmony,
+                order: 0,
+                harmonyInstrument: HarmonyLaneInstrument.fretboard,
+                blocks: [
+                  SongBlock(
+                    id: 'b',
+                    startBar: 0,
+                    spanBars: 1,
+                    chordSymbol: 'E5',
+                    chordSegments: [segment],
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ],
+      );
+
+      final events = flattenPlaybackEvents(
+        project,
+        [save],
+        projectId: 'p',
+        folders: folders,
+      );
+      expect(events.map((event) => event.tick), [4]);
+      expect(events.single.midiNotes, [40, 47]);
     });
   });
 }

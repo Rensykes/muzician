@@ -1,9 +1,10 @@
 /// Writer import of `muzician-exchange` version 1 files.
 ///
 /// Picks a `.muzician.json` file, validates it against the bundled schema and
-/// opens it as a new Writer project. Refusals (wrong format, wrong version,
-/// schema violations, unreadable files) are shown in a dialog and leave the
-/// current project untouched.
+/// opens it as a new Writer project, with its chord shapes filed in the
+/// project's Harmony library. Refusals (wrong format, wrong version, schema
+/// violations, unreadable files) are shown in a dialog and leave the current
+/// project untouched.
 library;
 
 import 'dart:convert';
@@ -15,8 +16,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/harmony_lane_instrument.dart';
 import '../../models/project_config.dart';
-import '../../models/songwriter.dart';
 import '../../schema/rules/muzician_exchange_import_rules.dart';
+import '../../store/songwriter_store.dart' show WriterProjectLibrarySeed;
 import '../../theme/studio_theme.dart';
 import '../../ui/core/muzician_dialog.dart';
 import '../../ui/project_picker_sheet.dart';
@@ -40,12 +41,12 @@ Future<void> showWriterImportFlow(BuildContext context, WidgetRef ref) async {
     return;
   }
 
-  final SongwriterProjectSnapshot project;
+  final MuzicianExchangeImport imported;
   try {
     final schema =
         jsonDecode(await rootBundle.loadString(muzicianExchangeSchemaAsset))
             as Map<String, dynamic>;
-    project = importMuzicianExchange(utf8.decode(bytes), schema: schema);
+    imported = importMuzicianExchange(utf8.decode(bytes), schema: schema);
   } on MuzicianExchangeException catch (error) {
     if (context.mounted) await _showImportError(context, error.message);
     return;
@@ -60,6 +61,7 @@ Future<void> showWriterImportFlow(BuildContext context, WidgetRef ref) async {
   }
 
   if (!context.mounted) return;
+  final project = imported.project;
   final name = muzicianExchangeProjectName(project.name);
   final result = await createWriterProjectWithPrompts(
     context,
@@ -75,11 +77,58 @@ Future<void> showWriterImportFlow(BuildContext context, WidgetRef ref) async {
       defaultHarmonyInstrument: HarmonyLaneInstrument.fretboard,
     ),
     initialSession: project,
+    initialLibrary: muzicianExchangeLibrarySeed(imported),
+    // A file is a whole song: it needs no project to start from.
+    requireSelectedProject: false,
   );
   if (!context.mounted || result?.succeeded != true) return;
   ScaffoldMessenger.maybeOf(context)
     ?..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text('Imported “$name”.')));
+    ..showSnackBar(
+      SnackBar(
+        content: Text(muzicianExchangeImportSummary(name, imported)),
+        duration: Duration(seconds: imported.libraryNotice == null ? 4 : 8),
+      ),
+    );
+}
+
+/// The library folder and saves for [imported], or null when it has none.
+WriterProjectLibrarySeed? muzicianExchangeLibrarySeed(
+  MuzicianExchangeImport imported,
+) => imported.libraryChords.isEmpty
+    ? null
+    : WriterProjectLibrarySeed(
+        folderName: muzicianExchangeLibraryFolderName,
+        saves: [
+          for (final chord in imported.libraryChords)
+            (id: chord.id, name: chord.name, snapshot: chord.snapshot),
+        ],
+      );
+
+/// The confirmation shown after a successful import.
+String muzicianExchangeImportSummary(
+  String projectName,
+  MuzicianExchangeImport imported,
+) {
+  int count(HarmonyLaneInstrument instrument) => imported.libraryChords
+      .where((chord) => chord.snapshot.harmonyInstrument == instrument)
+      .length;
+  final shapes = [
+    for (final (instrument, label) in const [
+      (HarmonyLaneInstrument.fretboard, 'Fretboard'),
+      (HarmonyLaneInstrument.piano, 'Piano'),
+    ])
+      if (count(instrument) > 0) '${count(instrument)} $label',
+  ];
+  final total = imported.libraryChords.length;
+  final library = shapes.isEmpty
+      ? ''
+      : ' ${shapes.join(' and ')} shape${total == 1 ? '' : 's'} added to the '
+            'Harmony library in “$muzicianExchangeLibraryFolderName”.';
+  final notice = imported.libraryNotice == null
+      ? ''
+      : ' ${imported.libraryNotice}';
+  return 'Imported “$projectName”.$library$notice';
 }
 
 Future<void> _showImportError(BuildContext context, String message) =>

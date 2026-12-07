@@ -54,10 +54,15 @@ class SongwriterScreenSheet extends ConsumerStatefulWidget {
   const SongwriterScreenSheet({
     super.key,
     this.onEditInstrumentSave,
+    this.onShowInstrumentSave,
     this.onEditMelodyPerformance,
   });
 
   final ValueChanged<SaveEntry>? onEditInstrumentSave;
+
+  /// Shows a Harmony save's shape in its instrument without a linked edit,
+  /// e.g. a sub-bar chord of an imported bar.
+  final ValueChanged<SaveEntry>? onShowInstrumentSave;
   final ValueChanged<String>? onEditMelodyPerformance;
 
   @override
@@ -248,6 +253,8 @@ class _SongwriterScreenSheetState extends ConsumerState<SongwriterScreenSheet> {
                                     sectionId: section.id,
                                     onEditInstrumentSave:
                                         widget.onEditInstrumentSave,
+                                    onShowInstrumentSave:
+                                        widget.onShowInstrumentSave,
                                     onEditMelodyPerformance:
                                         widget.onEditMelodyPerformance,
                                   ),
@@ -262,6 +269,8 @@ class _SongwriterScreenSheetState extends ConsumerState<SongwriterScreenSheet> {
                                 sectionId: section.id,
                                 onEditInstrumentSave:
                                     widget.onEditInstrumentSave,
+                                onShowInstrumentSave:
+                                    widget.onShowInstrumentSave,
                                 onEditMelodyPerformance:
                                     widget.onEditMelodyPerformance,
                               ),
@@ -296,10 +305,12 @@ class _SectionSheet extends ConsumerWidget {
   const _SectionSheet({
     required this.sectionId,
     this.onEditInstrumentSave,
+    this.onShowInstrumentSave,
     this.onEditMelodyPerformance,
   });
   final String sectionId;
   final ValueChanged<SaveEntry>? onEditInstrumentSave;
+  final ValueChanged<SaveEntry>? onShowInstrumentSave;
   final ValueChanged<String>? onEditMelodyPerformance;
 
   @override
@@ -339,6 +350,7 @@ class _SectionSheet extends ConsumerWidget {
               key: Key('sectionInstance_${section.id}_$i'),
               section: section,
               onEditInstrumentSave: onEditInstrumentSave,
+              onShowInstrumentSave: onShowInstrumentSave,
               onEditMelodyPerformance: onEditMelodyPerformance,
               harmonyLanes: harmonyLanes,
               instanceIndex: i,
@@ -363,6 +375,7 @@ class _SectionInstance extends ConsumerWidget {
     super.key,
     required this.section,
     this.onEditInstrumentSave,
+    this.onShowInstrumentSave,
     this.onEditMelodyPerformance,
     required this.harmonyLanes,
     required this.instanceIndex,
@@ -373,6 +386,7 @@ class _SectionInstance extends ConsumerWidget {
 
   final SongSection section;
   final ValueChanged<SaveEntry>? onEditInstrumentSave;
+  final ValueChanged<SaveEntry>? onShowInstrumentSave;
   final ValueChanged<String>? onEditMelodyPerformance;
   final List<SongLane> harmonyLanes;
   final int instanceIndex;
@@ -429,6 +443,7 @@ class _SectionInstance extends ConsumerWidget {
             child: _BarRow(
               section: section,
               onEditInstrumentSave: onEditInstrumentSave,
+              onShowInstrumentSave: onShowInstrumentSave,
               lane: harmonyLanes[li],
               instanceIndex: instanceIndex,
               keyRoot: keyRoot,
@@ -1771,6 +1786,7 @@ class _BarRow extends ConsumerWidget {
   const _BarRow({
     required this.section,
     this.onEditInstrumentSave,
+    this.onShowInstrumentSave,
     required this.lane,
     required this.instanceIndex,
     required this.keyRoot,
@@ -1780,6 +1796,7 @@ class _BarRow extends ConsumerWidget {
   });
   final SongSection section;
   final ValueChanged<SaveEntry>? onEditInstrumentSave;
+  final ValueChanged<SaveEntry>? onShowInstrumentSave;
   final SongLane lane;
   final int instanceIndex;
   final int? keyRoot;
@@ -2173,6 +2190,16 @@ class _BarRow extends ConsumerWidget {
         .expand((l) => l.blocks)
         .where((b) => b.startBar < block.endBar && block.startBar < b.endBar)
         .firstOrNull;
+    final config = ref.read(songwriterProvider).config;
+    final segmentSaves = [
+      if (onShowInstrumentSave != null)
+        for (final segment in block.chordSegments)
+          for (final (:instrument, :entry) in _librarySavesForSegment(
+            ref.read(saveSystemProvider),
+            segment,
+          ))
+            (segment: segment, instrument: instrument, entry: entry),
+    ];
 
     showBarActionSheet(
       context: context,
@@ -2212,6 +2239,18 @@ class _BarRow extends ConsumerWidget {
             label: 'Replace chord',
             icon: Icons.swap_horiz,
             onTap: () => _replaceChord(context, ref, block),
+          ),
+        for (final (:segment, :instrument, :entry) in segmentSaves)
+          BarAction(
+            key: Key('barActionShowSegment_${segment.id}_${instrument.name}'),
+            label:
+                '${instrument == HarmonyLaneInstrument.piano ? 'Piano' : 'Fretboard'}: '
+                '${segment.chordSymbol ?? entry.name} · '
+                '${_segmentPosition(block, segment, config)}',
+            icon: instrument == HarmonyLaneInstrument.piano
+                ? Icons.piano
+                : Icons.music_note,
+            onTap: () => onShowInstrumentSave!(entry),
           ),
         if (harmonySave is HarmonyChordSnapshot && onEditInstrumentSave != null)
           BarAction(
@@ -3219,6 +3258,40 @@ class _BarCell extends StatelessWidget {
       ],
     );
   }
+}
+
+/// The Harmony library saves of a sub-bar chord that still resolve in the
+/// selected project, Fretboard before Piano.
+List<({HarmonyLaneInstrument instrument, SaveEntry entry})>
+_librarySavesForSegment(SaveSystemState state, ChordSegment segment) {
+  final projectId = state.selectedProjectId;
+  if (projectId == null) return const [];
+  final found = [
+    for (final saveId in {...segment.librarySaveIds, ?segment.saveId})
+      if (resolveSaveInProject(state, projectId, saveId) case final entry?)
+        if (entry.snapshot case final HarmonyChordSnapshot snapshot)
+          (instrument: snapshot.harmonyInstrument, entry: entry),
+  ];
+  return [
+    for (final instrument in HarmonyLaneInstrument.values)
+      ...found.where((save) => save.instrument == instrument).take(1),
+  ];
+}
+
+/// Where a sub-bar chord starts, as the section's bar and the beat in it:
+/// `bar 1, beat 3`, or `beat 2.5` for an off-beat chord.
+String _segmentPosition(
+  SongBlock block,
+  ChordSegment segment,
+  SongwriterConfig config,
+) {
+  final bar = block.startBar + segment.startTick ~/ config.measureTicks + 1;
+  final beat =
+      (segment.startTick % config.measureTicks) / config.ticksPerBeat + 1;
+  final beatLabel = beat == beat.roundToDouble()
+      ? beat.toInt().toString()
+      : beat.toStringAsFixed(2).replaceFirst(RegExp(r'0+$'), '');
+  return 'bar $bar, beat $beatLabel';
 }
 
 String? _displayChordSymbol(

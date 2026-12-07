@@ -19,6 +19,7 @@ import '../../utils/note_utils.dart';
 import '../../utils/playback_voice_spec.dart';
 import 'fretboard_rules.dart';
 import 'piano_roll_playback_rules.dart' as timing;
+import 'save_system_rules.dart' show getProjectIdForFolder;
 import 'songwriter_rules.dart';
 
 /// Looping bed shape for the audio-clip audition's "with section" mode: the
@@ -156,6 +157,50 @@ List<int> chordSegmentMidiNotes(ChordSegment segment) =>
       chordQuality: segment.chordQuality,
       midiNotes: segment.midiNotes,
     );
+
+/// Midi pitches a sub-bar chord segment plays. Its library saves are
+/// canonical: the eligible Harmony save in [projectId] for the lane's
+/// [instrument] sounds first, then any other of the segment's saves
+/// ([ChordSegment.librarySaveIds], then [ChordSegment.saveId]). A Fretboard
+/// shape sounds its strings low to high, the order a down-strum plays them.
+/// Without a resolving save, the segment's own [ChordSegment.midiNotes] or
+/// chord notes sound.
+List<int> segmentMidiNotes(
+  ChordSegment segment,
+  List<SaveEntry> saves, {
+  required String? projectId,
+  required List<SaveFolder> folders,
+  HarmonyLaneInstrument instrument = HarmonyLaneInstrument.fretboard,
+}) {
+  if (projectId != null) {
+    final ids = {...segment.librarySaveIds, ?segment.saveId};
+    final resolved = <HarmonyChordSnapshot>[
+      for (final id in ids)
+        if (saves.where((save) => save.id == id).firstOrNull case final entry?
+            when getProjectIdForFolder(folders, entry.folderId) == projectId)
+          if (entry.snapshot case final HarmonyChordSnapshot snapshot
+              when isWriterEligibleHarmonySnapshot(snapshot))
+            snapshot,
+    ];
+    final chosen =
+        resolved
+            .where((snapshot) => snapshot.harmonyInstrument == instrument)
+            .firstOrNull ??
+        resolved.firstOrNull;
+    final native = chosen?.instrumentState;
+    if (native is FretboardSnapshot) {
+      final strings = tunings[native.tuning]!.strings;
+      final cells = [...native.selectedCells]
+        ..sort((a, b) => b.stringIndex.compareTo(a.stringIndex));
+      return [
+        for (final cell in cells)
+          strings[cell.stringIndex].midiNote + cell.fret,
+      ];
+    }
+    if (native != null) return snapshotMidiNotes(native);
+  }
+  return chordSegmentMidiNotes(segment);
+}
 
 /// Stacks pitch classes upward starting at octave 4 (midi 60..71 for the
 /// first note); each subsequent note lands at the next pitch above its
@@ -344,7 +389,14 @@ List<int> _harmonyAtTick(
         for (final segment in block.chordSegments) {
           if (localTick >= segment.startTick &&
               localTick < segment.startTick + segment.spanTicks) {
-            return block.isSilent ? const [] : chordSegmentMidiNotes(segment);
+            return block.isSilent
+                ? const []
+                : segmentMidiNotes(
+                    segment,
+                    saves,
+                    projectId: projectId,
+                    folders: folders,
+                  );
           }
         }
         return const [];
@@ -521,7 +573,16 @@ List<SongwriterPlaybackEvent> flattenPlaybackEvents(
                   (exp.globalStartBar + clippedEnd) * measureTicks;
               for (final segment in block.chordSegments) {
                 if (block.isSilent) continue;
-                final pitches = chordSegmentMidiNotes(segment);
+                final pitches = segmentMidiNotes(
+                  segment,
+                  saves,
+                  projectId: projectId,
+                  folders: folders,
+                  instrument: effectiveHarmonyInstrument(
+                    lane,
+                    projectDefaultHarmonyInstrument,
+                  ),
+                );
                 if (pitches.isEmpty) continue;
                 final tick = blockStartTick + segment.startTick;
                 if (tick < blockStartTick || tick >= blockEndTick) continue;
@@ -878,7 +939,14 @@ Map<int, List<int>> _sectionChordBed(
         final blockEndTick = clippedEnd * measureTicks;
         for (final segment in block.chordSegments) {
           if (block.isSilent) continue;
-          final pitches = chordSegmentMidiNotes(segment);
+          final pitches = segmentMidiNotes(
+            segment,
+            saves,
+            projectId: projectId,
+            folders: folders,
+            instrument:
+                lane.harmonyInstrument ?? HarmonyLaneInstrument.fretboard,
+          );
           if (pitches.isEmpty) continue;
           final tick = blockStartTick + segment.startTick;
           if (tick < blockStartTick || tick >= blockEndTick) continue;

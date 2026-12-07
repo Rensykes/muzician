@@ -257,7 +257,10 @@ class _AppShellState extends ConsumerState<_AppShell> {
           ),
           const PianoRollScreenV2(),
 
-          SongwriterScreen(onEditInstrumentSave: _openLinkedSaveInInstrument),
+          SongwriterScreen(
+            onEditInstrumentSave: _openLinkedSaveInInstrument,
+            onShowInstrumentSave: _showSaveInInstrument,
+          ),
           const _SettingsScreen(key: ValueKey('settings_screen')),
         ],
       ),
@@ -418,6 +421,27 @@ class _AppShellState extends ConsumerState<_AppShell> {
   void _onInstrumentSaveLoaded(String saveId) {
     if (_linkedEditSaveId != null && saveId != _linkedEditSaveId) {
       _clearLinkedEditTarget();
+    }
+  }
+
+  /// Loads a save's shape into its instrument to look at it. Unlike
+  /// [_openLinkedSaveInInstrument] it starts no linked edit: changes stay in
+  /// the instrument until saved there.
+  void _showSaveInInstrument(SaveEntry entry) {
+    final snapshot = entry.snapshot is HarmonyChordSnapshot
+        ? (entry.snapshot as HarmonyChordSnapshot).instrumentState
+        : entry.snapshot;
+    switch (snapshot) {
+      case FretboardSnapshot():
+        _clearLinkedEditTarget();
+        loadFretboardSnapshot(ref, snapshot);
+        _setTab(0);
+      case PianoSnapshot():
+        _clearLinkedEditTarget();
+        loadPianoSnapshot(ref, snapshot);
+        _setTab(1);
+      default:
+        return;
     }
   }
 
