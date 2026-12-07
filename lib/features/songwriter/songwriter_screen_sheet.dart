@@ -38,6 +38,7 @@ import 'drum_pattern_sheet.dart';
 import 'guitar_strum_pattern_sheet.dart';
 import 'harmony_chord_sheet.dart';
 import 'songwriter_header.dart';
+import 'songwriter_import_flow.dart';
 import 'songwriter_mixer_sheet.dart';
 import 'songwriter_save_panel.dart';
 import 'songwriter_structure_editor.dart';
@@ -177,6 +178,7 @@ class _SongwriterScreenSheetState extends ConsumerState<SongwriterScreenSheet> {
                 onStartTour: () =>
                     startCoachTour(context, writerCoachSteps(_coachKeys)),
                 onSave: () => _saveProject(context),
+                onImport: () => showWriterImportFlow(context, ref),
               ),
             ),
             if (reconciliationConflicts.isNotEmpty && selectedProjectId != null)
@@ -2825,6 +2827,22 @@ class _BarCell extends StatelessWidget {
 
   bool get _isSaveOnly => block == null && saveBlock != null;
 
+  /// Extra rows a block with sub-bar chords needs below the first chord.
+  int get _extraSegments {
+    final count = block?.chordSegments.length ?? 0;
+    return count > 1 ? count - 1 : 0;
+  }
+
+  /// Extra rows for Roman numerals long enough to wrap onto a second line.
+  int get _wrappedNumeralRows {
+    final current = block;
+    if (current == null) return 0;
+    final numerals = current.chordSegments.length > 1
+        ? current.chordSegments.map((segment) => segment.romanNumeral)
+        : <String?>[current.romanNumeral];
+    return numerals.where((numeral) => (numeral?.length ?? 0) > 14).length;
+  }
+
   double get _studioHeight {
     if (block == null && saveBlock == null) return 44;
     final content = block ?? saveBlock!;
@@ -2836,7 +2854,65 @@ class _BarCell extends StatelessWidget {
         blockName != null &&
         blockName!.isNotEmpty &&
         blockName != block!.chordSymbol;
-    return 64 + (hasLyrics ? 16 : 0) + (hasSaveName ? 14 : 0);
+    return 64 +
+        (hasLyrics ? 16 : 0) +
+        (hasSaveName ? 14 : 0) +
+        _extraSegments * 18 +
+        _wrappedNumeralRows * 14;
+  }
+
+  double _cellHeight(BuildContext context) {
+    final palette = StudioPalette.of(context);
+    if (!palette.isStudio) {
+      return 64 + _extraSegments * 18 + _wrappedNumeralRows * 14;
+    }
+    return _studioHeight * MediaQuery.textScalerOf(context).scale(1);
+  }
+
+  /// Sub-bar chords of one block: each segment shows its own literal name and
+  /// Roman numeral, in file order.
+  Widget _segmentList(BuildContext context) {
+    final palette = StudioPalette.of(context);
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        for (final segment in block!.chordSegments)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 1),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  segment.chordSymbol ?? '?',
+                  key: Key('writerChordSegment_${segment.id}_$instanceIndex'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: palette.textPrimary,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13,
+                    height: 1.15,
+                  ),
+                ),
+                if ((segment.romanNumeral ?? '').isNotEmpty)
+                  Text(
+                    segment.romanNumeral!,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: palette.violet,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600,
+                      height: 1.15,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+      ],
+    );
   }
 
   @override
@@ -2853,9 +2929,7 @@ class _BarCell extends StatelessWidget {
           onLongPress: onLongPress,
           behavior: HitTestBehavior.opaque,
           child: Container(
-            height: StudioPalette.of(context).isStudio
-                ? _studioHeight * MediaQuery.textScalerOf(context).scale(1)
-                : 64,
+            height: _cellHeight(context),
             margin: const EdgeInsets.symmetric(horizontal: 2),
             decoration: StudioPalette.of(context).isStudio
                 ? BoxDecoration(
@@ -3072,6 +3146,8 @@ class _BarCell extends StatelessWidget {
               ],
             ],
           )
+        else if (block!.chordSegments.length > 1)
+          _segmentList(context)
         else ...[
           const Spacer(),
           Text(
@@ -3109,6 +3185,9 @@ class _BarCell extends StatelessWidget {
             const SizedBox(height: 2),
             Text(
               block!.romanNumeral!,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
               style: TextStyle(
                 color: StudioPalette.of(context).violet,
                 fontSize: StudioPalette.of(context).isStudio ? 12 : 11,
@@ -3163,6 +3242,12 @@ String _barCellSemanticsLabel(
   int startBar,
   NoteSpelling spelling,
 ) {
+  if (block.chordSegments.length > 1) {
+    final symbols = block.chordSegments
+        .map((segment) => segment.chordSymbol ?? '?')
+        .join(', ');
+    return '$symbols, bar ${startBar + 1}';
+  }
   final label =
       name ??
       _displayChordSymbol(

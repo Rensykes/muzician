@@ -24,12 +24,14 @@ class SongwriterHeader extends ConsumerWidget {
     this.onOpenStructure,
     this.onStartTour,
     this.onSave,
+    this.onImport,
   });
 
   final VoidCallback? onOpenSaveLoad;
   final VoidCallback? onOpenStructure;
   final VoidCallback? onStartTour;
   final VoidCallback? onSave;
+  final VoidCallback? onImport;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -340,6 +342,21 @@ class SongwriterHeader extends ConsumerWidget {
                 );
               },
             ),
+            if (onImport != null)
+              _MenuTile(
+                icon: Icons.file_open_rounded,
+                label: 'Import',
+                keyboardAccessible: true,
+                onTap: () {
+                  Navigator.pop(context);
+                  unawaited(
+                    sheetClosed.then((_) async {
+                      if (!context.mounted) return;
+                      onImport?.call();
+                    }),
+                  );
+                },
+              ),
             _MenuTile(
               icon: Icons.undo_rounded,
               label: 'Undo',

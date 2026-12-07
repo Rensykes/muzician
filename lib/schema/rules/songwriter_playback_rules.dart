@@ -2,8 +2,9 @@
 ///
 /// Turns a [SongwriterProjectSnapshot] into a sorted, tick-indexed event list
 /// the transport can walk: harmony chords and save-block voicings fire as
-/// per-bar stabs; drum lane blocks fire their pattern hits at native tick
-/// resolution.
+/// per-bar stabs, or per segment when a block carries sub-bar
+/// [SongBlock.chordSegments]; drum lane blocks fire their pattern hits at
+/// native tick resolution.
 library;
 
 import 'dart:math' as math;
@@ -109,6 +110,30 @@ List<GuitarStrokeString> strokeStrings(
     ),
 ];
 
+/// Midi pitches for a chord annotation: [midiNotes] when present, otherwise
+/// the pitch classes stacked upward from octave 4, falling back to root +
+/// quality intervals. Returns empty when nothing identifies a chord.
+List<int> chordAnnotationMidiNotes({
+  required List<String> chordNotes,
+  required int? chordRootPc,
+  required String? chordQuality,
+  List<int> midiNotes = const [],
+}) {
+  if (midiNotes.isNotEmpty) return midiNotes;
+  if (chordNotes.isNotEmpty) {
+    final pcs = <int>[];
+    for (final name in chordNotes) {
+      final pc = noteToPC[toSharp(name)];
+      if (pc != null) pcs.add(pc);
+    }
+    if (pcs.isNotEmpty) return _ascendingStack(pcs);
+  }
+  final rootPc = chordRootPc;
+  if (rootPc == null) return const [];
+  final intervals = chordIntervals[chordQuality ?? ''] ?? const [0, 4, 7];
+  return [for (final i in intervals) 60 + rootPc + i];
+}
+
 /// Midi pitches for a harmony block as an ascending stack from octave 4.
 ///
 /// Uses [SongBlock.chordNotes] (pitch-class names, root first) when present;
@@ -116,19 +141,21 @@ List<GuitarStrokeString> strokeStrings(
 /// Returns empty for silent / chord-less blocks.
 List<int> chordMidiNotes(SongBlock block) {
   if (block.isSilent) return const [];
-  if (block.chordNotes.isNotEmpty) {
-    final pcs = <int>[];
-    for (final name in block.chordNotes) {
-      final pc = noteToPC[name];
-      if (pc != null) pcs.add(pc);
-    }
-    if (pcs.isNotEmpty) return _ascendingStack(pcs);
-  }
-  final rootPc = block.chordRootPc;
-  if (rootPc == null) return const [];
-  final intervals = chordIntervals[block.chordQuality ?? ''] ?? const [0, 4, 7];
-  return [for (final i in intervals) 60 + rootPc + i];
+  return chordAnnotationMidiNotes(
+    chordNotes: block.chordNotes,
+    chordRootPc: block.chordRootPc,
+    chordQuality: block.chordQuality,
+  );
 }
+
+/// Midi pitches for one sub-bar chord segment of a block.
+List<int> chordSegmentMidiNotes(ChordSegment segment) =>
+    chordAnnotationMidiNotes(
+      chordNotes: segment.chordNotes,
+      chordRootPc: segment.chordRootPc,
+      chordQuality: segment.chordQuality,
+      midiNotes: segment.midiNotes,
+    );
 
 /// Stacks pitch classes upward starting at octave 4 (midi 60..71 for the
 /// first note); each subsequent note lands at the next pitch above its
@@ -312,6 +339,16 @@ List<int> _harmonyAtTick(
   )) {
     if (bar >= block.startBar &&
         bar < math.min(block.endBar, section.lengthBars)) {
+      if (block.chordSegments.isNotEmpty) {
+        final localTick = sectionTick - block.startBar * measureTicks;
+        for (final segment in block.chordSegments) {
+          if (localTick >= segment.startTick &&
+              localTick < segment.startTick + segment.spanTicks) {
+            return block.isSilent ? const [] : chordSegmentMidiNotes(segment);
+          }
+        }
+        return const [];
+      }
       final snapshot = resolveBlockSnapshot(
         block,
         saves,
@@ -369,12 +406,14 @@ void _tileDrumHits(
 /// Sections expand by repeat (via [expandSections]); lane block patterns tile
 /// by lane repeat (via [tileLaneBlocks]). Harmony and save blocks fire their
 /// pitches at the block's start bar and every later bar boundary inside the
-/// block (clipped to the section); drum blocks fire their referenced
-/// [DrumPattern] hits at native tick resolution, tiled across the block span.
-/// Melody blocks play their pattern once from the block start and stay silent
-/// after the pattern or placement end; lane repeats still tile placements.
-/// Events sharing a tick are merged. Save references resolve only inside the
-/// supplied [projectId] folder tree; without project scope, fallbacks still work.
+/// block (clipped to the section), or once per [SongBlock.chordSegments] entry
+/// on that segment's own tick when the block carries sub-bar chords; drum
+/// blocks fire their referenced [DrumPattern] hits at native tick resolution,
+/// tiled across the block span. Melody blocks play their pattern once from the
+/// block start and stay silent after the pattern or placement end; lane repeats
+/// still tile placements. Events sharing a tick are merged. Save references
+/// resolve only inside the supplied [projectId] folder tree; without project
+/// scope, fallbacks still work.
 List<SongwriterPlaybackEvent> flattenPlaybackEvents(
   SongwriterProjectSnapshot project,
   List<SaveEntry> saves, {
@@ -469,6 +508,27 @@ List<SongwriterPlaybackEvent> flattenPlaybackEvents(
         switch (lane.kind) {
           case SongLaneKind.harmony:
           case SongLaneKind.save:
+            final noteKey = (
+              mix.volume,
+              mix.pan,
+              _blockUsesGuitar(lane, block, saves, projectId, folders),
+            );
+            if (block.chordSegments.isNotEmpty) {
+              // Sub-bar chords: one stab per segment, on its own beat.
+              final blockStartTick =
+                  (exp.globalStartBar + block.startBar) * measureTicks;
+              final blockEndTick =
+                  (exp.globalStartBar + clippedEnd) * measureTicks;
+              for (final segment in block.chordSegments) {
+                if (block.isSilent) continue;
+                final pitches = chordSegmentMidiNotes(segment);
+                if (pitches.isEmpty) continue;
+                final tick = blockStartTick + segment.startTick;
+                if (tick < blockStartTick || tick >= blockEndTick) continue;
+                ((notesAt[tick] ??= {})[noteKey] ??= []).addAll(pitches);
+              }
+              break;
+            }
             final pitches = _blockPitches(
               lane,
               block,
@@ -477,11 +537,6 @@ List<SongwriterPlaybackEvent> flattenPlaybackEvents(
               folders,
             );
             if (pitches.isEmpty) break;
-            final noteKey = (
-              mix.volume,
-              mix.pan,
-              _blockUsesGuitar(lane, block, saves, projectId, folders),
-            );
             for (var bar = block.startBar; bar < clippedEnd; bar++) {
               final tick = (exp.globalStartBar + bar) * measureTicks;
               ((notesAt[tick] ??= {})[noteKey] ??= []).addAll(pitches);
@@ -818,6 +873,19 @@ Map<int, List<int>> _sectionChordBed(
     final blocks = tileLaneBlocks(lane, sectionLengthBars: section.lengthBars);
     for (final block in blocks) {
       final clippedEnd = math.min(block.endBar, section.lengthBars);
+      if (block.chordSegments.isNotEmpty) {
+        final blockStartTick = block.startBar * measureTicks;
+        final blockEndTick = clippedEnd * measureTicks;
+        for (final segment in block.chordSegments) {
+          if (block.isSilent) continue;
+          final pitches = chordSegmentMidiNotes(segment);
+          if (pitches.isEmpty) continue;
+          final tick = blockStartTick + segment.startTick;
+          if (tick < blockStartTick || tick >= blockEndTick) continue;
+          (notesAt[tick] ??= <int>[]).addAll(pitches);
+        }
+        continue;
+      }
       final pitches = _blockPitches(lane, block, saves, projectId, folders);
       if (pitches.isEmpty) continue;
       for (var bar = block.startBar; bar < clippedEnd; bar++) {

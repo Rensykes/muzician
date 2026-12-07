@@ -1,0 +1,811 @@
+{
+  "format": "muzician-exchange",
+  "version": 1,
+  "title": "FACGCE riff – sviluppo in quattro sezioni",
+  "source": {
+    "kind": "tab-lab",
+    "slug": "facgce-riff-sviluppo-in-quattro-sezioni",
+    "origin": "mars-f-a-c-g-c-e-riff"
+  },
+  "key": {
+    "root": "Eb",
+    "rootPc": 3,
+    "scale": "major"
+  },
+  "tempo": 86.0,
+  "tempoAssumed": false,
+  "timeSignature": {
+    "beats": 4,
+    "beatUnit": 4
+  },
+  "instrument": {
+    "kind": "guitar",
+    "strings": 6,
+    "tuning": [
+      {
+        "note": "F2",
+        "midi": 41
+      },
+      {
+        "note": "A2",
+        "midi": 45
+      },
+      {
+        "note": "C3",
+        "midi": 48
+      },
+      {
+        "note": "G3",
+        "midi": 55
+      },
+      {
+        "note": "C4",
+        "midi": 60
+      },
+      {
+        "note": "E4",
+        "midi": 64
+      }
+    ],
+    "tuningOrder": "low-to-high",
+    "capo": 3
+  },
+  "approximate": false,
+  "sections": [
+    {
+      "name": "Strofa",
+      "bars": 2.0,
+      "repeat": 2,
+      "chords": [
+        {
+          "symbol": "AbMaj9",
+          "rootPc": 8,
+          "quality": "maj9",
+          "bassPc": null,
+          "romanNumeral": "IVmaj9",
+          "startBeat": 0.0,
+          "durationBeats": 2.0,
+          "notes": [
+            "Ab",
+            "Bb",
+            "C",
+            "Eb",
+            "G"
+          ],
+          "midi": [
+            44,
+            48,
+            51,
+            58,
+            63,
+            67
+          ],
+          "voicing": [
+            {
+              "stringIndex": 0,
+              "fret": 3
+            },
+            {
+              "stringIndex": 1,
+              "fret": 3
+            },
+            {
+              "stringIndex": 2,
+              "fret": 3
+            },
+            {
+              "stringIndex": 3,
+              "fret": 3
+            },
+            {
+              "stringIndex": 4,
+              "fret": 3
+            },
+            {
+              "stringIndex": 5,
+              "fret": 3
+            }
+          ]
+        },
+        {
+          "symbol": "Fsus13/Bb",
+          "rootPc": 5,
+          "quality": "13sus4",
+          "bassPc": 10,
+          "romanNumeral": "Vadd11",
+          "startBeat": 2.0,
+          "durationBeats": 2.0,
+          "notes": [
+            "Bb",
+            "D",
+            "Eb",
+            "F"
+          ],
+          "midi": [
+            46,
+            53,
+            62,
+            63
+          ],
+          "voicing": [
+            {
+              "stringIndex": 1,
+              "fret": 3
+            },
+            {
+              "stringIndex": 2,
+              "fret": 7
+            },
+            {
+              "stringIndex": 3,
+              "fret": 5
+            },
+            {
+              "stringIndex": 5,
+              "fret": 5
+            }
+          ]
+        },
+        {
+          "symbol": "Cmadd11",
+          "rootPc": 0,
+          "quality": "madd11",
+          "bassPc": null,
+          "romanNumeral": "viadd11",
+          "startBeat": 4.0,
+          "durationBeats": 2.0,
+          "notes": [
+            "C",
+            "Eb",
+            "F",
+            "G"
+          ],
+          "midi": [
+            48,
+            55,
+            63,
+            65
+          ],
+          "voicing": [
+            {
+              "stringIndex": 1,
+              "fret": 5
+            },
+            {
+              "stringIndex": 2,
+              "fret": 8
+            },
+            {
+              "stringIndex": 3,
+              "fret": 7
+            },
+            {
+              "stringIndex": 5,
+              "fret": 7
+            }
+          ]
+        },
+        {
+          "symbol": "Ebsus2",
+          "rootPc": 3,
+          "quality": "sus2",
+          "bassPc": null,
+          "romanNumeral": "Isus2",
+          "startBeat": 6.0,
+          "durationBeats": 1.0,
+          "notes": [
+            "Bb",
+            "Eb",
+            "F"
+          ],
+          "midi": [
+            51,
+            58,
+            63,
+            65
+          ],
+          "voicing": [
+            {
+              "stringIndex": 1,
+              "fret": 3
+            },
+            {
+              "stringIndex": 2,
+              "fret": 10
+            },
+            {
+              "stringIndex": 3,
+              "fret": 10
+            },
+            {
+              "stringIndex": 5,
+              "fret": 10
+            }
+          ]
+        },
+        {
+          "symbol": "F7sus/D",
+          "rootPc": 5,
+          "quality": "7sus4",
+          "bassPc": 2,
+          "romanNumeral": "Vadd11 (basso sul 7)",
+          "startBeat": 7.0,
+          "durationBeats": 1.0,
+          "notes": [
+            "Bb",
+            "D",
+            "Eb",
+            "F"
+          ],
+          "midi": [
+            50,
+            58,
+            63,
+            65
+          ],
+          "voicing": [
+            {
+              "stringIndex": 1,
+              "fret": 3
+            },
+            {
+              "stringIndex": 2,
+              "fret": 10
+            },
+            {
+              "stringIndex": 3,
+              "fret": 10
+            },
+            {
+              "stringIndex": 5,
+              "fret": 9
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Pre-ritornello",
+      "bars": 3.0,
+      "repeat": 1,
+      "chords": [
+        {
+          "symbol": "Cmadd11",
+          "rootPc": 0,
+          "quality": "madd11",
+          "bassPc": null,
+          "romanNumeral": "viadd11",
+          "startBeat": 0.0,
+          "durationBeats": 4.0,
+          "notes": [
+            "C",
+            "Eb",
+            "F",
+            "G"
+          ],
+          "midi": [
+            48,
+            55,
+            63,
+            65
+          ],
+          "voicing": [
+            {
+              "stringIndex": 1,
+              "fret": 5
+            },
+            {
+              "stringIndex": 2,
+              "fret": 8
+            },
+            {
+              "stringIndex": 3,
+              "fret": 7
+            },
+            {
+              "stringIndex": 5,
+              "fret": 7
+            }
+          ]
+        },
+        {
+          "symbol": "Fm9",
+          "rootPc": 5,
+          "quality": "m9",
+          "bassPc": null,
+          "romanNumeral": "ii9",
+          "startBeat": 4.0,
+          "durationBeats": 4.0,
+          "notes": [
+            "Ab",
+            "Eb",
+            "F",
+            "G"
+          ],
+          "midi": [
+            53,
+            56,
+            63,
+            63,
+            67
+          ],
+          "voicing": [
+            {
+              "stringIndex": 0,
+              "fret": 3
+            },
+            {
+              "stringIndex": 1,
+              "fret": 3
+            },
+            {
+              "stringIndex": 2,
+              "fret": 8
+            },
+            {
+              "stringIndex": 3,
+              "fret": 8
+            },
+            {
+              "stringIndex": 4,
+              "fret": 8
+            }
+          ]
+        },
+        {
+          "symbol": "Bbsus4",
+          "rootPc": 10,
+          "quality": "sus4",
+          "bassPc": null,
+          "romanNumeral": "Vsus4",
+          "startBeat": 8.0,
+          "durationBeats": 2.0,
+          "notes": [
+            "Bb",
+            "Eb",
+            "F"
+          ],
+          "midi": [
+            46,
+            53,
+            58,
+            63
+          ],
+          "voicing": [
+            {
+              "stringIndex": 1,
+              "fret": 3
+            },
+            {
+              "stringIndex": 2,
+              "fret": 3
+            },
+            {
+              "stringIndex": 3,
+              "fret": 5
+            },
+            {
+              "stringIndex": 5,
+              "fret": 5
+            }
+          ]
+        },
+        {
+          "symbol": "Bb",
+          "rootPc": 10,
+          "quality": "",
+          "bassPc": null,
+          "romanNumeral": "V",
+          "startBeat": 10.0,
+          "durationBeats": 2.0,
+          "notes": [
+            "Bb",
+            "D",
+            "F"
+          ],
+          "midi": [
+            46,
+            53,
+            62,
+            65
+          ],
+          "voicing": [
+            {
+              "stringIndex": 1,
+              "fret": 5
+            },
+            {
+              "stringIndex": 2,
+              "fret": 7
+            },
+            {
+              "stringIndex": 3,
+              "fret": 5
+            },
+            {
+              "stringIndex": 5,
+              "fret": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Ritornello",
+      "bars": 4.0,
+      "repeat": 2,
+      "chords": [
+        {
+          "symbol": "Ebmaj7",
+          "rootPc": 3,
+          "quality": "maj7",
+          "bassPc": null,
+          "romanNumeral": "Imaj7",
+          "startBeat": 0.0,
+          "durationBeats": 4.0,
+          "notes": [
+            "Bb",
+            "D",
+            "Eb",
+            "G"
+          ],
+          "midi": [
+            51,
+            58,
+            62,
+            63,
+            67
+          ],
+          "voicing": [
+            {
+              "stringIndex": 0,
+              "fret": 3
+            },
+            {
+              "stringIndex": 1,
+              "fret": 3
+            },
+            {
+              "stringIndex": 2,
+              "fret": 7
+            },
+            {
+              "stringIndex": 3,
+              "fret": 10
+            },
+            {
+              "stringIndex": 5,
+              "fret": 10
+            }
+          ]
+        },
+        {
+          "symbol": "F7sus/D",
+          "rootPc": 5,
+          "quality": "7sus4",
+          "bassPc": 2,
+          "romanNumeral": "Vadd11 (basso sul 7)",
+          "startBeat": 4.0,
+          "durationBeats": 4.0,
+          "notes": [
+            "Bb",
+            "D",
+            "Eb",
+            "F"
+          ],
+          "midi": [
+            50,
+            58,
+            63,
+            65
+          ],
+          "voicing": [
+            {
+              "stringIndex": 1,
+              "fret": 3
+            },
+            {
+              "stringIndex": 2,
+              "fret": 10
+            },
+            {
+              "stringIndex": 3,
+              "fret": 10
+            },
+            {
+              "stringIndex": 5,
+              "fret": 9
+            }
+          ]
+        },
+        {
+          "symbol": "Cmadd11",
+          "rootPc": 0,
+          "quality": "madd11",
+          "bassPc": null,
+          "romanNumeral": "viadd11",
+          "startBeat": 8.0,
+          "durationBeats": 4.0,
+          "notes": [
+            "C",
+            "Eb",
+            "F",
+            "G"
+          ],
+          "midi": [
+            48,
+            55,
+            63,
+            65
+          ],
+          "voicing": [
+            {
+              "stringIndex": 1,
+              "fret": 5
+            },
+            {
+              "stringIndex": 2,
+              "fret": 8
+            },
+            {
+              "stringIndex": 3,
+              "fret": 7
+            },
+            {
+              "stringIndex": 5,
+              "fret": 7
+            }
+          ]
+        },
+        {
+          "symbol": "AbMaj9",
+          "rootPc": 8,
+          "quality": "maj9",
+          "bassPc": null,
+          "romanNumeral": "IVmaj9",
+          "startBeat": 12.0,
+          "durationBeats": 4.0,
+          "notes": [
+            "Ab",
+            "Bb",
+            "C",
+            "Eb",
+            "G"
+          ],
+          "midi": [
+            44,
+            48,
+            51,
+            58,
+            63,
+            67
+          ],
+          "voicing": [
+            {
+              "stringIndex": 0,
+              "fret": 3
+            },
+            {
+              "stringIndex": 1,
+              "fret": 3
+            },
+            {
+              "stringIndex": 2,
+              "fret": 3
+            },
+            {
+              "stringIndex": 3,
+              "fret": 3
+            },
+            {
+              "stringIndex": 4,
+              "fret": 3
+            },
+            {
+              "stringIndex": 5,
+              "fret": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Bridge",
+      "bars": 4.0,
+      "repeat": 1,
+      "chords": [
+        {
+          "symbol": "Abm6",
+          "rootPc": 8,
+          "quality": "m6",
+          "bassPc": null,
+          "romanNumeral": "iv6",
+          "startBeat": 0.0,
+          "durationBeats": 4.0,
+          "notes": [
+            "Ab",
+            "B",
+            "Eb",
+            "F"
+          ],
+          "midi": [
+            44,
+            51,
+            59,
+            65
+          ],
+          "voicing": [
+            {
+              "stringIndex": 1,
+              "fret": 5
+            },
+            {
+              "stringIndex": 2,
+              "fret": 4
+            },
+            {
+              "stringIndex": 3,
+              "fret": 3
+            },
+            {
+              "stringIndex": 5,
+              "fret": 3
+            }
+          ]
+        },
+        {
+          "symbol": "Cb",
+          "rootPc": 11,
+          "quality": "",
+          "bassPc": null,
+          "romanNumeral": "♭VI",
+          "startBeat": 4.0,
+          "durationBeats": 4.0,
+          "notes": [
+            "B",
+            "Eb",
+            "Gb"
+          ],
+          "midi": [
+            47,
+            54,
+            59,
+            63
+          ],
+          "voicing": [
+            {
+              "stringIndex": 1,
+              "fret": 3
+            },
+            {
+              "stringIndex": 2,
+              "fret": 4
+            },
+            {
+              "stringIndex": 3,
+              "fret": 6
+            },
+            {
+              "stringIndex": 5,
+              "fret": 6
+            }
+          ]
+        },
+        {
+          "symbol": "Db",
+          "rootPc": 1,
+          "quality": "",
+          "bassPc": null,
+          "romanNumeral": "♭VII",
+          "startBeat": 8.0,
+          "durationBeats": 4.0,
+          "notes": [
+            "Ab",
+            "Db",
+            "F"
+          ],
+          "midi": [
+            49,
+            56,
+            61,
+            65
+          ],
+          "voicing": [
+            {
+              "stringIndex": 1,
+              "fret": 5
+            },
+            {
+              "stringIndex": 2,
+              "fret": 6
+            },
+            {
+              "stringIndex": 3,
+              "fret": 8
+            },
+            {
+              "stringIndex": 5,
+              "fret": 8
+            }
+          ]
+        },
+        {
+          "symbol": "Bbsus4",
+          "rootPc": 10,
+          "quality": "sus4",
+          "bassPc": null,
+          "romanNumeral": "Vsus4",
+          "startBeat": 12.0,
+          "durationBeats": 2.0,
+          "notes": [
+            "Bb",
+            "Eb",
+            "F"
+          ],
+          "midi": [
+            46,
+            53,
+            58,
+            63
+          ],
+          "voicing": [
+            {
+              "stringIndex": 1,
+              "fret": 3
+            },
+            {
+              "stringIndex": 2,
+              "fret": 3
+            },
+            {
+              "stringIndex": 3,
+              "fret": 5
+            },
+            {
+              "stringIndex": 5,
+              "fret": 5
+            }
+          ]
+        },
+        {
+          "symbol": "Bb",
+          "rootPc": 10,
+          "quality": "",
+          "bassPc": null,
+          "romanNumeral": "V",
+          "startBeat": 14.0,
+          "durationBeats": 2.0,
+          "notes": [
+            "Bb",
+            "D",
+            "F"
+          ],
+          "midi": [
+            46,
+            53,
+            62,
+            65
+          ],
+          "voicing": [
+            {
+              "stringIndex": 1,
+              "fret": 5
+            },
+            {
+              "stringIndex": 2,
+              "fret": 7
+            },
+            {
+              "stringIndex": 3,
+              "fret": 5
+            },
+            {
+              "stringIndex": 5,
+              "fret": 5
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

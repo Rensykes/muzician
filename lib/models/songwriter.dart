@@ -37,10 +37,13 @@ AudioFitMode _fitModeFromName(String? raw) {
   return AudioFitMode.loop;
 }
 
-/// A silent, beat-quantized chord annotation inside an [AudioClip].
+/// A beat-quantized chord annotation inside an [AudioClip] or a [SongBlock].
 ///
-/// Positions are clip-local ticks (multiples of the config's ticksPerBeat).
-/// Carries either a harmony pick (chord* fields) or a [saveId] reference.
+/// Positions are ticks local to the clip or block (multiples of the config's
+/// ticksPerBeat). Carries either a harmony pick (chord* fields) or a [saveId]
+/// reference. Clip segments are silent annotations; block segments
+/// ([SongBlock.chordSegments]) are what Writer playback and the bar cells read
+/// for sub-bar chord changes, and play [midiNotes] when they carry them.
 class ChordSegment {
   final String id;
   final int startTick;
@@ -52,6 +55,10 @@ class ChordSegment {
   final String? romanNumeral;
   final String? saveId;
 
+  /// Exact sounding pitches, lowest first. Empty falls back to the chord's
+  /// pitch classes, stacked upward from octave 4.
+  final List<int> midiNotes;
+
   const ChordSegment({
     required this.id,
     required this.startTick,
@@ -62,6 +69,7 @@ class ChordSegment {
     this.chordNotes = const [],
     this.romanNumeral,
     this.saveId,
+    this.midiNotes = const [],
   });
 
   ChordSegment copyWith({
@@ -73,6 +81,7 @@ class ChordSegment {
     List<String>? chordNotes,
     String? romanNumeral,
     String? saveId,
+    List<int>? midiNotes,
     bool clearRomanNumeral = false,
     bool clearSaveId = false,
   }) => ChordSegment(
@@ -87,6 +96,7 @@ class ChordSegment {
         ? null
         : (romanNumeral ?? this.romanNumeral),
     saveId: clearSaveId ? null : (saveId ?? this.saveId),
+    midiNotes: midiNotes ?? this.midiNotes,
   );
 
   Map<String, dynamic> toJson() => {
@@ -99,6 +109,7 @@ class ChordSegment {
     'chordNotes': chordNotes,
     'romanNumeral': romanNumeral,
     'saveId': saveId,
+    if (midiNotes.isNotEmpty) 'midiNotes': midiNotes,
   };
 
   factory ChordSegment.fromJson(Map<String, dynamic> json) => ChordSegment(
@@ -113,6 +124,8 @@ class ChordSegment {
         const [],
     romanNumeral: json['romanNumeral'] as String?,
     saveId: json['saveId'] as String?,
+    midiNotes:
+        (json['midiNotes'] as List?)?.map((e) => e as int).toList() ?? const [],
   );
 }
 
@@ -282,6 +295,12 @@ class SongBlock {
   final List<String> chordNotes;
   final String? romanNumeral;
 
+  /// Sub-bar chord changes inside this block, in ticks from the block's first
+  /// bar. Empty for ordinary blocks, whose single chord repeats on every bar
+  /// it spans; when set, playback and the bar cells follow these segments
+  /// instead of [chordSymbol] and friends.
+  final List<ChordSegment> chordSegments;
+
   // drum-lane reference into SongwriterProjectSnapshot.drumPatterns
   final String? patternId;
 
@@ -303,6 +322,7 @@ class SongBlock {
     this.chordRootPc,
     this.chordNotes = const [],
     this.romanNumeral,
+    this.chordSegments = const [],
     this.patternId,
     this.audioClipId,
     this.lyrics = const [],
@@ -321,6 +341,7 @@ class SongBlock {
     int? chordRootPc,
     List<String>? chordNotes,
     String? romanNumeral,
+    List<ChordSegment>? chordSegments,
     String? patternId,
     String? audioClipId,
     List<String>? lyrics,
@@ -328,6 +349,7 @@ class SongBlock {
     bool clearRomanNumeral = false,
     bool clearChordData = false,
     bool clearChordIdentity = false,
+    bool clearChordSegments = false,
     bool clearSaveId = false,
     bool clearEmbedded = false,
     bool clearPatternId = false,
@@ -349,6 +371,9 @@ class SongBlock {
     romanNumeral: clearRomanNumeral || clearChordData || clearChordIdentity
         ? null
         : (romanNumeral ?? this.romanNumeral),
+    chordSegments: clearChordData || clearChordSegments
+        ? const []
+        : (chordSegments ?? this.chordSegments),
     patternId: clearPatternId ? null : (patternId ?? this.patternId),
     audioClipId: clearAudioClipId ? null : (audioClipId ?? this.audioClipId),
     lyrics: lyrics ?? this.lyrics,
@@ -366,6 +391,8 @@ class SongBlock {
     'chordRootPc': chordRootPc,
     'chordNotes': chordNotes,
     'romanNumeral': romanNumeral,
+    if (chordSegments.isNotEmpty)
+      'chordSegments': chordSegments.map((s) => s.toJson()).toList(),
     'patternId': patternId,
     'audioClipId': audioClipId,
     'lyrics': lyrics,
@@ -387,6 +414,11 @@ class SongBlock {
         (json['chordNotes'] as List?)?.map((e) => e as String).toList() ??
         const [],
     romanNumeral: json['romanNumeral'] as String?,
+    chordSegments:
+        (json['chordSegments'] as List?)
+            ?.map((s) => ChordSegment.fromJson(s as Map<String, dynamic>))
+            .toList() ??
+        const [],
     patternId: json['patternId'] as String?,
     audioClipId: json['audioClipId'] as String?,
     lyrics:

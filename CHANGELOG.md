@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- Writer: **Import** in the Writer menu reads a `muzician-exchange` v1 file, validates it against the bundled schema, and opens it as a new project with the file's tempo, key, sections and chords — sub-bar chords play on their own beats and keep the names and Roman numerals written in the file.
 - Feedback capture: a composer in Settings, or a shake on a phone or tablet, sending the message with app version, platform, OS version, screen, locale and the tab you were on. Delivery goes through Firestore with create-only rules; nothing is readable back.
 - Feedback is available on web, Android, iOS, macOS and Windows.
 - Piano Roll: each roll keeps its own playback sound, with organ, synth lead and bell timbres, chosen in Roll Settings.

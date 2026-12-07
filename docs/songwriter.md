@@ -23,7 +23,7 @@ flow; **Writer versions** opens whole-project versions alongside **Section
 blocks**. **Draft** means the active project session is saved automatically.
 **Draft changed** means it differs from the bound named Writer version; it is
 not a warning that the draft will disappear. The Writer menu retains New
-project, Undo/Redo, version browsing, structure editing, and project renaming.
+project, Import, Undo/Redo, version browsing, structure editing, and project renaming.
 
 The unframed transport exposes key, BPM, play/stop, and metronome. It wraps at narrow
 widths and larger text sizes. Its key and BPM values use a single compact line;
@@ -131,6 +131,23 @@ project config, and forks changed linked block content when needed. When no
 valid Writer Save is bound, Discard clears the current project's Writer
 session and binding. Both Discard paths preserve every named Save entry.
 **Cancel** leaves the current project untouched and creates no project.
+
+**Import** in the same menu reads a `muzician-exchange` version 1 file
+(`.muzician.json`) and opens it as a new project. The file is validated against
+the bundled `schemas/muzician-exchange.v1.schema.json`; a wrong `format`, an
+unsupported `version`, a schema violation or unreadable text is refused in a
+dialog and leaves the current project untouched. Tempo (rounded to whole BPM),
+time signature and key become the new project's config. Each file section
+becomes a section with a Fretboard Harmony lane; fractional `bars` round up to
+whole bars and the remainder stays silent. Chords become one Harmony block per
+run of bars, carrying every chord of that run as tick-based
+`SongBlock.chordSegments`, so a 1- or 2-beat chord plays on its own beat. Blocks
+keep the file's literal chord names and Roman numerals and carry no chord root or
+quality, so nothing is renamed or re-derived; the cells list each sub-bar chord
+with its own numeral. The file's `voicing`, `instrument.tuning` and `capo` are
+not imported: the Writer keeps no per-chord guitar positions, and playback uses
+the file's `midi` pitches. Imported chords are placement-only content, so they
+offer play, lyrics and removal rather than chord editing.
 
 **Add chord** creates one Harmony block and one linked `HarmonyChordSnapshot`
 in that section's Harmony folder. The snapshot keeps the Writer chord and its
@@ -360,6 +377,9 @@ tick-indexed event list the transport walks:
   uses native MIDI notes or fret positions in their original register.
   Symbolic Harmony uses `chordNotes` stacked ascending from octave 4, falling
   back to `chordRootPc` + `chordQuality` intervals. Silent blocks stay silent.
+  A block that carries sub-bar `chordSegments` (see **Import** below) instead
+  fires one stab per segment, on that segment's own tick, using the segment's
+  `midiNotes` when it has them.
 - **Save blocks** resolve their canonical save first, then retained fallback
   content, and sound the voicing the same way: piano keys use
   `PianoCoordinate.midiNote`, fretboard

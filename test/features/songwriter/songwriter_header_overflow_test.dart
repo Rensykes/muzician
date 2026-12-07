@@ -163,4 +163,29 @@ void main() {
       tester.view.resetDevicePixelRatio();
     },
   );
+
+  testWidgets('Import opens from the Writer menu when wired', (tester) async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    var imports = 0;
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          home: Scaffold(body: SongwriterHeader(onImport: () => imports++)),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('writerMenuButton')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('writerMenuTile_import')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('writerMenuTile_import')));
+    await tester.pumpAndSettle();
+    expect(imports, 1);
+    expect(tester.takeException(), isNull);
+  });
 }

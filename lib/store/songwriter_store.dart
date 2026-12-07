@@ -1930,10 +1930,16 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
   /// Writer transaction. The prompt itself belongs to the UI; [disposition]
   /// captures the user's Keep / Discard / Cancel choice. Keep is also the
   /// default behavior when the current session is clean.
+  ///
+  /// [projectConfig] replaces the default tempo / metre / key of the new
+  /// project folder, and [initialSession] replaces its empty Writer session —
+  /// together they let an imported project open with its own content.
   Future<WriterProjectCreationResult> createSaveProject({
     required String name,
     required HarmonyLaneInstrument defaultHarmonyInstrument,
     WriterProjectCreationDisposition? disposition,
+    ProjectConfig? projectConfig,
+    SongwriterProjectSnapshot? initialSession,
   }) async {
     WriterProjectCreationResult finish(WriterProjectCreationResult result) {
       lastProjectCreationResult = result;
@@ -2023,7 +2029,8 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
           .length;
       final folder = createProjectFolder(
         name,
-        ProjectConfig(defaultHarmonyInstrument: defaultHarmonyInstrument),
+        projectConfig ??
+            ProjectConfig(defaultHarmonyInstrument: defaultHarmonyInstrument),
         rootCount,
       );
       var nextSaveState = saveState.copyWith(
@@ -2072,18 +2079,20 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
         }
       }
 
-      final projectConfig = folder.projectConfig!;
-      final newProject = SongwriterProjectSnapshot(
-        name: folder.name,
-        config: SongwriterConfig(
-          tempo: projectConfig.tempo,
-          beatsPerBar: projectConfig.beatsPerBar,
-          beatUnit: projectConfig.beatUnit,
-          keyRoot: projectConfig.keyRootPc,
-          keyScaleName: projectConfig.keyScaleName,
-        ),
-      );
-      nextDrafts[folder.id] = newProject;
+      final folderConfig = folder.projectConfig!;
+      final newProject =
+          initialSession ??
+          SongwriterProjectSnapshot(
+            name: folder.name,
+            config: SongwriterConfig(
+              tempo: folderConfig.tempo,
+              beatsPerBar: folderConfig.beatsPerBar,
+              beatUnit: folderConfig.beatUnit,
+              keyRoot: folderConfig.keyRootPc,
+              keyScaleName: folderConfig.keyScaleName,
+            ),
+          );
+      nextDrafts[folder.id] = newProject.copyWith(name: folder.name);
       nextBindings.remove(folder.id);
 
       await sync.commitWriterTransactionAfterPersist(
@@ -2106,6 +2115,12 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
       fence.state = false;
       sessions.resumeProjectWrites(persistCurrent: false);
       bindings.resumeProjectWrites(persistCurrent: false);
+      if (initialSession != null) {
+        // A staged switch skips the usual post-selection reconciliation, so an
+        // imported session materializes its section folders and lane folders
+        // here, in the project it just opened.
+        await reconcileCurrentProject();
+      }
       return finish(
         WriterProjectCreationResult(
           status: WriterProjectCreationStatus.created,
@@ -5686,6 +5701,9 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
                       ? l
                       : l.copyWith(
                           blocks: l.blocks.map((b) {
+                            // Imported chords keep the numerals written in
+                            // their file; the key never re-derives them.
+                            if (b.chordSegments.isNotEmpty) return b;
                             if (b.chordRootPc == null &&
                                 b.chordQuality == null &&
                                 b.romanNumeral != null) {

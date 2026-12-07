@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/harmony_lane_instrument.dart';
 import '../models/project_config.dart';
 import '../models/save_system.dart';
+import '../models/songwriter.dart';
 import '../schema/rules/save_system_rules.dart';
 import '../store/save_system_store.dart';
 import '../store/settings_store.dart';
@@ -184,11 +185,34 @@ Future<WriterProjectCreationResult?> showWriterProjectCreationFlow(
   );
   if (details == null || !context.mounted) return null;
 
-  final notifier = ref.read(songwriterProvider.notifier);
-  var result = await notifier.createSaveProject(
+  return createWriterProjectWithPrompts(
+    context,
+    ref,
     name: details.name,
     defaultHarmonyInstrument: details.instrument,
+  );
+}
+
+/// Creates a Writer project, asking what to do with the outgoing session when
+/// it differs from its bound Save and showing a dialog when creation fails.
+///
+/// [projectConfig] and [initialSession] let a caller open the new project with
+/// its own tempo / metre / key and Writer content, as an import does.
+Future<WriterProjectCreationResult?> createWriterProjectWithPrompts(
+  BuildContext context,
+  WidgetRef ref, {
+  required String name,
+  required HarmonyLaneInstrument defaultHarmonyInstrument,
+  ProjectConfig? projectConfig,
+  SongwriterProjectSnapshot? initialSession,
+}) async {
+  final notifier = ref.read(songwriterProvider.notifier);
+  var result = await notifier.createSaveProject(
+    name: name,
+    defaultHarmonyInstrument: defaultHarmonyInstrument,
     disposition: null,
+    projectConfig: projectConfig,
+    initialSession: initialSession,
   );
   if (!context.mounted) return result;
   if (result.status == WriterProjectCreationStatus.dispositionRequired) {
@@ -199,9 +223,11 @@ Future<WriterProjectCreationResult?> showWriterProjectCreationFlow(
         );
     if (!context.mounted) return result;
     result = await notifier.createSaveProject(
-      name: details.name,
-      defaultHarmonyInstrument: details.instrument,
+      name: name,
+      defaultHarmonyInstrument: defaultHarmonyInstrument,
       disposition: disposition ?? WriterProjectCreationDisposition.cancel,
+      projectConfig: projectConfig,
+      initialSession: initialSession,
     );
   }
   if (!context.mounted ||

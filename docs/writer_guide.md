@@ -64,6 +64,42 @@ root/quality picker directly, with the current key retained. Wheel labels follow
 the device's text-size setting, and each degree is available as a labeled
 accessibility action.
 
+### Import a muzician-exchange file
+
+Writer's main-menu **Import** opens a `.muzician.json` file — the small,
+versioned format other tools such as tab-lab export — and creates a new project
+from it. The file is checked against the bundled
+`schemas/muzician-exchange.v1.schema.json`; a wrong `format`, an unsupported
+`version`, a schema violation or text that is not JSON is refused in a dialog,
+and the current project stays as it was.
+
+An accepted file becomes a new Save System project named after its `title`:
+
+- `tempo` (rounded to a whole BPM), `timeSignature` and `key` become the
+  project's config, so the key chip and BPM show the file's values.
+- Each file section becomes a section with its name, `repeat` and a Fretboard
+  Harmony lane. Fractional `bars` round up to whole bars and the remainder of
+  the last bar stays silent.
+- Chords become Harmony blocks, one per run of bars. Every chord of that run is
+  kept as a tick-based segment, so a chord lasting one or two beats plays on its
+  own beat, and the cell lists each chord with its own name and Roman numeral.
+- Names and Roman numerals are shown exactly as written in the file; imported
+  blocks carry no chord root or quality, so the app never renames or re-derives
+  them, and the Sharps/Flats preference leaves them alone.
+- The file's `midi` pitches are what playback sounds. Its `voicing`, tuning and
+  capo are not imported: the Writer stores no per-chord guitar positions, and
+  its Voicings tab keeps suggesting shapes from the chord notes.
+
+Because imported chords are placement-only content, their bar actions are play,
+lyrics and removal rather than chord editing; replacing a chord starts from an
+empty bar.
+
+**Code:** `lib/schema/rules/muzician_exchange_import_rules.dart` (validation and
+mapping), `lib/utils/json_schema_validator.dart` (schema subset),
+`lib/features/songwriter/songwriter_import_flow.dart` (file picker and dialogs),
+`SongBlock.chordSegments` in `lib/models/songwriter.dart`, and the segment paths
+in `lib/schema/rules/songwriter_playback_rules.dart`.
+
 ---
 
 ## 1. Writer playback
@@ -78,6 +114,8 @@ clicked. It now plays the whole arrangement.
   Harmony plays its saved Piano MIDI notes or Fretboard string/fret positions
   in their original register. Symbolic Harmony uses the block's `chordNotes`
   (stacked upward from octave 4), falling back to root + quality intervals.
+  An imported block with sub-bar chords fires one stab per chord, on that
+  chord's own beat.
 - **Save blocks** sound the voicing they reference — piano keys play their exact
   MIDI notes, fretboard shapes map string+fret through the tuning. A block whose
   saved item was deleted stays silent.
