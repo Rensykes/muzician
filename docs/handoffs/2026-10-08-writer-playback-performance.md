@@ -369,4 +369,4 @@ build AudioWorklet (`_mt`, avvio motore 890 ms contro 49). Verificato in
 browser con una pagina di prova (8/8 voci, stop programmati rispettati) e con
 l'app vera in entrambi i casi, senza errori. Firebase Hosting oggi non manda
 gli header: resta la build single-thread finché non si decide di attivarli.
-
+Ascolto sull'iPhone con la build release 3.50.2 + 5.5.2 fatto dall'utente: ok.
