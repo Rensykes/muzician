@@ -143,8 +143,12 @@ whole bars and the remainder stays silent. Chords become one Harmony block per
 run of bars, carrying every chord of that run as tick-based
 `SongBlock.chordSegments`, so a 1- or 2-beat chord plays on its own beat. Blocks
 keep the file's literal chord names and Roman numerals and carry no chord root or
-quality, so nothing is renamed or re-derived; the cells list each sub-bar chord
-with its own numeral.
+quality, so nothing is renamed or re-derived. A cell lays its sub-bar chords
+side by side, each as wide as it lasts, over a beat strip
+(`barChordSlots` in `songwriter_bar_split_rules.dart`, drawn by
+`SplitBarChords` in `songwriter_split_bar.dart`); a cell too narrow for a
+one-beat chord stacks them with their start beats. The preview and play along
+show imported names literally, as the cells do.
 
 Import needs no open project: a file is a whole song, so it creates its project
 whether a project, the Dump or nothing is selected. Leaving the Dump keeps its
@@ -403,7 +407,8 @@ each section-pass end (`practiceLoopJumps`) and moves the tick, the event cursor
 and the clip cursor back to the pass start. **Mute chords** flattens
 `withChordLanesMuted(project)`, a copy; the stored lanes keep their mute.
 `playAlongTimeline` lists each section's primary Harmony lane chords, sub-bar
-segments included, for the panel.
+segments included, for the panel. The panel's beat strip reads
+`playAlongBeatTickProvider`, which changes once per beat.
 
 ### Playback audio (`lib/schema/rules/songwriter_playback_rules.dart`)
 

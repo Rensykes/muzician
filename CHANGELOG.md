@@ -20,11 +20,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- Writer: a bar with several chords reads like a lead sheet — each chord as wide as it lasts, with its numeral, over a strip of beat marks — and stacks the chords with their start beats when the cell is narrow; the chord that sounds lights up during playback.
+- Writer: the bar sheet of a split bar lists its chords with start beat, length and numeral, each with a **Fretboard** and a **Piano** button, instead of one line per chord and instrument.
+- Writer: the chord preview picks a chord of a split bar from a segmented bar shaped like the bar, and shows the chord's Roman numeral.
+- Writer: **Play along** is a flat band with Now and Next tiles, the Roman numerals, a beat strip that follows the bar, a cue on the last beat before a change, four equal practice toggles and, full screen, a large Play/Stop button.
 - Fretboard: **By chord** and **From notes** list the most common shapes first: open chords, then the moveable barre shapes, then playable root-position shapes, and inversions and shapes needing more than four fingers last.
 - The Song workspace is gone. The Writer keeps the playback harness, the audio clip sink and the saves, and persisted Song data is discarded during hydration.
 
 ### Fixed
 
+- Writer: the preview and play along show imported chord names as the file writes them (Ebsus2 stayed Ebsus2 instead of turning into D#sus2).
+- Writer: full-screen play along no longer overflows on a small phone with large text.
 - Writer: strum, drum and metronome playback no longer lag behind the timeline.
 - Piano Roll: the select tool selects a note on tap, gesture state resets when a pointer is cancelled, and a roll's sound picker and sink stay scoped to that roll.
 - Fretboard, Piano Roll and the Writer melody timeline ignore non-primary mouse buttons.

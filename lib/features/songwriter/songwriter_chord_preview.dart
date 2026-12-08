@@ -11,6 +11,7 @@ import '../../models/save_system.dart';
 import '../../models/songwriter.dart';
 import '../../schema/rules/fretboard_rules.dart' show tunings;
 import '../../schema/rules/save_system_rules.dart' show resolveSaveInProject;
+import '../../schema/rules/songwriter_bar_split_rules.dart' show barBeatLabel;
 import '../../schema/rules/songwriter_chord_preview_rules.dart';
 import '../../schema/rules/songwriter_playback_rules.dart'
     show chordMidiNotes, chordSegmentMidiNotes, snapshotMidiNotes;
@@ -31,10 +32,22 @@ class ChordPreviewChord {
     this.native,
     this.barMidis = const [],
     this.onOpen,
+    this.numeral,
+    this.startLabel,
+    this.spanTicks,
   });
 
   /// Chord symbol as the bar shows it.
   final String label;
+
+  /// Roman numeral as the bar shows it, literal; null when unknown.
+  final String? numeral;
+
+  /// The beat a sub-bar chord starts on in its bar (`3`); null for a whole bar.
+  final String? startLabel;
+
+  /// How long a sub-bar chord lasts, in ticks; null for a whole bar.
+  final int? spanTicks;
 
   /// Where a sub-bar chord starts (`bar 2, beat 3`); null for a whole bar.
   final String? position;
@@ -75,6 +88,7 @@ ChordPreviewChord previewChordForBlock({
   if (save is HarmonyChordSnapshot && save.harmonyInstrument == instrument) {
     return ChordPreviewChord(
       label: label ?? entry!.name,
+      numeral: block.romanNumeral,
       root: root,
       quality: block.chordQuality,
       native: save.instrumentState,
@@ -84,6 +98,7 @@ ChordPreviewChord previewChordForBlock({
   }
   return ChordPreviewChord(
     label: label ?? 'Harmony',
+    numeral: block.romanNumeral,
     root: root,
     quality: block.chordQuality,
     barMidis: chordMidiNotes(block),
@@ -108,16 +123,16 @@ ChordPreviewChord previewChordForSegment({
   final native =
       (save?.entry.snapshot as HarmonyChordSnapshot?)?.instrumentState;
   return ChordPreviewChord(
-    label:
-        displayChordSymbol(
-          segment.chordSymbol,
-          segment.chordRootPc,
-          segment.chordQuality,
-          spelling,
-        ) ??
-        save?.entry.name ??
-        'Chord',
+    // Imported names stay literal, as the bar cell shows them.
+    label: segment.chordSymbol ?? save?.entry.name ?? 'Chord',
     position: segmentPositionLabel(block, segment, config),
+    numeral: segment.romanNumeral,
+    startLabel: barBeatLabel(
+      segment.startTick,
+      beatTicks: config.ticksPerBeat,
+      measureTicks: config.measureTicks,
+    ),
+    spanTicks: segment.spanTicks,
     root: _rootName(segment.chordRootPc),
     quality: segment.chordQuality,
     native: native,
@@ -337,39 +352,59 @@ class _ChordPreviewDialogState extends State<ChordPreviewDialog> {
       titleWidget: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(chord.label, key: const Key('chordPreviewTitle')),
+          Wrap(
+            spacing: 10,
+            crossAxisAlignment: WrapCrossAlignment.end,
+            children: [
+              Text(chord.label, key: const Key('chordPreviewTitle')),
+              if ((chord.numeral ?? '').isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 3),
+                  child: Text(
+                    chord.numeral!,
+                    key: const Key('chordPreviewNumeral'),
+                    style: TextStyle(
+                      color: palette.violet,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 2),
           Text(
             [instrumentName, ?chord.position].join(' · '),
-            style: TextStyle(color: palette.textSecondary, fontSize: 12),
+            style: TextStyle(
+              color: palette.textSecondary,
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+            ),
           ),
         ],
       ),
       content: SizedBox(
-        width: 300,
+        width: 320,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (widget.chords.length > 1) ...[
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 4,
-                  children: [
-                    for (var i = 0; i < widget.chords.length; i++)
-                      ChoiceChip(
-                        key: Key('chordPreviewChord_$i'),
-                        label: Text(widget.chords[i].label),
-                        selected: i == _chord,
-                        onSelected: (_) => _selectChord(i),
-                      ),
-                  ],
+                _ChordSlotSelector(
+                  chords: widget.chords,
+                  selected: _chord,
+                  onSelect: _selectChord,
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 16),
               ],
               if (view == null)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 24),
+                Container(
+                  padding: const EdgeInsets.symmetric(vertical: 32),
+                  decoration: BoxDecoration(
+                    color: palette.surface,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
                   child: Text(
                     'No $instrumentName shape for this chord.',
                     key: const Key('chordPreviewEmpty'),
@@ -379,17 +414,17 @@ class _ChordPreviewDialogState extends State<ChordPreviewDialog> {
                 )
               else ...[
                 SizedBox(
-                  height: _isPiano ? 150 : 190,
+                  height: _isPiano ? 150 : 200,
                   child: FittedBox(child: view.diagram),
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 12),
                 Row(
                   children: [
-                    IconButton(
-                      key: const Key('chordPreviewPrevious'),
+                    _StepButton(
+                      buttonKey: const Key('chordPreviewPrevious'),
                       tooltip: 'Previous voicing',
+                      icon: Icons.chevron_left,
                       onPressed: count > 1 ? () => _step(-1) : null,
-                      icon: const Icon(Icons.chevron_left),
                     ),
                     Expanded(
                       child: Column(
@@ -398,40 +433,50 @@ class _ChordPreviewDialogState extends State<ChordPreviewDialog> {
                             view.caption,
                             key: const Key('chordPreviewCaption'),
                             textAlign: TextAlign.center,
+                            maxLines: 2,
                             style: TextStyle(
                               color: palette.textPrimary,
                               fontWeight: FontWeight.w600,
                             ),
                           ),
+                          const SizedBox(height: 2),
                           Text(
                             '${_shape + 1} of $count',
                             key: const Key('chordPreviewCount'),
                             style: TextStyle(
-                              color: palette.textSecondary,
+                              color: palette.textMuted,
                               fontSize: 12,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
                             ),
                           ),
                         ],
                       ),
                     ),
-                    IconButton(
-                      key: const Key('chordPreviewNext'),
+                    _StepButton(
+                      buttonKey: const Key('chordPreviewNext'),
                       tooltip: 'Next voicing',
+                      icon: Icons.chevron_right,
                       onPressed: count > 1 ? () => _step(1) : null,
-                      icon: const Icon(Icons.chevron_right),
                     ),
                   ],
                 ),
-                if (view.notes case final notes?)
+                if (view.notes case final notes?) ...[
+                  const SizedBox(height: 8),
                   Text(
                     notes,
                     key: const Key('chordPreviewNotes'),
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       color: palette.textSecondary,
-                      fontSize: 12,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 1.5,
+                      wordSpacing: 4,
                     ),
                   ),
+                ],
               ],
             ],
           ),
@@ -454,6 +499,143 @@ class _ChordPreviewDialogState extends State<ChordPreviewDialog> {
           onPressed: () => Navigator.of(context).pop(),
         ),
       ],
+    );
+  }
+}
+
+/// The chords of a split bar as one segmented control, each segment as wide
+/// as its chord lasts, labelled with the beat it starts on.
+class _ChordSlotSelector extends StatelessWidget {
+  const _ChordSlotSelector({
+    required this.chords,
+    required this.selected,
+    required this.onSelect,
+  });
+
+  final List<ChordPreviewChord> chords;
+  final int selected;
+  final ValueChanged<int> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = StudioPalette.of(context);
+    return Container(
+      height: 56,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: palette.glassBorder),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var i = 0; i < chords.length; i++)
+            Expanded(
+              flex: chords[i].spanTicks ?? 1,
+              child: Semantics(
+                selected: i == selected,
+                button: true,
+                label:
+                    '${chords[i].label}'
+                    '${chords[i].startLabel == null ? '' : ', beat ${chords[i].startLabel}'}',
+                excludeSemantics: true,
+                child: InkWell(
+                  key: Key('chordPreviewChord_$i'),
+                  onTap: () => onSelect(i),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: i == selected
+                          ? palette.sky.withValues(alpha: 0.14)
+                          : null,
+                      border: Border(
+                        left: i == 0
+                            ? BorderSide.none
+                            : BorderSide(color: palette.glassBorder),
+                        bottom: BorderSide(
+                          color: i == selected
+                              ? palette.sky
+                              : Colors.transparent,
+                          width: 3,
+                        ),
+                      ),
+                    ),
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            chords[i].label,
+                            maxLines: 1,
+                            style: TextStyle(
+                              color: i == selected
+                                  ? palette.sky
+                                  : palette.textPrimary,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        if (chords[i].startLabel case final beat?)
+                          Text(
+                            'beat $beat',
+                            maxLines: 1,
+                            overflow: TextOverflow.fade,
+                            softWrap: false,
+                            style: TextStyle(
+                              color: palette.textMuted,
+                              fontSize: 11,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A 44px square step button with a visible outline.
+class _StepButton extends StatelessWidget {
+  const _StepButton({
+    required this.buttonKey,
+    required this.tooltip,
+    required this.icon,
+    required this.onPressed,
+  });
+
+  final Key buttonKey;
+  final String tooltip;
+  final IconData icon;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = StudioPalette.of(context);
+    return IconButton(
+      key: buttonKey,
+      tooltip: tooltip,
+      onPressed: onPressed,
+      icon: Icon(icon),
+      style: IconButton.styleFrom(
+        fixedSize: const Size(44, 44),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(8),
+          side: BorderSide(
+            color: onPressed == null
+                ? palette.glassBorder.withValues(alpha: 0.5)
+                : palette.glassBorder,
+          ),
+        ),
+      ),
     );
   }
 }

@@ -182,6 +182,8 @@ void main() {
     expect(_text(tester, 'playAlongCurrent'), 'C');
     expect(_text(tester, 'playAlongNextLabel'), 'Next · in 2 beats');
     expect(find.byType(ChordDiagram), findsNWidgets(2));
+    // The bar's beats sit under the chord being played.
+    expect(find.byKey(const Key('playAlongBeats')), findsOneWidget);
 
     transport.put(
       const SongwriterPlaybackState(
@@ -203,7 +205,7 @@ void main() {
     container.read(songwriterPracticeProvider.notifier).setOpen(true);
     await tester.pumpAndSettle();
 
-    // On a phone the controls are one row that scrolls sideways.
+    // On a phone the controls are one row of four equal toggles.
     for (final key in [
       'practiceCountIn',
       'practiceLoop',
@@ -226,7 +228,7 @@ void main() {
     expect(practice.loopSection, isTrue);
     expect(practice.muteChords, isTrue);
     expect(practice.tempoPercent, 75);
-    expect(find.text('Tempo 75%'), findsOneWidget);
+    expect(find.text('75%'), findsOneWidget);
     // Nothing reaches the project.
     final sections = container.read(songwriterProvider).sections;
     expect(sections.every((s) => s.lanes.every((l) => !l.muted)), isTrue);

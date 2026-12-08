@@ -75,8 +75,10 @@ leaving Writer, and stays open until you tap outside it or **Close**.
   same chord: the twelve most common Fretboard shapes in that tuning, or root
   position and each inversion between C3 and B5 on the Piano. Fretboard dots
   carry their chord degree (R, 3, 5, ♭7…).
-- A bar with several chords, such as an imported one, shows a chip per chord
-  with where it starts (`bar 2, beat 3`).
+- A bar with several chords, such as an imported one, shows them as one
+  segmented bar at the top, each chord as wide as it lasts and labelled with
+  the beat it starts on; tap one to show it. The title carries the chord's
+  Roman numeral, and the subtitle where it starts (`bar 2, beat 3`).
 - **Open in Fretboard** / **Open in Piano** goes to the instrument with the
   bar's shape, as **Edit in Fretboard** / **Edit in Piano** does (an imported
   chord opens without a linked edit).
@@ -131,10 +133,20 @@ An accepted file becomes a new Save System project named after its `title`:
   shape, and pitches outside the 88 keys add no Piano shape. The import
   confirmation says which chords were left out; they still play from the file.
 
+**How a bar with several chords looks.** A bar reads like a lead sheet: each
+chord is as wide as it lasts, with its Roman numeral under it, thin rules
+between the chords and a strip of beat marks along the bottom, cut where the
+chord changes. When a cell is too narrow for a one-beat chord to sit beside the
+others (four bars to a row on a phone), the chords stack instead, each after
+the beat it starts on (`1 Cmadd11`, `3 Ebsus2`, `4 F7sus/D`), with the numeral
+when there is room. While the bar plays, the chord that sounds is tinted and
+its beat marks light up.
+
 **Look at a chord on the Fretboard or Piano.** Tap an imported bar: its action
-sheet has a **Fretboard: chord · bar N, beat M** and a **Piano: chord · bar N,
-beat M** action per chord, sub-bar ones included. They open that instrument's
-tab with the chord's shape — on the Fretboard with its tuning, capo and frets.
+sheet, titled with the bar number, lists **Chords in this bar** — each with the
+beat it starts on, how long it lasts and its numeral — and a **Fretboard** and
+a **Piano** button per chord. They open that instrument's tab with the chord's
+shape — on the Fretboard with its tuning, capo and frets.
 This only shows the shape — it is not a linked edit, so changes stay in the
 instrument until you save them there. To look without leaving Writer, use
 **Preview** (see *Preview a bar's chord*), which steps through the bar's chords.
@@ -229,15 +241,23 @@ each section's primary Harmony lane instrument, so you can play the chords
 yourself. It is a button beside Help in the header and an entry in the
 Writer menu; a narrow phone or a landscape phone has only the menu entry.
 
-- The **current** chord is drawn large — the shape the bar plays, as in
-  *Preview a bar's chord* — and the **next** one smaller beside it, with the
-  beats left before the change (**End** after the last chord). Sub-bar chords of
-  imported bars change on their own beats. Stopped, the panel shows the chord
-  Play will start on.
+- The panel is a flat band across the Writer. **Now** shows the chord being
+  played large, with its Roman numeral and the shape the bar plays (as in
+  *Preview a bar's chord*); under it a strip of beat marks follows the bar,
+  lighting each beat as it sounds and cut where a chord of a split bar
+  changes. **Next** shows the following chord smaller, dimmed, with the beats
+  left before the change (**End** after the last chord); on the last beat
+  before the change its tile is outlined in the accent colour. Sub-bar chords
+  of imported bars change on their own beats. Stopped, the panel shows the
+  chord Play will start on. When a tile is much wider than its diagram (a
+  tablet), the diagram sits beside the name.
 - The title names the section and, when it repeats, the pass (`Verse 2/2`).
 - **Full screen** shows the same chords as large as the screen allows — side by
-  side in landscape, stacked in portrait — with the bar position, Play/Stop and
-  the practice options. Leaving full screen does not stop playback.
+  side in landscape, stacked in portrait — under the section name and the bar
+  position, with a large **Play/Stop** button and the practice options.
+  Leaving full screen does not stop playback.
+- Imported chord names stay exactly as the file writes them (`Ebsus2`, not
+  `D#sus2`), in play along as in the preview.
 
 Practice options apply only while play-along is open, last for the session and
 never change the project:
@@ -247,14 +267,22 @@ never change the project:
 - **Tempo** — 50 to 100 % of the project tempo, from the next Play. Below 100 %
   recorded audio lanes stay silent, because a recording cannot follow the
   slower tempo.
-- **Loop section** — at the end of the section pass being played, playback goes
+- **Loop** (loop section) — at the end of the section pass being played, playback goes
   back to its start, until you stop or turn the loop off.
-- **Mute chords** — silences the Harmony, Voicing and Guitar Strum lanes for the
+- **Mute** (mute chords) — silences the Harmony, Voicing and Guitar Strum lanes for the
   run; drums, melody and audio keep playing. The lanes' own mute is untouched.
 
-On a phone the options are one row that scrolls sideways; on wider screens they
-sit in the panel's title row. The diagrams shrink on short screens so the
-Writer stays usable.
+The options are four equal 44px toggles — **Count-in**, the tempo (`100%`, a
+menu), **Loop** and **Mute** — filled with the accent colour while on; the
+tempo toggle lights up below 100 %. On a phone they sit under the chords; on
+wider screens they sit in the panel's title row. The diagrams shrink on short
+screens, and the label rows grow with the text size, so the Writer stays
+usable.
+
+**Code:** `lib/schema/rules/songwriter_bar_split_rules.dart` (a split bar's
+slots, the sounding slot, beat labels) and
+`lib/features/songwriter/songwriter_split_bar.dart` (the split cell and the
+beat strip shared with the preview and play along).
 
 **Code:** `lib/schema/rules/songwriter_play_along_rules.dart` (chord timeline,
 loop jumps, practice tempo, chord mute), `lib/store/songwriter_practice_store.dart`
