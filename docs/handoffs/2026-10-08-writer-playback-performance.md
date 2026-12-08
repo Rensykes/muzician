@@ -355,3 +355,18 @@ ScriptProcessorNode sul thread principale (avviso di deprecazione in console):
 periodo 2048 frame sul web contro 512 nativo. flutter_soloud 5.x (AudioWorklet,
 build senza CMake) richiede `meta` 1.19, cioè un Flutter più recente di 3.41.5.
 
+Flutter 3.50.2 e flutter_soloud 5.5.2 (#36, branch `chore/flutter-3.50`):
+build iOS senza CMake (hook Dart, Xiph spenti con `hooks.user_defines`),
+build profile dell'harness 61,1 MB contro 64,8.
+Harness `strum_metronome`, 60 s, due
+esecuzioni sull'iPhone: 510/510 voci, `play()` p50 1,9 e 1,8 ms, p95 2,6 e
+2,8 ms, max 6,3 e 3,4 ms; clock del Writer p95 2,3 e 2,5 ms. Alla prima
+esecuzione dopo l'installazione un solo frame da 86 ms (raster), assente alla
+seconda (max 7,3 ms, 16 frame su 515 oltre gli 8,3 ms). Equivalente alla 4.x.
+Web: un solo script, `init_soloud.js`. Senza header COOP/COEP carica la build
+single-thread (ScriptProcessorNode, periodo 2048 frame), con gli header la
+build AudioWorklet (`_mt`, avvio motore 890 ms contro 49). Verificato in
+browser con una pagina di prova (8/8 voci, stop programmati rispettati) e con
+l'app vera in entrambi i casi, senza errori. Firebase Hosting oggi non manda
+gli header: resta la build single-thread finché non si decide di attivarli.
+

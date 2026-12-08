@@ -507,14 +507,15 @@ preparation decodes each WAV into memory once (LRU-bounded at 512 sounds) and
 a voice starts with one synchronous call carrying its volume and pan, with a
 scheduled stop at its duration; Stop stops every ringing sequenced voice. The
 media-player pool above is the fallback when the engine does not start. On the
-web SoLoud runs as WebAssembly loaded by two scripts in `web/index.html`; the
-browser keeps its audio suspended until the first tap or click on the page,
-and its 4.x mixer runs in a ScriptProcessorNode on the main thread, so the web
-uses a 2048-frame period (512 natively). On iOS
+web SoLoud runs as WebAssembly loaded by `init_soloud.js` in `web/index.html`;
+the browser keeps its audio suspended until the first tap or click on the page.
+Without COOP/COEP headers the page is not cross-origin isolated and the mixer
+runs in a ScriptProcessorNode on the main thread, so the web uses a 2048-frame
+period (512 natively); with them SoLoud loads its AudioWorklet build. On iOS
 `NotePlayer.init` applies the playback audio context (as the clip sink does)
 before SoLoud starts, so the session activates as playback. Recorded audio
-clips keep `audioplayers`. Building for iOS or macOS needs CMake
-(`scripts/run_ios_iphone.sh` falls back to the Android SDK's).
+clips keep `audioplayers`. A Dart build hook compiles the native mixer, with
+the Xiph codecs off (`hooks.user_defines` in `pubspec.yaml`).
 Preparation is best effort (a failure falls back to lazy synthesis)
 and Stop during it aborts through `_version`. The drum audition loop prepares its
 lanes the same way. Override the sink in tests so they need no audio.

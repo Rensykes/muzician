@@ -43,7 +43,7 @@ abstract class VoiceEngine {
 }
 
 /// [VoiceEngine] on SoLoud (miniaudio). On the web it runs as WebAssembly
-/// loaded by two scripts in `web/index.html`; the browser keeps its audio
+/// loaded by `init_soloud.js` in `web/index.html`; the browser keeps its audio
 /// suspended until the first tap or click on the page, which resumes it
 /// (as it does for any web audio). Wherever SoLoud fails to start, [start]
 /// gives null and the app keeps its media players.
@@ -59,9 +59,10 @@ class SoloudVoiceEngine implements VoiceEngine {
   /// Mixer period in frames: ~12 ms at 44.1 kHz.
   static const bufferFrames = 512;
 
-  /// On the web the 4.x mixer runs in a ScriptProcessorNode on the page's
-  /// main thread, which also runs Flutter: SoLoud's default ~46 ms period
-  /// leaves room for a busy frame without dropouts.
+  /// On a page that is not cross-origin isolated (no COOP/COEP headers) the
+  /// web mixer runs in a ScriptProcessorNode on the page's main thread, which
+  /// also runs Flutter: SoLoud's default ~46 ms period leaves room for a busy
+  /// frame without dropouts.
   static const webBufferFrames = 2048;
 
   final SoLoud _soloud;
