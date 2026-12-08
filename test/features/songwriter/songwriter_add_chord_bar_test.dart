@@ -134,6 +134,10 @@ void main() {
         findsOneWidget,
       );
       expect(find.byKey(const Key('barActionMakeBlockUnique')), findsNothing);
+      await tester.ensureVisible(
+        find.byKey(const Key('barActionCreateStandaloneSave')),
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('barActionCreateStandaloneSave')));
       await tester.pumpAndSettle();
       expect(find.text('Create standalone Save'), findsOneWidget);

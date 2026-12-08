@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- Writer: **Preview on Fretboard** / **Preview on Piano** in a chord bar's menu shows the bar's chord on its lane's instrument without leaving the Writer: the bar's own shape first, then other common voicings to step through, one chip per chord on bars with several chords, and a shortcut to open it in the instrument. Nothing in the bar changes.
 - Fretboard: **Shapes** in Voicings lists the moveable shapes for a chord type (E, A, D, C and G shapes, compact and power shapes, for all 17 chord types), each labelled with its root string and chord degrees. Tap one to place it at the chosen root, then slide it along the neck with ◀ ▶: the chord name follows. Shapes adapt to the tuning and capo.
 - Writer: **Import** in the Writer menu reads a `muzician-exchange` v1 file, validates it against the bundled schema, and creates a new project from it — no project needs to be open — with the file's tempo, key, sections and chords; sub-bar chords play on their own beats and keep the names and Roman numerals written in the file.
 - Writer: imported chords are saved to the project's Harmony library as Fretboard and Piano shapes, and each chord of an imported bar, including sub-bar ones, opens in the Fretboard (with its tuning, capo and frets) or the Piano.

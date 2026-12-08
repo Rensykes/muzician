@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:muzician/features/fretboard/chord_diagram.dart';
+import 'package:muzician/features/piano/piano_chord_diagram.dart';
 import 'package:muzician/features/songwriter/songwriter_screen_sheet.dart';
 import 'package:muzician/models/piano.dart';
 import 'package:muzician/models/harmony_lane_instrument.dart';
@@ -422,6 +424,163 @@ void main() {
           .length,
       1,
     );
+  });
+
+  Future<ProviderContainer> pumpChordInProject(
+    WidgetTester tester,
+    HarmonyLaneInstrument instrument,
+  ) async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final saves = container.read(saveSystemProvider.notifier);
+    saves.selectProject(
+      saves.createProject(
+        'Preview project',
+        ProjectConfig(defaultHarmonyInstrument: instrument),
+      )!,
+    );
+    final n = container.read(songwriterProvider.notifier);
+    n.addSection(label: 'Verse', lengthBars: 4);
+    final section = container.read(songwriterProvider).sections.first;
+    n.addHarmonyBlock(
+      sectionId: section.id,
+      laneId: section.lanes
+          .firstWhere((l) => l.kind == SongLaneKind.harmony)
+          .id,
+      block: const SongBlock(
+        id: 'b1',
+        startBar: 0,
+        spanBars: 1,
+        chordSymbol: 'C',
+        chordQuality: '',
+        chordRootPc: 0,
+        chordNotes: ['C', 'E', 'G'],
+      ),
+    );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: Scaffold(body: SongwriterScreenSheet())),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 600));
+    return container;
+  }
+
+  testWidgets('Preview shows the bar chord on Piano and changes nothing', (
+    tester,
+  ) async {
+    final container = await pumpChordInProject(
+      tester,
+      HarmonyLaneInstrument.piano,
+    );
+    final before = container.read(songwriterProvider).sections.first;
+    final savesBefore = container.read(saveSystemProvider).saves.length;
+
+    await tester.tap(find.text('C').first);
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('barActionPreviewChord')),
+        matching: find.text('Preview on Piano'),
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const Key('barActionPreviewChord')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('chordPreviewDialog')), findsOneWidget);
+    expect(find.byKey(const Key('chordPreviewTitle')), findsOneWidget);
+    expect(find.byType(PianoChordDiagram), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.byKey(const Key('chordPreviewCaption'))).data,
+      startsWith('This bar'),
+    );
+    final count = tester
+        .widget<Text>(find.byKey(const Key('chordPreviewCount')))
+        .data!;
+    expect(count, startsWith('1 of '));
+
+    // Stepping shows another voicing of the same chord.
+    await tester.tap(find.byKey(const Key('chordPreviewNext')));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<Text>(find.byKey(const Key('chordPreviewCount'))).data,
+      startsWith('2 of '),
+    );
+    expect(
+      tester.widget<Text>(find.byKey(const Key('chordPreviewCaption'))).data,
+      isNot(startsWith('This bar')),
+    );
+    // The keyboard card lists the voicing's notes itself.
+    final keyboard = tester.widget<PianoChordDiagram>(
+      find.byType(PianoChordDiagram),
+    );
+    expect(keyboard.noteLabels.toSet(), {'C', 'E', 'G'});
+    expect(find.byKey(const Key('chordPreviewNotes')), findsNothing);
+
+    // A tap outside closes it.
+    await tester.tapAt(const Offset(4, 4));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('chordPreviewDialog')), findsNothing);
+
+    final after = container.read(songwriterProvider).sections.first;
+    final block = after.lanes
+        .firstWhere((l) => l.kind == SongLaneKind.harmony)
+        .blocks
+        .single;
+    final blockBefore = before.lanes
+        .firstWhere((l) => l.kind == SongLaneKind.harmony)
+        .blocks
+        .single;
+    expect(block.saveId, blockBefore.saveId);
+    expect(block.chordSymbol, 'C');
+    expect(container.read(saveSystemProvider).saves.length, savesBefore);
+  });
+
+  testWidgets('Preview follows a Fretboard lane and opens the instrument', (
+    tester,
+  ) async {
+    final container = await pumpChordInProject(
+      tester,
+      HarmonyLaneInstrument.fretboard,
+    );
+    final edited = <SaveEntry>[];
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          home: Scaffold(
+            body: SongwriterScreenSheet(onEditInstrumentSave: edited.add),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 600));
+
+    await tester.tap(find.text('C').first);
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('barActionPreviewChord')),
+        matching: find.text('Preview on Fretboard'),
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const Key('barActionPreviewChord')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ChordDiagram), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.byKey(const Key('chordPreviewCaption'))).data,
+      startsWith('This bar'),
+    );
+
+    await tester.tap(find.byKey(const Key('chordPreviewOpen')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('chordPreviewDialog')), findsNothing);
+    expect(edited, hasLength(1));
+    expect(edited.single.snapshot, isA<HarmonyChordSnapshot>());
   });
 
   testWidgets('long-pressing a chord removes it (with undo)', (tester) async {
