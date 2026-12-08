@@ -42,8 +42,11 @@ abstract class VoiceEngine {
   void stop(VoiceHandle handle);
 }
 
-/// [VoiceEngine] on SoLoud (miniaudio). Native platforms only: the web keeps
-/// the media-player path, which needs no extra scripts in `index.html`.
+/// [VoiceEngine] on SoLoud (miniaudio). On the web it runs as WebAssembly
+/// loaded by two scripts in `web/index.html`; the browser keeps its audio
+/// suspended until the first tap or click on the page, which resumes it
+/// (as it does for any web audio). Wherever SoLoud fails to start, [start]
+/// gives null and the app keeps its media players.
 class SoloudVoiceEngine implements VoiceEngine {
   SoloudVoiceEngine._(this._soloud);
 
@@ -56,18 +59,23 @@ class SoloudVoiceEngine implements VoiceEngine {
   /// Mixer period in frames: ~12 ms at 44.1 kHz.
   static const bufferFrames = 512;
 
+  /// On the web the 4.x mixer runs in a ScriptProcessorNode on the page's
+  /// main thread, which also runs Flutter: SoLoud's default ~46 ms period
+  /// leaves room for a busy frame without dropouts.
+  static const webBufferFrames = 2048;
+
   final SoLoud _soloud;
   final LinkedHashMap<Object, AudioSource> _sources = LinkedHashMap();
   final Map<Object, Future<void>> _loading = {};
 
-  /// Starts SoLoud, or returns null where it is not available (the web, a
-  /// test host without the native library, a device that refuses output).
+  /// Starts SoLoud, or returns null where it is not available (a test host
+  /// without the native library, a page without the web scripts, a device
+  /// that refuses output).
   static Future<SoloudVoiceEngine?> start() async {
-    if (kIsWeb) return null;
     try {
       final soloud = SoLoud.instance;
       if (!soloud.isInitialized) {
-        await soloud.init(bufferSize: bufferFrames);
+        await soloud.init(bufferSize: kIsWeb ? webBufferFrames : bufferFrames);
       }
       soloud.setMaxActiveVoiceCount(maxActiveVoices);
       return SoloudVoiceEngine._(soloud);

@@ -345,3 +345,13 @@ La latenza `play()` con SoLoud non include il buffer del mixer (512 frame,
 ~12 ms a 44,1 kHz). Le build iOS/macOS richiedono CMake (lo script usa quello
 dell'SDK Android se manca) e `NO_XIPH_LIBS=1` evita i codec non usati.
 
+Web (stesso giorno): `web/index.html` carica i due script di flutter_soloud
+4.1.7 (wasm ~1,9 MB, solo nella build web; dalla 4.1.6 nessun header
+COOP/COEP, quindi Firebase Hosting va bene così). Verifica in browser con una
+pagina di prova locale: motore attivo all'avvio senza bloccare l'app,
+AudioContext `running` dopo il primo click (44,1 kHz, baseLatency 5 ms,
+outputLatency 24 ms), app vera avviata senza errori. Il mixer web 4.x usa
+ScriptProcessorNode sul thread principale (avviso di deprecazione in console):
+periodo 2048 frame sul web contro 512 nativo. flutter_soloud 5.x (AudioWorklet,
+build senza CMake) richiede `meta` 1.19, cioè un Flutter più recente di 3.41.5.
+
