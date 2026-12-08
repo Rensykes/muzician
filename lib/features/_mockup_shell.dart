@@ -982,67 +982,71 @@ class _WidgetSheet extends StatelessWidget {
               top: BorderSide(color: StudioPalette.of(context).glassBorder),
             ),
           ),
-          child: Column(
-            mainAxisSize: scrollBody ? MainAxisSize.min : MainAxisSize.max,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const SizedBox(height: 12),
-              Center(
-                child: Container(
-                  width: 36,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: StudioPalette.of(context).textMuted,
-                    borderRadius: BorderRadius.circular(2),
+          child: Material(
+            // Ink of the ListTiles inside paints above the sheet's colour.
+            type: MaterialType.transparency,
+            child: Column(
+              mainAxisSize: scrollBody ? MainAxisSize.min : MainAxisSize.max,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const SizedBox(height: 12),
+                Center(
+                  child: Container(
+                    width: 36,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: StudioPalette.of(context).textMuted,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
                   ),
                 ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: StudioPalette.of(context).textPrimary,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: StudioPalette.of(context).textPrimary,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
-                    ),
-                    Semantics(
-                      label: 'Close',
-                      button: true,
-                      child: IconBtn(
-                        icon: Icons.close_rounded,
-                        onTap: () => Navigator.of(context).maybePop(),
+                      Semantics(
+                        label: 'Close',
+                        button: true,
+                        child: IconBtn(
+                          icon: Icons.close_rounded,
+                          onTap: () => Navigator.of(context).maybePop(),
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-              ),
-              if (scrollBody)
-                Flexible(
-                  child: SingleChildScrollView(
-                    padding: EdgeInsets.only(
-                      bottom: 16 + MediaQuery.of(context).padding.bottom,
-                    ),
-                    child: child,
-                  ),
-                )
-              else
-                Expanded(
-                  child: Padding(
-                    padding: EdgeInsets.only(
-                      bottom: 16 + MediaQuery.of(context).padding.bottom,
-                    ),
-                    child: child,
+                    ],
                   ),
                 ),
-            ],
+                if (scrollBody)
+                  Flexible(
+                    child: SingleChildScrollView(
+                      padding: EdgeInsets.only(
+                        bottom: 16 + MediaQuery.of(context).padding.bottom,
+                      ),
+                      child: child,
+                    ),
+                  )
+                else
+                  Expanded(
+                    child: Padding(
+                      padding: EdgeInsets.only(
+                        bottom: 16 + MediaQuery.of(context).padding.bottom,
+                      ),
+                      child: child,
+                    ),
+                  ),
+              ],
+            ),
           ),
         ),
       ),

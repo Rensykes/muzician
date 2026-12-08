@@ -56,116 +56,127 @@ class ProjectPickerSheet extends ConsumerWidget {
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
         border: Border(top: BorderSide(color: Color(0x33FFFFFF), width: 0.5)),
       ),
-      child: SafeArea(
-        top: false,
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _DragHandle(),
-              const SizedBox(height: 8),
-              _SectionHeader(label: 'PROJECTS'),
-              const SizedBox(height: 8),
-              if (projects.isEmpty)
-                Padding(
-                  padding: EdgeInsets.symmetric(vertical: 12),
-                  child: Text(
-                    'No projects yet.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: StudioPalette.of(context).textMuted,
-                      fontSize: 12,
-                      fontStyle: FontStyle.italic,
+      child: Material(
+        // Ink of the ListTiles inside paints above the sheet's colour.
+        type: MaterialType.transparency,
+        child: SafeArea(
+          top: false,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _DragHandle(),
+                const SizedBox(height: 8),
+                _SectionHeader(label: 'PROJECTS'),
+                const SizedBox(height: 8),
+                if (projects.isEmpty)
+                  Padding(
+                    padding: EdgeInsets.symmetric(vertical: 12),
+                    child: Text(
+                      'No projects yet.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: StudioPalette.of(context).textMuted,
+                        fontSize: 12,
+                        fontStyle: FontStyle.italic,
+                      ),
                     ),
                   ),
-                ),
-              for (final p in projects)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 6),
-                  child: _ProjectTile(
-                    folder: p,
-                    isActive: p.id == selectedId,
-                    onTap: () {
-                      ref.read(saveSystemProvider.notifier).selectProject(p.id);
-                      Navigator.of(context).pop();
-                    },
-                    onDelete: () => _confirmDeleteProject(context, ref, p),
+                for (final p in projects)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: _ProjectTile(
+                      folder: p,
+                      isActive: p.id == selectedId,
+                      onTap: () {
+                        ref
+                            .read(saveSystemProvider.notifier)
+                            .selectProject(p.id);
+                        Navigator.of(context).pop();
+                      },
+                      onDelete: () => _confirmDeleteProject(context, ref, p),
+                    ),
                   ),
-                ),
-              const SizedBox(height: 4),
-              _PrimaryAction(
-                icon: Icons.add,
-                label: 'New project',
-                accent: StudioPalette.of(context).sky,
-                onTap: () async {
-                  final name = await _promptName(context, title: 'New project');
-                  if (name == null || name.isEmpty || !context.mounted) return;
-                  var instrument = ref
-                      .read(settingsProvider)
-                      .defaultNewProjectHarmonyInstrument;
-                  if (instrument == null) {
-                    instrument = await _promptHarmonyInstrument(context);
-                    if (instrument == null || !context.mounted) return;
-                    await ref
-                        .read(settingsProvider.notifier)
-                        .setDefaultNewProjectHarmonyInstrument(instrument);
-                  }
-                  final id = ref
-                      .read(saveSystemProvider.notifier)
-                      .createProject(
-                        name,
-                        ProjectConfig(defaultHarmonyInstrument: instrument),
-                      );
-                  if (id != null) {
-                    ref.read(saveSystemProvider.notifier).selectProject(id);
-                  }
-                  if (context.mounted) Navigator.of(context).pop();
-                },
-              ),
-              if (activeProjectFolder != null) ...[
-                const SizedBox(height: 6),
+                const SizedBox(height: 4),
                 _PrimaryAction(
-                  icon: Icons.tune,
-                  label: 'Edit project config',
-                  accent: StudioPalette.of(context).violet,
-                  onTap: () {
-                    Navigator.of(context).pop();
-                    ProjectConfigSheet.show(context, activeProjectFolder.id);
+                  icon: Icons.add,
+                  label: 'New project',
+                  accent: StudioPalette.of(context).sky,
+                  onTap: () async {
+                    final name = await _promptName(
+                      context,
+                      title: 'New project',
+                    );
+                    if (name == null || name.isEmpty || !context.mounted) {
+                      return;
+                    }
+                    var instrument = ref
+                        .read(settingsProvider)
+                        .defaultNewProjectHarmonyInstrument;
+                    if (instrument == null) {
+                      instrument = await _promptHarmonyInstrument(context);
+                      if (instrument == null || !context.mounted) return;
+                      await ref
+                          .read(settingsProvider.notifier)
+                          .setDefaultNewProjectHarmonyInstrument(instrument);
+                    }
+                    final id = ref
+                        .read(saveSystemProvider.notifier)
+                        .createProject(
+                          name,
+                          ProjectConfig(defaultHarmonyInstrument: instrument),
+                        );
+                    if (id != null) {
+                      ref.read(saveSystemProvider.notifier).selectProject(id);
+                    }
+                    if (context.mounted) Navigator.of(context).pop();
                   },
                 ),
-              ],
-              if (allowDump) ...[
-                const SizedBox(height: 14),
-                _SectionHeader(label: 'SPARE'),
-                const SizedBox(height: 8),
-                if (dump != null)
-                  _ProjectTile(
-                    folder: dump,
-                    isActive: dump.id == selectedId,
-                    onTap: () {
-                      ref
-                          .read(saveSystemProvider.notifier)
-                          .selectProject(dump.id);
-                      Navigator.of(context).pop();
-                    },
-                  )
-                else
+                if (activeProjectFolder != null) ...[
+                  const SizedBox(height: 6),
                   _PrimaryAction(
-                    icon: Icons.archive_outlined,
-                    label: 'Use Dump',
-                    accent: StudioPalette.of(context).textSecondary,
+                    icon: Icons.tune,
+                    label: 'Edit project config',
+                    accent: StudioPalette.of(context).violet,
                     onTap: () {
-                      final id = ref
-                          .read(saveSystemProvider.notifier)
-                          .ensureDumpFolder();
-                      ref.read(saveSystemProvider.notifier).selectProject(id);
                       Navigator.of(context).pop();
+                      ProjectConfigSheet.show(context, activeProjectFolder.id);
                     },
                   ),
+                ],
+                if (allowDump) ...[
+                  const SizedBox(height: 14),
+                  _SectionHeader(label: 'SPARE'),
+                  const SizedBox(height: 8),
+                  if (dump != null)
+                    _ProjectTile(
+                      folder: dump,
+                      isActive: dump.id == selectedId,
+                      onTap: () {
+                        ref
+                            .read(saveSystemProvider.notifier)
+                            .selectProject(dump.id);
+                        Navigator.of(context).pop();
+                      },
+                    )
+                  else
+                    _PrimaryAction(
+                      icon: Icons.archive_outlined,
+                      label: 'Use Dump',
+                      accent: StudioPalette.of(context).textSecondary,
+                      onTap: () {
+                        final id = ref
+                            .read(saveSystemProvider.notifier)
+                            .ensureDumpFolder();
+                        ref.read(saveSystemProvider.notifier).selectProject(id);
+                        Navigator.of(context).pop();
+                      },
+                    ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ),

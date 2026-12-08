@@ -710,7 +710,8 @@ _FixtureCounts _verifyFixtures(
         (_loadHarmonyStabVoicesPerBar +
             _loadStrumVoicesPerBar +
             _loadDrumHitsPerBar),
-    'melody': bars * 8,
+    // A melody stops at its last bar, which the editor caps.
+    'melody': math.min(bars, melodyMaxBars) * 8,
     'recorded_clip': 4,
   };
   final results = <String, int>{};

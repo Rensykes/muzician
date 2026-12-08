@@ -23,6 +23,7 @@ import 'playback_voice_spec.dart';
 import 'playback_profiling.dart';
 import 'playback_profile_source.dart';
 import 'timbre_synth.dart';
+import 'voice_engine.dart';
 
 // Conditional import: note_player_io.dart on native, note_player_web.dart on web.
 import 'note_player_io.dart' if (dart.library.html) 'note_player_web.dart';
@@ -399,11 +400,17 @@ const _maxSequencedPlayers = 32;
 // ── Singleton ────────────────────────────────────────────────────────────────
 
 class NotePlayer {
-  NotePlayer._() : _renderVoices = _renderOffIsolate;
+  NotePlayer._() : _renderVoices = _renderOffIsolate, _startEngine = true;
 
+  /// [voiceEngine] stands in for the native low-latency engine; without one
+  /// the instance keeps the media-player path, as on the web.
   @visibleForTesting
-  NotePlayer.forTesting({PlaybackVoiceRenderer? voiceRenderer})
-    : _renderVoices = voiceRenderer ?? _renderOffIsolate;
+  NotePlayer.forTesting({
+    PlaybackVoiceRenderer? voiceRenderer,
+    VoiceEngine? voiceEngine,
+  }) : _renderVoices = voiceRenderer ?? _renderOffIsolate,
+       _engine = voiceEngine,
+       _startEngine = false;
 
   static final NotePlayer instance = NotePlayer._();
 
@@ -452,6 +459,16 @@ class NotePlayer {
 
   bool _ready = false;
   final PlaybackVoiceRenderer _renderVoices;
+
+  /// The low-latency engine every synthesised voice goes through when it
+  /// started; null keeps the media-player pool (the web, tests, a device
+  /// that refused it).
+  VoiceEngine? _engine;
+  final bool _startEngine;
+  final Set<_EngineVoice> _engineVoices = {};
+
+  /// Whether voices play on the low-latency engine.
+  bool get usesLowLatencyEngine => _engine != null;
 
   /// Initialises the player pool. Call once during app startup.
   Future<void> init({String? tempDirectoryOverride}) async {
@@ -504,14 +521,149 @@ class NotePlayer {
           );
         }
       }
+      if (_startEngine && _engine == null) {
+        await _applyPlaybackAudioSession();
+        _engine = await SoloudVoiceEngine.start();
+      }
       _ready = true;
       initTrace?.finish(
-        arguments: {'outcome': 'ready', 'pool_size': _pool.length},
+        arguments: {
+          'outcome': 'ready',
+          'pool_size': _pool.length,
+          'low_latency_engine': _engine != null,
+        },
       );
     } catch (error) {
       initTrace?.finishError(error, stage: 'player_pool');
       rethrow;
     }
+  }
+
+  /// On iOS the engine's output follows the app's audio session: set the
+  /// playback category (as the clip sink does) before it starts, so the
+  /// session activates as playback rather than the silent-switch default.
+  Future<void> _applyPlaybackAudioSession() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.iOS) return;
+    try {
+      await AudioPlayer.global.setAudioContext(
+        AudioContext(
+          iOS: AudioContextIOS(
+            category: AVAudioSessionCategory.playback,
+            options: const {AVAudioSessionOptions.mixWithOthers},
+          ),
+        ),
+      );
+    } catch (_) {
+      // The engine still starts; the media-player path sets it again.
+    }
+  }
+
+  /// Starts [cacheKey]'s sound on [engine], loading it first when a run did
+  /// not prepare it. Null when it could not start.
+  Future<VoiceHandle?> _startOnEngine(
+    VoiceEngine engine,
+    Object cacheKey,
+    Uint8List Function() render, {
+    required double volume,
+    required double pan,
+    Duration? stopAfter,
+  }) async {
+    if (!engine.isLoaded(cacheKey)) {
+      await engine.load(cacheKey, _bytesCache.putIfAbsent(cacheKey, render));
+    }
+    return engine.play(
+      cacheKey,
+      volume: volume,
+      pan: pan,
+      stopAfter: stopAfter,
+    );
+  }
+
+  /// A one-shot (preview, click, drum) on the engine; it ends with its sample.
+  Future<void> _playOneShotOnEngine(
+    VoiceEngine engine,
+    Object cacheKey,
+    Uint8List Function() render, {
+    required double volume,
+    required double pan,
+    required int sampleMs,
+    PlaybackProfileVoiceContext? profileVoice,
+  }) async {
+    if (profileVoice != null) profileVoice.run.launched(profileVoice);
+    final handle = await _startOnEngine(
+      engine,
+      cacheKey,
+      render,
+      volume: volume,
+      pan: pan,
+    );
+    if (profileVoice == null) return;
+    if (handle == null) {
+      profileVoice.run.outcome(profileVoice, 'error');
+      return;
+    }
+    profileVoice.run.outcome(profileVoice, 'play_future_completed');
+    Timer(Duration(milliseconds: sampleMs), () {
+      profileVoice.run.outcome(profileVoice, 'natural_completion');
+    });
+  }
+
+  /// A sequenced voice on the engine: it starts now, stops after
+  /// [duration], and [stopSequencedNotes] stops it early.
+  Future<void> _playSequencedOnEngine(
+    VoiceEngine engine,
+    int midi, {
+    required Duration duration,
+    required double volume,
+    required double pan,
+    required int generation,
+    required PlaybackProfileVoiceContext? profileVoice,
+    GuitarTone? guitarTone,
+    Object? cacheKeyOverride,
+    Uint8List Function()? renderOverride,
+  }) async {
+    final durationMs = guitarTone != null
+        ? GuitarSynth.durationMilliseconds(duration)
+        : math.max(1, duration.inMilliseconds);
+    final noteVoice = PlaybackVoiceSpec.sequencedNote(
+      midi,
+      duration: Duration(milliseconds: durationMs),
+      guitarTone: guitarTone,
+    );
+    final cacheKey = cacheKeyOverride ?? noteVoice.cacheKey;
+    Uint8List render() =>
+        renderOverride?.call() ?? _renderPlaybackVoice(noteVoice);
+    if (!engine.isLoaded(cacheKey)) {
+      await engine.load(cacheKey, _bytesCache.putIfAbsent(cacheKey, render));
+      if (generation != _sequencedGeneration) {
+        if (profileVoice != null) {
+          profileVoice.run.outcome(profileVoice, 'cancelled');
+        }
+        return;
+      }
+    }
+    if (profileVoice != null) profileVoice.run.launched(profileVoice);
+    final handle = engine.play(
+      cacheKey,
+      volume: volume,
+      pan: pan,
+      stopAfter: duration,
+    );
+    if (handle == null) {
+      if (profileVoice != null) profileVoice.run.outcome(profileVoice, 'error');
+      return;
+    }
+    if (profileVoice != null) {
+      profileVoice.run.outcome(profileVoice, 'play_future_completed');
+    }
+    final voice = _EngineVoice(handle, profileVoice);
+    _engineVoices.add(voice);
+    voice.release = Timer(duration, () {
+      if (!_engineVoices.remove(voice)) return;
+      if (profileVoice != null) {
+        profileVoice.run.outcome(profileVoice, 'natural_completion');
+      }
+    });
   }
 
   /// Plays [midiNote] as a short synthesised tone at [volume] (0.0–1.0),
@@ -752,6 +904,18 @@ class NotePlayer {
   /// Releases every voice started through [playSequencedNote].
   void stopSequencedNotes() {
     _sequencedGeneration++;
+    final engine = _engine;
+    if (engine != null) {
+      for (final voice in _engineVoices.toList()) {
+        voice.release?.cancel();
+        engine.stop(voice.handle);
+        final profileVoice = voice.profileVoice;
+        if (profileVoice != null) {
+          profileVoice.run.outcome(profileVoice, 'cancelled');
+        }
+      }
+      _engineVoices.clear();
+    }
     for (final entry in _activeSequencedVoices.entries.toList()) {
       unawaited(
         _stopSequencedVoice(entry.key, entry.value, reason: 'cancelled'),
@@ -810,6 +974,29 @@ class NotePlayer {
         for (var i = 0; i < toRender.length; i++) {
           _bytesCache.putIfAbsent(toRender[i].cacheKey, () => rendered[i]);
         }
+      }
+      final engine = _engine;
+      if (engine != null) {
+        // Everything plays from memory: no files, no players to build.
+        await Future.wait([
+          for (final voice in unique.values)
+            if (!engine.isLoaded(voice.cacheKey))
+              engine.load(
+                voice.cacheKey,
+                _bytesCache.putIfAbsent(
+                  voice.cacheKey,
+                  () => _renderPlaybackVoice(voice),
+                ),
+              ),
+        ]);
+        trace?.finish(
+          arguments: {
+            'outcome': 'prepared',
+            'rendered_count': toRender.length,
+            'engine': 'low_latency',
+          },
+        );
+        return;
       }
       if (_needsFile) {
         await Future.wait([
@@ -980,6 +1167,18 @@ class NotePlayer {
   Future<void> _playDrum(DrumLaneId lane, double volume, double pan) async {
     final voice = PlaybackVoiceSpec.drum(lane);
     final cacheKey = voice.cacheKey;
+    final engine = _engine;
+    if (engine != null) {
+      await _playOneShotOnEngine(
+        engine,
+        cacheKey,
+        () => _renderPlaybackVoice(voice),
+        volume: volume,
+        pan: pan,
+        sampleMs: _drumSampleMs(lane),
+      );
+      return;
+    }
     final player = _acquirePoolPlayer(cacheKey, _drumSampleMs(lane));
     await player.setVolume(volume.clamp(0.0, 1.0));
     await _applyBalance(player, pan);
@@ -1008,6 +1207,22 @@ class NotePlayer {
   }) async {
     cacheKey ??= midi;
     render ??= () => _renderNote(midi);
+    final engine = _engine;
+    if (engine != null) {
+      if (cacheKey is String && cacheKey.startsWith('guitar_strum_')) {
+        _rememberGuitarStrum(cacheKey);
+      }
+      await _playOneShotOnEngine(
+        engine,
+        cacheKey,
+        render,
+        volume: volume,
+        pan: pan,
+        sampleMs: cacheKey is String ? _previewStrumHoldMs : _noteDurationMs,
+        profileVoice: profileVoice,
+      );
+      return;
+    }
     final player = _pool[_poolIndex % _poolSize];
     _poolIndex++;
     _markPoolPlayer(
@@ -1233,6 +1448,24 @@ class NotePlayer {
         return;
       }
       noteTrace?.instant('note_player.onset_delay_complete');
+
+      final engine = _engine;
+      if (engine != null) {
+        await _playSequencedOnEngine(
+          engine,
+          midi,
+          duration: duration,
+          volume: volume,
+          pan: pan,
+          generation: generation,
+          profileVoice: profileVoice,
+          guitarTone: guitarTone,
+          cacheKeyOverride: cacheKeyOverride,
+          renderOverride: renderOverride,
+        );
+        noteTrace?.finish(arguments: {'outcome': 'low_latency_engine'});
+        return;
+      }
 
       AudioPlayer? availablePlayer;
       for (final candidate in _sequencedPool) {
@@ -1804,6 +2037,18 @@ class NotePlayer {
   Future<void> _playClick(bool accent, double volume) async {
     final voice = PlaybackVoiceSpec.click(accent: accent);
     final cacheKey = voice.cacheKey;
+    final engine = _engine;
+    if (engine != null) {
+      await _playOneShotOnEngine(
+        engine,
+        cacheKey,
+        () => _renderPlaybackVoice(voice),
+        volume: volume,
+        pan: 0,
+        sampleMs: _clickDurationMs,
+      );
+      return;
+    }
     final player = _acquirePoolPlayer(cacheKey, _clickDurationMs);
     await player.setVolume(volume.clamp(0.0, 1.0));
     // Pool players are shared with panned notes/drums — recenter for clicks.
@@ -1842,6 +2087,7 @@ class NotePlayer {
       final oldest = keys.first;
       keys.remove(oldest);
       _bytesCache.remove(oldest);
+      _engine?.evict(oldest);
       final path = _fileCache.remove(oldest);
       if (path == null) continue;
       // Let any current preview finish before reclaiming its native WAV.
@@ -1940,4 +2186,13 @@ class NotePlayer {
       }
     }();
   }
+}
+
+/// A sequenced voice playing on the low-latency engine.
+class _EngineVoice {
+  _EngineVoice(this.handle, this.profileVoice);
+
+  final VoiceHandle handle;
+  final PlaybackProfileVoiceContext? profileVoice;
+  Timer? release;
 }

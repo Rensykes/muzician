@@ -39,6 +39,7 @@ Future<SongBlock?> showHarmonyChordSheet(
   String currentLyric = '',
   bool showLyrics = true,
   VoidCallback? onPickFromLibrary,
+  String? title,
 }) {
   return showStudioModalBottomSheet<SongBlock>(
     context: context,
@@ -52,17 +53,22 @@ Future<SongBlock?> showHarmonyChordSheet(
       constraints: BoxConstraints(
         maxHeight: MediaQuery.of(context).size.height * 0.75,
       ),
-      child: SingleChildScrollView(
-        child: _HarmonySheet(
-          startBar: startBar,
-          spanBars: spanBars,
-          keyRoot: keyRoot,
-          keyScaleName: keyScaleName,
-          existing: existing,
-          instanceIndex: instanceIndex,
-          currentLyric: currentLyric,
-          showLyrics: showLyrics,
-          onPickFromLibrary: onPickFromLibrary,
+      child: Material(
+        // Ink of the ListTiles inside paints above the sheet's colour.
+        type: MaterialType.transparency,
+        child: SingleChildScrollView(
+          child: _HarmonySheet(
+            startBar: startBar,
+            spanBars: spanBars,
+            keyRoot: keyRoot,
+            keyScaleName: keyScaleName,
+            existing: existing,
+            instanceIndex: instanceIndex,
+            currentLyric: currentLyric,
+            showLyrics: showLyrics,
+            onPickFromLibrary: onPickFromLibrary,
+            title: title,
+          ),
         ),
       ),
     ),
@@ -80,6 +86,7 @@ class _HarmonySheet extends ConsumerStatefulWidget {
     this.currentLyric = '',
     this.showLyrics = true,
     this.onPickFromLibrary,
+    this.title,
   });
   final int startBar;
   final int spanBars;
@@ -90,6 +97,10 @@ class _HarmonySheet extends ConsumerStatefulWidget {
   final String currentLyric;
   final bool showLyrics;
   final VoidCallback? onPickFromLibrary;
+
+  /// What the chord is for, above the picker (`Bar 2 · beat 3 · part 2 of
+  /// 3`); null shows none.
+  final String? title;
 
   @override
   ConsumerState<_HarmonySheet> createState() => _HarmonySheetState();
@@ -164,6 +175,22 @@ class _HarmonySheetState extends ConsumerState<_HarmonySheet> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (widget.title case final title?)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  title,
+                  key: const Key('harmonySheetTitle'),
+                  style: TextStyle(
+                    color: StudioPalette.of(context).textPrimary,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
           // Only on add (not edit): drop an existing project save instead of
           // authoring a chord.
           if (widget.onPickFromLibrary != null && widget.existing == null) ...[

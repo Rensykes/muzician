@@ -131,6 +131,8 @@ class PlaybackProfileRunStats {
     switch (outcome) {
       case 'play_future_completed':
         voice.playFutureCompleted = true;
+        voice.playFutureLatencyUs ??=
+            context.clock.elapsedMicroseconds - context.intendedDeadlineUs;
         voice.pending = false;
         voice.active = !voice.terminated;
         if (!voice.terminated) voice.outcome = outcome;
@@ -229,6 +231,17 @@ class PlaybackProfileRunStats {
         ),
         'score_boundary_sample': scoreBoundarySample,
       },
+      'play_future_latency_us': () {
+        final values = [
+          for (final voice in _voices.values) ?voice.playFutureLatencyUs,
+        ];
+        return {
+          'count': values.length,
+          'p50': playbackProfilePercentile(values, 0.5),
+          'p95': playbackProfilePercentile(values, 0.95),
+          'worst': _worstPositive(values),
+        };
+      }(),
       'voices': [
         for (final voice in _voices.values)
           {
@@ -236,6 +249,7 @@ class PlaybackProfileRunStats {
             'outcome': voice.outcome,
             'launched': voice.launched,
             'play_future_completed': voice.playFutureCompleted,
+            'play_future_latency_us': voice.playFutureLatencyUs,
             'terminated': voice.terminated,
           },
       ],
@@ -295,6 +309,10 @@ class PlaybackProfileVoiceRecord {
   bool active = false;
   bool playFutureCompleted = false;
   bool terminated = false;
+
+  /// Run-clock time from the intended onset to the platform play future
+  /// completing; null until it completes.
+  int? playFutureLatencyUs;
 }
 
 /// Event scope for legacy sink signatures. NotePlayer consumes one voice id

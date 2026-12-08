@@ -8,6 +8,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- Writer: **Play along** follows the Harmony lane you pick in its **Lane** menu when the project has more than one; a section without that lane follows its primary one.
+- Writer: **Split bar** divides a bar by beats (in 4/4: 2+2, 3+1, 1+3, 2+1+1, 1+2+1, 1+1+2, 1+1+1+1) — an empty bar, a chord of one or more bars, or an imported bar — then asks for each part's chord in turn; parts that repeat the chord before them are held, not struck again. **Change** sets one part's chord, **Change split** regroups the bar and **Merge bar** turns it back into one chord, each with undo; a time-signature change keeps every part on its beat.
 - Writer: **Play along** shows the chord being played and the next one, with the beats left before the change, on each section's Harmony instrument while the Writer plays, in a panel under the header or full screen. Practice options for the session: a one-bar count-in, 50–100 % tempo, a section loop and muting the chord lanes; none of them changes the project.
 - Writer: **Preview on Fretboard** / **Preview on Piano** in a chord bar's menu shows the bar's chord on its lane's instrument without leaving the Writer: the bar's own shape first, then other common voicings to step through, one chip per chord on bars with several chords, and a shortcut to open it in the instrument. Nothing in the bar changes.
 - Fretboard: **Shapes** in Voicings lists the moveable shapes for a chord type (E, A, D, C and G shapes, compact and power shapes, for all 17 chord types), each labelled with its root string and chord degrees. Tap one to place it at the chosen root, then slide it along the neck with ◀ ▶: the chord name follows. Shapes adapt to the tuning and capo.
@@ -20,11 +22,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- Web: the Writer's sound is mixed on its own audio thread, so a busy screen no longer makes it crackle.
+- Writer: on the web too, chords, strums, notes, drums, the click and previews play on the low-latency engine (WebAssembly), from the first tap or click on the page.
+- Writer: a bar with several chords reads like a lead sheet — each chord as wide as it lasts, with its numeral, over a strip of beat marks — and stacks the chords with their start beats when the cell is narrow; the chord that sounds lights up during playback.
+- Writer: the bar sheet of a split bar lists its chords with start beat, length and numeral, each with a **Fretboard** and a **Piano** button, instead of one line per chord and instrument.
+- Writer: the chord preview picks a chord of a split bar from a segmented bar shaped like the bar, and shows the chord's Roman numeral.
+- Writer: **Play along** is a flat band with Now and Next tiles, the Roman numerals, a beat strip that follows the bar, a cue on the last beat before a change, four equal practice toggles and, full screen, a large Play/Stop button.
 - Fretboard: **By chord** and **From notes** list the most common shapes first: open chords, then the moveable barre shapes, then playable root-position shapes, and inversions and shapes needing more than four fingers last.
 - The Song workspace is gone. The Writer keeps the playback harness, the audio clip sink and the saves, and persisted Song data is discarded during hydration.
 
 ### Fixed
 
+- Menus and sheets opened from the Writer (a bar's menu, the chord sheet, audio, projects, feedback) show the press highlight on their items again; the sheet's colour hid it.
+- Writer: playback on iPhone no longer lags behind the music or falls silent after a while: synthesised chords, strums, notes, drums, the click and previews play on a low-latency engine with their sounds in memory, instead of one native media player per note.
+- Writer: **Change chord** on an imported bar holding a single chord now plays the new chord instead of the file's.
+- Writer: the preview and play along show imported chord names as the file writes them (Ebsus2 stayed Ebsus2 instead of turning into D#sus2).
+- Writer: full-screen play along no longer overflows on a small phone with large text.
 - Writer: strum, drum and metronome playback no longer lag behind the timeline.
 - Piano Roll: the select tool selects a note on tap, gesture state resets when a pointer is cancelled, and a roll's sound picker and sink stay scoped to that roll.
 - Fretboard, Piano Roll and the Writer melody timeline ignore non-primary mouse buttons.

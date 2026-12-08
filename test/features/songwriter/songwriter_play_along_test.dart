@@ -182,6 +182,8 @@ void main() {
     expect(_text(tester, 'playAlongCurrent'), 'C');
     expect(_text(tester, 'playAlongNextLabel'), 'Next · in 2 beats');
     expect(find.byType(ChordDiagram), findsNWidgets(2));
+    // The bar's beats sit under the chord being played.
+    expect(find.byKey(const Key('playAlongBeats')), findsOneWidget);
 
     transport.put(
       const SongwriterPlaybackState(
@@ -203,7 +205,7 @@ void main() {
     container.read(songwriterPracticeProvider.notifier).setOpen(true);
     await tester.pumpAndSettle();
 
-    // On a phone the controls are one row that scrolls sideways.
+    // On a phone the controls are one row of four equal toggles.
     for (final key in [
       'practiceCountIn',
       'practiceLoop',
@@ -226,7 +228,7 @@ void main() {
     expect(practice.loopSection, isTrue);
     expect(practice.muteChords, isTrue);
     expect(practice.tempoPercent, 75);
-    expect(find.text('Tempo 75%'), findsOneWidget);
+    expect(find.text('75%'), findsOneWidget);
     // Nothing reaches the project.
     final sections = container.read(songwriterProvider).sections;
     expect(sections.every((s) => s.lanes.every((l) => !l.muted)), isTrue);
@@ -271,5 +273,91 @@ void main() {
       container.read(songwriterPlaybackProvider).status,
       SongwriterPlaybackStatus.playing,
     );
+  });
+
+  testWidgets('a project with two Harmony lanes chooses the one to follow', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    const chordC = SongBlock(
+      id: 'c',
+      startBar: 0,
+      spanBars: 1,
+      chordSymbol: 'C',
+      chordQuality: '',
+      chordRootPc: 0,
+      chordNotes: ['C', 'E', 'G'],
+    );
+    const chordAm = SongBlock(
+      id: 'am',
+      startBar: 0,
+      spanBars: 1,
+      chordSymbol: 'Am',
+      chordQuality: 'm',
+      chordRootPc: 9,
+      chordNotes: ['A', 'C', 'E'],
+    );
+    await container
+        .read(songwriterProvider.notifier)
+        .loadProject(
+          const SongwriterProjectSnapshot(
+            config: SongwriterConfig(tempo: 100, beatsPerBar: 4, beatUnit: 4),
+            sections: [
+              SongSection(
+                id: 'verse',
+                label: 'Verse',
+                lengthBars: 1,
+                order: 0,
+                lanes: [
+                  SongLane(
+                    id: 'guitar',
+                    kind: SongLaneKind.harmony,
+                    order: 0,
+                    harmonyInstrument: HarmonyLaneInstrument.fretboard,
+                    blocks: [chordC],
+                  ),
+                  SongLane(
+                    id: 'keys',
+                    kind: SongLaneKind.harmony,
+                    order: 1,
+                    label: 'Keys',
+                    harmonyInstrument: HarmonyLaneInstrument.piano,
+                    blocks: [chordAm],
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
+    container.read(songwriterPracticeProvider.notifier).setOpen(true);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: Scaffold(body: SongwriterScreenSheet())),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pumpAndSettle();
+
+    // The primary lane first: its chord on the Fretboard.
+    expect(_text(tester, 'playAlongLaneLabel'), 'Harmony · Fretboard');
+    expect(_text(tester, 'playAlongCurrent'), 'C');
+    expect(find.byType(ChordDiagram), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('playAlongLane')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('playAlongLane_1')).last);
+    await tester.pumpAndSettle();
+
+    expect(container.read(songwriterPracticeProvider).harmonyLaneIndex, 1);
+    expect(_text(tester, 'playAlongLaneLabel'), 'Keys · Piano');
+    expect(_text(tester, 'playAlongCurrent'), 'Am');
+    expect(find.byType(PianoChordDiagram), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

@@ -119,6 +119,12 @@
     For more details:
     * https://docs.flutter.dev/platform-integration/web/initialization
   -->
+  <!-- flutter_soloud: the low-latency engine the Writer plays its voices on
+       (lib/utils/voice_engine.dart). It loads the AudioWorklet build when the
+       page is cross-origin isolated (COOP/COEP headers), else the
+       single-threaded one. Without it the app falls back to its media
+       players. -->
+  <script src="assets/packages/flutter_soloud/web/init_soloud.js" defer></script>
   <script src="flutter_bootstrap.js" async=""></script>
 
 

@@ -187,116 +187,121 @@ class _SongwriterAudioRecorderSheetState
           borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
         ),
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-        child: SafeArea(
-          top: false,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                label,
-                style: TextStyle(
-                  color: StudioPalette.of(context).textPrimary,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              if (isRec && _hasProgress) ...[
-                const SizedBox(height: 16),
-                _BarProgress(
-                  elapsedMs: _elapsedMs,
-                  msPerBar: widget.msPerBar,
-                  targetBars: widget.targetBars,
-                ),
-              ],
-              if (preRecord) ...[
-                const SizedBox(height: 12),
-                _MonitorToggle(
-                  itemKey: 'sw-rec-toggle-backing',
-                  title: 'Backing',
-                  subtitle: 'Loop the section (chords, drums, audio)',
-                  value: _backing,
-                  enabled: widget.monitorTemplate != null,
-                  onChanged: (v) {
-                    setState(() => _backing = v);
-                    ref
-                        .read(settingsProvider.notifier)
-                        .setRecordMonitorBacking(v);
-                  },
-                ),
-                _MonitorToggle(
-                  itemKey: 'sw-rec-toggle-metronome',
-                  title: 'Metronome',
-                  subtitle: 'Click on every beat',
-                  value: _metronome,
-                  enabled: widget.monitorTemplate != null,
-                  onChanged: (v) {
-                    setState(() => _metronome = v);
-                    ref
-                        .read(settingsProvider.notifier)
-                        .setRecordMonitorMetronome(v);
-                  },
-                ),
-                _MonitorToggle(
-                  itemKey: 'sw-rec-toggle-countin',
-                  title: 'Count-in',
-                  subtitle: 'One bar before recording',
-                  value: _countIn,
-                  enabled: true,
-                  onChanged: (v) {
-                    setState(() => _countIn = v);
-                    ref.read(settingsProvider.notifier).setRecordCountIn(v);
-                  },
-                ),
-                Padding(
-                  padding: EdgeInsets.symmetric(vertical: 8),
-                  child: Text(
-                    'Use headphones — speaker playback bleeds into the mic.',
-                    style: TextStyle(
-                      color: StudioPalette.of(context).textSecondary,
-                      fontSize: 12,
-                    ),
-                    textAlign: TextAlign.center,
+        child: Material(
+          // Ink of the ListTiles inside paints above the sheet's colour.
+          type: MaterialType.transparency,
+          child: SafeArea(
+            top: false,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  label,
+                  style: TextStyle(
+                    color: StudioPalette.of(context).textPrimary,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
-              ],
-              const SizedBox(height: 20),
-              if (busy)
-                const SizedBox(
-                  width: 24,
-                  height: 24,
-                  child: CircularProgressIndicator(strokeWidth: 2.4),
-                )
-              else
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    TextButton(
-                      key: const ValueKey('sw-audio-rec-cancel'),
-                      onPressed: () async {
-                        await n.cancel();
-                        if (context.mounted && Navigator.of(context).canPop()) {
-                          Navigator.of(context).pop<AudioAsset?>(null);
-                        }
-                      },
-                      child: Text(isRec || isCountIn ? 'Cancel' : 'Close'),
-                    ),
-                    if (isRec)
-                      FilledButton.icon(
-                        key: const ValueKey('sw-audio-rec-stop'),
-                        onPressed: () => n.stop(),
-                        icon: const Icon(Icons.stop),
-                        label: const Text('Stop'),
-                      )
-                    else if (preRecord)
-                      FilledButton.icon(
-                        key: const ValueKey('sw-audio-rec-start'),
-                        onPressed: _onRecord,
-                        icon: const Icon(Icons.mic),
-                        label: const Text('Record'),
+                if (isRec && _hasProgress) ...[
+                  const SizedBox(height: 16),
+                  _BarProgress(
+                    elapsedMs: _elapsedMs,
+                    msPerBar: widget.msPerBar,
+                    targetBars: widget.targetBars,
+                  ),
+                ],
+                if (preRecord) ...[
+                  const SizedBox(height: 12),
+                  _MonitorToggle(
+                    itemKey: 'sw-rec-toggle-backing',
+                    title: 'Backing',
+                    subtitle: 'Loop the section (chords, drums, audio)',
+                    value: _backing,
+                    enabled: widget.monitorTemplate != null,
+                    onChanged: (v) {
+                      setState(() => _backing = v);
+                      ref
+                          .read(settingsProvider.notifier)
+                          .setRecordMonitorBacking(v);
+                    },
+                  ),
+                  _MonitorToggle(
+                    itemKey: 'sw-rec-toggle-metronome',
+                    title: 'Metronome',
+                    subtitle: 'Click on every beat',
+                    value: _metronome,
+                    enabled: widget.monitorTemplate != null,
+                    onChanged: (v) {
+                      setState(() => _metronome = v);
+                      ref
+                          .read(settingsProvider.notifier)
+                          .setRecordMonitorMetronome(v);
+                    },
+                  ),
+                  _MonitorToggle(
+                    itemKey: 'sw-rec-toggle-countin',
+                    title: 'Count-in',
+                    subtitle: 'One bar before recording',
+                    value: _countIn,
+                    enabled: true,
+                    onChanged: (v) {
+                      setState(() => _countIn = v);
+                      ref.read(settingsProvider.notifier).setRecordCountIn(v);
+                    },
+                  ),
+                  Padding(
+                    padding: EdgeInsets.symmetric(vertical: 8),
+                    child: Text(
+                      'Use headphones — speaker playback bleeds into the mic.',
+                      style: TextStyle(
+                        color: StudioPalette.of(context).textSecondary,
+                        fontSize: 12,
                       ),
-                  ],
-                ),
-            ],
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 20),
+                if (busy)
+                  const SizedBox(
+                    width: 24,
+                    height: 24,
+                    child: CircularProgressIndicator(strokeWidth: 2.4),
+                  )
+                else
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      TextButton(
+                        key: const ValueKey('sw-audio-rec-cancel'),
+                        onPressed: () async {
+                          await n.cancel();
+                          if (context.mounted &&
+                              Navigator.of(context).canPop()) {
+                            Navigator.of(context).pop<AudioAsset?>(null);
+                          }
+                        },
+                        child: Text(isRec || isCountIn ? 'Cancel' : 'Close'),
+                      ),
+                      if (isRec)
+                        FilledButton.icon(
+                          key: const ValueKey('sw-audio-rec-stop'),
+                          onPressed: () => n.stop(),
+                          icon: const Icon(Icons.stop),
+                          label: const Text('Stop'),
+                        )
+                      else if (preRecord)
+                        FilledButton.icon(
+                          key: const ValueKey('sw-audio-rec-start'),
+                          onPressed: _onRecord,
+                          icon: const Icon(Icons.mic),
+                          label: const Text('Record'),
+                        ),
+                    ],
+                  ),
+              ],
+            ),
           ),
         ),
       ),

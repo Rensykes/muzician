@@ -1785,7 +1785,7 @@ class _SaveRowState extends State<_SaveRow>
               ClipRect(
                 child: SizeTransition(
                   sizeFactor: _expandProgress,
-                  axisAlignment: -1.0,
+                  alignment: Alignment.topLeft,
                   child: FadeTransition(
                     opacity: _fadeAnim,
                     child: SlideTransition(

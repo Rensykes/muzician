@@ -14,6 +14,7 @@ class PracticeOptions {
     this.tempoPercent = kPracticeTempoMaxPercent,
     this.loopSection = false,
     this.muteChords = false,
+    this.harmonyLaneIndex = 0,
   });
 
   /// Play-along is showing; the options below apply only then.
@@ -31,6 +32,10 @@ class PracticeOptions {
   /// Silence the lanes that play chords, so the player supplies them.
   final bool muteChords;
 
+  /// Which Harmony lane play along follows, by its position among each
+  /// section's Harmony lanes; 0 is the primary one.
+  final int harmonyLaneIndex;
+
   bool get countInActive => open && countIn;
   bool get loopActive => open && loopSection;
   bool get muteChordsActive => open && muteChords;
@@ -44,12 +49,14 @@ class PracticeOptions {
     int? tempoPercent,
     bool? loopSection,
     bool? muteChords,
+    int? harmonyLaneIndex,
   }) => PracticeOptions(
     open: open ?? this.open,
     countIn: countIn ?? this.countIn,
     tempoPercent: tempoPercent ?? this.tempoPercent,
     loopSection: loopSection ?? this.loopSection,
     muteChords: muteChords ?? this.muteChords,
+    harmonyLaneIndex: harmonyLaneIndex ?? this.harmonyLaneIndex,
   );
 }
 
@@ -61,6 +68,8 @@ class PracticeNotifier extends Notifier<PracticeOptions> {
   void setCountIn(bool value) => state = state.copyWith(countIn: value);
   void setLoopSection(bool value) => state = state.copyWith(loopSection: value);
   void setMuteChords(bool value) => state = state.copyWith(muteChords: value);
+  void setHarmonyLaneIndex(int index) =>
+      state = state.copyWith(harmonyLaneIndex: index < 0 ? 0 : index);
   void setTempoPercent(int percent) => state = state.copyWith(
     tempoPercent: percent.clamp(
       kPracticeTempoMinPercent,

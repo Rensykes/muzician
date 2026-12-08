@@ -309,3 +309,64 @@ now re-anchors at the clock start, so earlier step1b/step3 probe p50 values
 include the prepare duration (run-stats values are unaffected).
 Not validated on iPhone; physical listening is still required (the stroke is a
 shared-amplifier mix, so level/distortion differ slightly from six voices).
+
+## Addendum: 8 dicembre 2026 — iPhone, causa e nuovo motore
+
+Misure sull'iPhone 16 Pro Max (iOS 27), build profile, senza debugger: app di
+test e app vera installate e avviate con `devicectl`, report letti dalla
+cartella Caches dell'app (`devicectl device copy from`). Il debug Wi-Fi di
+`flutter run` non trovava il VM service; l'harness andava in crash con più di
+32 battute (aspettativa della melodia, corretta in `222cdf4`). Nuova metrica:
+`play_future_latency_us`, dall'onset previsto al completamento di `play()`.
+
+Prima (audioplayers / AVPlayer):
+
+- Harness `strum_metronome`, 60 s, 510 voci: p50 4 ms, p95 188 ms, max 221 ms;
+  le voci lente sono quelle che cambiano file (nuovo `AVPlayerItem`), cioè
+  ai cambi d'accordo. Clock del Writer p95 2,6 ms, nessuna voce persa.
+- Progetto vero dell'utente (38 suoni distinti, 148 voci): p50 387 ms, p95
+  2,36 s, max 2,49 s, in crescita battuta dopo battuta (mediana 1,4 s alle
+  battute 7–8). 116 voci oltre 100 ms; le voci più tardive della loro durata
+  venivano chiuse dal timer di rilascio prima di suonare: il «silenzio dopo
+  un po'» con playhead e play along che continuano.
+
+Decisione dell'utente: nuovo motore per le voci sintetizzate. `VoiceEngine`
+(`lib/utils/voice_engine.dart`) su `flutter_soloud` 4.1.7 (ultima compatibile
+con `hooks` 1.x); audioplayers resta per le registrazioni, il web e come
+fallback. Dopo:
+
+- Harness `strum_metronome`, 60 s: p50 1,6 ms, p95 2,9 ms, max 3,7 ms; 510/510
+  voci, nessun errore; report `low_latency_engine: true`, zero player e zero
+  file WAV per le voci.
+- Stesso progetto dell'utente: p50 2 ms, p95 3 ms, max 4 ms, 0 voci oltre
+  100 ms, 148/148 completate. Ascolto sul telefono fatto dall'utente.
+
+La latenza `play()` con SoLoud non include il buffer del mixer (512 frame,
+~12 ms a 44,1 kHz). Le build iOS/macOS richiedono CMake (lo script usa quello
+dell'SDK Android se manca) e `NO_XIPH_LIBS=1` evita i codec non usati.
+
+Web (stesso giorno): `web/index.html` carica i due script di flutter_soloud
+4.1.7 (wasm ~1,9 MB, solo nella build web; dalla 4.1.6 nessun header
+COOP/COEP, quindi Firebase Hosting va bene così). Verifica in browser con una
+pagina di prova locale: motore attivo all'avvio senza bloccare l'app,
+AudioContext `running` dopo il primo click (44,1 kHz, baseLatency 5 ms,
+outputLatency 24 ms), app vera avviata senza errori. Il mixer web 4.x usa
+ScriptProcessorNode sul thread principale (avviso di deprecazione in console):
+periodo 2048 frame sul web contro 512 nativo. flutter_soloud 5.x (AudioWorklet,
+build senza CMake) richiede `meta` 1.19, cioè un Flutter più recente di 3.41.5.
+
+Flutter 3.50.2 e flutter_soloud 5.5.2 (#36, branch `chore/flutter-3.50`):
+build iOS senza CMake (hook Dart, Xiph spenti con `hooks.user_defines`),
+build profile dell'harness 61,1 MB contro 64,8.
+Harness `strum_metronome`, 60 s, due
+esecuzioni sull'iPhone: 510/510 voci, `play()` p50 1,9 e 1,8 ms, p95 2,6 e
+2,8 ms, max 6,3 e 3,4 ms; clock del Writer p95 2,3 e 2,5 ms. Alla prima
+esecuzione dopo l'installazione un solo frame da 86 ms (raster), assente alla
+seconda (max 7,3 ms, 16 frame su 515 oltre gli 8,3 ms). Equivalente alla 4.x.
+Web: un solo script, `init_soloud.js`. Senza header COOP/COEP carica la build
+single-thread (ScriptProcessorNode, periodo 2048 frame), con gli header la
+build AudioWorklet (`_mt`, avvio motore 890 ms contro 49). Verificato in
+browser con una pagina di prova (8/8 voci, stop programmati rispettati) e con
+l'app vera in entrambi i casi, senza errori. Firebase Hosting oggi non manda
+gli header: resta la build single-thread finché non si decide di attivarli.
+Ascolto sull'iPhone con la build release 3.50.2 + 5.5.2 fatto dall'utente: ok.

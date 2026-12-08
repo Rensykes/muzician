@@ -143,8 +143,35 @@ whole bars and the remainder stays silent. Chords become one Harmony block per
 run of bars, carrying every chord of that run as tick-based
 `SongBlock.chordSegments`, so a 1- or 2-beat chord plays on its own beat. Blocks
 keep the file's literal chord names and Roman numerals and carry no chord root or
-quality, so nothing is renamed or re-derived; the cells list each sub-bar chord
-with its own numeral.
+quality, so nothing is renamed or re-derived. A cell lays its sub-bar chords
+side by side, each as wide as it lasts, over a beat strip
+(`barChordSlots` in `songwriter_bar_split_rules.dart`, drawn by
+`SplitBarChords` in `songwriter_split_bar.dart`); a cell too narrow for a
+one-beat chord stacks them with their start beats. The preview and play along
+show imported names literally, as the cells do.
+
+A bar can also be split in the Writer (**Split bar**, issue #28):
+`splitHarmonyBar` turns any Harmony block — plain, imported or already split,
+one bar or several — into `chordSegments` grouped by whole beats per bar
+(`barSplitPatterns`, read back by `blockSplitPatternOf`), each a copy of the
+chord sounding at its start (with its realized pitches as `midiNotes`, its
+`authored` flag, saves and file numeral); an empty bar is added and split in
+one history group, then the UI asks for each part's chord in turn; `updateHarmonySegment` sets one part's
+chord from the chord sheet and builds its voicing with
+`_buildHarmonyChordSnapshot`, storing only the pitches; `mergeHarmonyBar` keeps
+the first part's chord through `updateHarmonyBlock` and clears the segments in
+one history group. These segments are `ChordSegment.authored`: their names
+follow the spelling preference and `_recomputeNumerals` re-derives their
+numerals on a key change, while imported segments (not authored) stay literal
+until `updateHarmonySegment` makes one authored (dropping its library saves).
+Playback and play along skip a segment that only holds the previous chord on
+inside a bar (`continuesPreviousChord`), so a split does not add strikes.
+`setMeter` and `syncProjectConfig` refit segments with `remapSegmentsForMeter`
+(parts keep bar and beat, bar-line ends follow the bar, parts past the new end
+are dropped). `updateHarmonyBlock` clears a lone segment, so **Change chord** on
+an imported single chord replaces what plays.
+The block keeps its canonical Save; `_applyCanonicalSnapshots` copies Save
+content with `copyWith`, so the segments survive reconciliation.
 
 Import needs no open project: a file is a whole song, so it creates its project
 whether a project, the Dump or nothing is selected. Leaving the Dump keeps its
@@ -402,8 +429,12 @@ metronome on the transport clock before the first tick and publishes
 each section-pass end (`practiceLoopJumps`) and moves the tick, the event cursor
 and the clip cursor back to the pass start. **Mute chords** flattens
 `withChordLanesMuted(project)`, a copy; the stored lanes keep their mute.
-`playAlongTimeline` lists each section's primary Harmony lane chords, sub-bar
-segments included, for the panel.
+`playAlongTimeline` lists the chords of the Harmony lane each section follows
+(`playAlongLane`: the lane at `PracticeOptions.harmonyLaneIndex` among its
+Harmony lanes, else its primary one; `playAlongLaneOptions` names the choices),
+sub-bar
+segments included, for the panel. The panel's beat strip reads
+`playAlongBeatTickProvider`, which changes once per beat.
 
 ### Playback audio (`lib/schema/rules/songwriter_playback_rules.dart`)
 
@@ -469,6 +500,27 @@ platform for every ringing player each frame). Drum and click one-shots pick an
 idle pool player that already holds their sample, because the Darwin player
 rebuilds its native item whenever the source URL changes; a ringing player is
 never reused for the same sample, so retriggers are not swallowed.
+Every synthesised voice — Harmony stabs, strum strokes, melody notes, drums,
+the click and instrument previews — plays on `VoiceEngine`
+(`lib/utils/voice_engine.dart`, SoLoud via `flutter_soloud`):
+preparation decodes each WAV into memory once (LRU-bounded at 512 sounds) and
+a voice starts with one synchronous call carrying its volume and pan, with a
+scheduled stop at its duration; Stop stops every ringing sequenced voice. The
+media-player pool above is the fallback when the engine does not start. On the
+web SoLoud runs as WebAssembly loaded by `init_soloud.js` in `web/index.html`;
+the browser keeps its audio suspended until the first tap or click on the page.
+Firebase Hosting serves COOP `same-origin` and COEP `require-corp`
+(`firebase.json`), so the page is cross-origin isolated and SoLoud loads its
+AudioWorklet build, which mixes off the main thread. Without the headers (a
+plain static server, `flutter run -d chrome`) it falls back to a
+ScriptProcessorNode on the main thread. The web keeps a 2048-frame period
+(512 natively). Cross-origin resources must allow embedding: gstatic
+(CanvasKit, the Firebase SDK) sends `Cross-Origin-Resource-Policy:
+cross-origin`, Firestore is fetched with CORS. On iOS
+`NotePlayer.init` applies the playback audio context (as the clip sink does)
+before SoLoud starts, so the session activates as playback. Recorded audio
+clips keep `audioplayers`. A Dart build hook compiles the native mixer, with
+the Xiph codecs off (`hooks.user_defines` in `pubspec.yaml`).
 Preparation is best effort (a failure falls back to lazy synthesis)
 and Stop during it aborts through `_version`. The drum audition loop prepares its
 lanes the same way. Override the sink in tests so they need no audio.

@@ -17,6 +17,9 @@ import '../models/songwriter.dart';
 import '../schema/rules/save_system_rules.dart';
 import '../schema/rules/fretboard_rules.dart' show tunings;
 import '../schema/rules/piano_rules.dart' as piano_rules;
+import '../schema/rules/songwriter_bar_split_rules.dart';
+import '../schema/rules/songwriter_playback_rules.dart'
+    show harmonyBlockMidiNotes, snapshotMidiNotes;
 import '../schema/rules/songwriter_rules.dart';
 import '../schema/rules/songwriter_melody_instrument_rules.dart';
 import '../schema/rules/songwriter_segment_rules.dart';
@@ -2216,14 +2219,64 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
   void setTempo(int tempo) =>
       _set(state.copyWith(config: state.config.copyWith(tempo: tempo)));
 
-  void setMeter({required int beatsPerBar, required int beatUnit}) => _set(
-    state.copyWith(
-      config: state.config.copyWith(
-        beatsPerBar: beatsPerBar,
-        beatUnit: beatUnit,
-      ),
-    ),
-  );
+  void setMeter({required int beatsPerBar, required int beatUnit}) {
+    final next = state.config.copyWith(
+      beatsPerBar: beatsPerBar,
+      beatUnit: beatUnit,
+    );
+    _set(_withSegmentsForMeter(state.copyWith(config: next), state.config));
+  }
+
+  /// [project] with every block's sub-bar chords fitted to its config after
+  /// a time-signature change from [from] (see [remapSegmentsForMeter]). A
+  /// Writer split left with one part that repeats the bar's chord goes back
+  /// to being a plain bar.
+  SongwriterProjectSnapshot _withSegmentsForMeter(
+    SongwriterProjectSnapshot project,
+    SongwriterConfig from,
+  ) {
+    final to = project.config;
+    if (from.measureTicks == to.measureTicks &&
+        from.ticksPerBeat == to.ticksPerBeat) {
+      return project;
+    }
+    SongBlock fit(SongBlock block) {
+      if (block.chordSegments.isEmpty) return block;
+      final segments = remapSegmentsForMeter(
+        block.chordSegments,
+        oldBeatTicks: from.ticksPerBeat,
+        oldMeasureTicks: from.measureTicks,
+        newBeatTicks: to.ticksPerBeat,
+        newMeasureTicks: to.measureTicks,
+      );
+      final lone = segments.length == 1 ? segments.single : null;
+      if (segments.isEmpty ||
+          (lone != null &&
+              lone.authored &&
+              lone.chordSymbol == block.chordSymbol &&
+              lone.chordRootPc == block.chordRootPc &&
+              lone.chordQuality == block.chordQuality)) {
+        return block.copyWith(clearChordSegments: true);
+      }
+      return block.copyWith(chordSegments: segments);
+    }
+
+    return project.copyWith(
+      sections: [
+        for (final section in project.sections)
+          section.copyWith(
+            lanes: [
+              for (final lane in section.lanes)
+                lane.kind == SongLaneKind.harmony
+                    ? lane.copyWith(
+                        blocks: [for (final block in lane.blocks) fit(block)],
+                      )
+                    : lane,
+            ],
+          ),
+      ],
+    );
+  }
 
   /// Synchronizes the project-owned config fields without recording a user
   /// edit. A changed master config invalidates snapshots from the old config;
@@ -2255,7 +2308,10 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
     _suppressHistory = true;
     try {
       _commitWriterStateInBackground(
-        _recomputeNumerals(state.copyWith(config: nextConfig), nextConfig),
+        _recomputeNumerals(
+          _withSegmentsForMeter(state.copyWith(config: nextConfig), current),
+          nextConfig,
+        ),
       );
     } finally {
       _suppressHistory = false;
@@ -2866,6 +2922,9 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
           content.chordRootPc == null && content.chordQuality == null,
       clearRomanNumeral: content.romanNumeral == null,
       clearChordData: content.isSilent,
+      // A lone segment (an imported single chord) is the chord being changed;
+      // left in place it would keep playing the old chord.
+      clearChordSegments: block.chordSegments.length == 1,
       lyrics: lyrics,
       isSilent: content.isSilent,
     );
@@ -2898,6 +2957,286 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
       );
     });
     return true;
+  }
+
+  /// Finds a Harmony block by section, lane and id; null when any is gone.
+  ({SongSection section, SongLane lane, SongBlock block})? _harmonyBlock(
+    String sectionId,
+    String laneId,
+    String blockId,
+  ) {
+    final section = state.sections
+        .where((candidate) => candidate.id == sectionId)
+        .firstOrNull;
+    final lane = section?.lanes
+        .where(
+          (candidate) =>
+              candidate.id == laneId && candidate.kind == SongLaneKind.harmony,
+        )
+        .firstOrNull;
+    final block = lane?.blocks
+        .where((candidate) => candidate.id == blockId)
+        .firstOrNull;
+    if (section == null || lane == null || block == null) return null;
+    return (section: section, lane: lane, block: block);
+  }
+
+  /// True when [splitHarmonyBar] can split [block]: a Harmony chord of any
+  /// length, written in the Writer or imported, already split or not. Silent
+  /// blocks and a one-beat time signature cannot be split.
+  bool canSplitHarmonyBlock(SongBlock block) =>
+      !block.isSilent &&
+      state.config.beatsPerBar >= 2 &&
+      (block.chordSegments.isNotEmpty || hasHarmonyBlockContent(block));
+
+  /// Splits every bar of a Harmony block into parts lasting [beats] beats
+  /// each, in order; their beats add up to a bar. A chord's parts start as
+  /// copies of it with its voicing, and a part that repeats the chord before
+  /// it is held rather than struck again, so nothing changes to the ear. An
+  /// already split block is regrouped: each new part keeps the chord that
+  /// sounded where it starts (the one before it over a silent stretch).
+  /// Imported chords stay as their file writes them. The block keeps its
+  /// placement, lyrics and canonical Save. One undo step.
+  bool splitHarmonyBar({
+    required String sectionId,
+    required String laneId,
+    required String blockId,
+    required List<int> beats,
+  }) {
+    lastHarmonyMutationError = null;
+    final found = _harmonyBlock(sectionId, laneId, blockId);
+    final config = state.config;
+    if (found == null || !canSplitHarmonyBlock(found.block)) {
+      lastHarmonyMutationError = 'Add a chord to this bar before splitting it.';
+      return false;
+    }
+    if (beats.length < 2 ||
+        beats.any((beat) => beat < 1) ||
+        beats.fold<int>(0, (sum, beat) => sum + beat) != config.beatsPerBar) {
+      lastHarmonyMutationError = 'The parts must fill the bar.';
+      return false;
+    }
+    final block = found.block;
+    final beatTicks = config.ticksPerBeat;
+    final measureTicks = config.measureTicks;
+    final current = barChordSlots(block, block.spanBars * measureTicks);
+    final saveState = ref.read(saveSystemProvider);
+    final whole = ChordSegment(
+      id: '',
+      startTick: 0,
+      spanTicks: config.measureTicks,
+      chordSymbol: block.chordSymbol,
+      chordQuality: block.chordQuality,
+      chordRootPc: block.chordRootPc,
+      chordNotes: block.chordNotes,
+      romanNumeral: block.romanNumeral,
+      midiNotes: harmonyBlockMidiNotes(
+        block,
+        saveState.saves,
+        projectId: saveState.selectedProjectId,
+        folders: saveState.folders,
+      ),
+      authored: true,
+    );
+    // The chord sounding at [tick]: a lone segment (an imported single
+    // chord) holds the whole block; over a silent stretch, the chord before.
+    ChordSegment sourceAt(int tick) {
+      if (block.chordSegments.length == 1) return block.chordSegments.single;
+      if (current.isEmpty) return whole;
+      final at = barChordSlotAt(current, tick) ?? current.length - 1;
+      for (var i = at; i >= 0; i--) {
+        if (current[i].segment case final segment?) return segment;
+      }
+      return current.firstWhere((slot) => slot.segment != null).segment ??
+          whole;
+    }
+
+    final segments = <ChordSegment>[];
+    for (var bar = 0; bar < block.spanBars; bar++) {
+      var start = bar * measureTicks;
+      for (final beat in beats) {
+        final source = sourceAt(start);
+        segments.add(
+          ChordSegment(
+            id: generateId(),
+            startTick: start,
+            spanTicks: beat * beatTicks,
+            chordSymbol: source.chordSymbol,
+            chordQuality: source.chordQuality,
+            chordRootPc: source.chordRootPc,
+            chordNotes: source.chordNotes,
+            romanNumeral: source.romanNumeral,
+            saveId: source.saveId,
+            midiNotes: source.midiNotes,
+            librarySaveIds: source.librarySaveIds,
+            authored: source.authored,
+          ),
+        );
+        start += beat * beatTicks;
+      }
+    }
+    _replaceLane(
+      sectionId,
+      laneId,
+      (lane) => lane.copyWith(
+        blocks: [
+          for (final candidate in lane.blocks)
+            candidate.id == blockId
+                ? candidate.copyWith(chordSegments: segments)
+                : candidate,
+        ],
+      ),
+    );
+    return true;
+  }
+
+  /// Sets the chord of one part of a split bar from [content] (the chord
+  /// sheet's result). The part gets a voicing on the lane's instrument, built
+  /// as a whole-bar chord's would be, and becomes a Writer chord: an imported
+  /// part loses its file name, numeral and library shapes. Its timing stays.
+  bool updateHarmonySegment({
+    required String sectionId,
+    required String laneId,
+    required String blockId,
+    required String segmentId,
+    required SongBlock content,
+  }) {
+    lastHarmonyMutationError = null;
+    final found = _harmonyBlock(sectionId, laneId, blockId);
+    final segment = found?.block.chordSegments
+        .where((candidate) => candidate.id == segmentId)
+        .firstOrNull;
+    if (found == null || segment == null) {
+      lastHarmonyMutationError = 'That chord is no longer in this bar.';
+      return false;
+    }
+    if (content.isSilent) {
+      lastHarmonyMutationError =
+          'Each part of a split bar needs a chord. Merge the bar instead.';
+      return false;
+    }
+    final probe = SongBlock(
+      id: segment.id,
+      startBar: found.block.startBar,
+      spanBars: 1,
+      chordSymbol: content.chordSymbol,
+      chordQuality: content.chordQuality,
+      chordRootPc: content.chordRootPc,
+      chordNotes: content.chordNotes,
+      romanNumeral: content.romanNumeral,
+    );
+    final writerBlock = _writerSnapshotFromBlock(state, found.lane, probe);
+    if (writerBlock == null || !_hasChordContent(writerBlock)) {
+      lastHarmonyMutationError =
+          'This chord has incomplete or unsupported pitch data.';
+      return false;
+    }
+    final composite = _buildHarmonyChordSnapshot(
+      writerBlock,
+      instrument:
+          found.lane.harmonyInstrument ??
+          projectDefaultHarmonyInstrumentForSelectedProject,
+    );
+    if (composite == null) return false;
+    final updated = segment.copyWith(
+      chordSymbol: content.chordSymbol,
+      chordQuality: content.chordQuality,
+      chordRootPc: content.chordRootPc,
+      chordNotes: content.chordNotes,
+      romanNumeral: content.romanNumeral,
+      midiNotes: snapshotMidiNotes(composite.instrumentState),
+      librarySaveIds: const [],
+      authored: true,
+      clearSaveId: true,
+      clearChordIdentity:
+          content.chordRootPc == null && content.chordQuality == null,
+      clearRomanNumeral: content.romanNumeral == null,
+    );
+    _replaceLane(
+      sectionId,
+      laneId,
+      (lane) => lane.copyWith(
+        blocks: [
+          for (final candidate in lane.blocks)
+            candidate.id == blockId
+                ? candidate.copyWith(
+                    chordSegments: [
+                      for (final other in candidate.chordSegments)
+                        other.id == segmentId ? updated : other,
+                    ],
+                  )
+                : candidate,
+        ],
+      ),
+    );
+    return true;
+  }
+
+  /// Turns a split bar back into one chord: the first part's. When that
+  /// chord differs from the bar's own, the bar's chord changes as **Change
+  /// chord** would change it. One undo step.
+  bool mergeHarmonyBar({
+    required String sectionId,
+    required String laneId,
+    required String blockId,
+  }) {
+    lastHarmonyMutationError = null;
+    final found = _harmonyBlock(sectionId, laneId, blockId);
+    final segments = found?.block.chordSegments ?? const <ChordSegment>[];
+    if (found == null || segments.isEmpty) {
+      lastHarmonyMutationError = 'This bar is not split.';
+      return false;
+    }
+    final block = found.block;
+    final first = ([
+      ...segments,
+    ]..sort((a, b) => a.startTick.compareTo(b.startTick))).first;
+    return runHistoryGroup(() {
+      final sameChord =
+          first.chordSymbol == block.chordSymbol &&
+          first.chordRootPc == block.chordRootPc &&
+          first.chordQuality == block.chordQuality;
+      if (!sameChord) {
+        final changed = updateHarmonyBlock(
+          sectionId: sectionId,
+          laneId: laneId,
+          blockId: blockId,
+          content: SongBlock(
+            id: block.id,
+            startBar: block.startBar,
+            spanBars: block.spanBars,
+            chordSymbol: first.chordSymbol,
+            chordQuality: first.chordQuality,
+            chordRootPc: first.chordRootPc,
+            // A part known only by root and quality still has its notes.
+            chordNotes:
+                first.chordNotes.isEmpty &&
+                    first.chordRootPc != null &&
+                    first.chordQuality != null
+                ? getChordNotes(
+                    chromaticNotes[first.chordRootPc! % 12],
+                    first.chordQuality!,
+                  )
+                : first.chordNotes,
+            romanNumeral: first.romanNumeral,
+          ),
+        );
+        if (!changed) return false;
+      }
+      _replaceLane(
+        sectionId,
+        laneId,
+        (lane) => lane.copyWith(
+          blocks: [
+            for (final candidate in lane.blocks)
+              candidate.id == blockId
+                  ? candidate.copyWith(clearChordSegments: true)
+                  : candidate,
+          ],
+        ),
+      );
+      return true;
+    });
   }
 
   /// Inserts a native selection or a Harmony placement at [startBar].
@@ -5751,10 +6090,23 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
                   (l) => l.kind != SongLaneKind.harmony
                       ? l
                       : l.copyWith(
-                          blocks: l.blocks.map((b) {
+                          blocks: l.blocks.map((source) {
                             // Imported chords keep the numerals written in
                             // their file; the key never re-derives them.
-                            if (b.chordSegments.isNotEmpty) return b;
+                            // Chords of a bar split in the Writer follow it.
+                            if (source.chordSegments.isNotEmpty &&
+                                !source.chordSegments.any((s) => s.authored)) {
+                              return source;
+                            }
+                            final b = source.chordSegments.isEmpty
+                                ? source
+                                : source.copyWith(
+                                    chordSegments: [
+                                      for (final segment
+                                          in source.chordSegments)
+                                        _recomputeSegmentNumeral(segment, key),
+                                    ],
+                                  );
                             if (b.chordRootPc == null &&
                                 b.chordQuality == null &&
                                 b.romanNumeral != null) {
@@ -5782,6 +6134,28 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
         )
         .toList(),
   );
+
+  ChordSegment _recomputeSegmentNumeral(
+    ChordSegment segment,
+    SongwriterConfig key,
+  ) {
+    if (!segment.authored) return segment;
+    if (segment.chordRootPc == null || segment.chordQuality == null) {
+      return segment.romanNumeral == null
+          ? segment
+          : segment.copyWith(clearRomanNumeral: true);
+    }
+    final numeral = romanNumeralFor(
+      segment.chordRootPc!,
+      segment.chordQuality!,
+      key.keyRoot,
+      key.keyScaleName,
+    );
+    return segment.copyWith(
+      romanNumeral: numeral,
+      clearRomanNumeral: numeral == null,
+    );
+  }
 
   /// Replaces the whole project from a named save and starts a fresh history.
   /// The bound save ID, overwrite setting, and materialized clean baseline are

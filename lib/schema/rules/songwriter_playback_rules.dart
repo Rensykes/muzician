@@ -20,6 +20,7 @@ import '../../utils/playback_voice_spec.dart';
 import 'fretboard_rules.dart';
 import 'piano_roll_playback_rules.dart' as timing;
 import 'save_system_rules.dart' show getProjectIdForFolder;
+import 'songwriter_bar_split_rules.dart' show continuesPreviousChord;
 import 'songwriter_rules.dart';
 
 /// Looping bed shape for the audio-clip audition's "with section" mode: the
@@ -148,6 +149,11 @@ List<int> chordMidiNotes(SongBlock block) {
     chordQuality: block.chordQuality,
   );
 }
+
+/// A block's sub-bar chords in time order.
+List<ChordSegment> _sortedSegments(SongBlock block) =>
+    [...block.chordSegments]
+      ..sort((a, b) => a.startTick.compareTo(b.startTick));
 
 /// Midi pitches for one sub-bar chord segment of a block.
 List<int> chordSegmentMidiNotes(ChordSegment segment) =>
@@ -566,13 +572,22 @@ List<SongwriterPlaybackEvent> flattenPlaybackEvents(
               _blockUsesGuitar(lane, block, saves, projectId, folders),
             );
             if (block.chordSegments.isNotEmpty) {
-              // Sub-bar chords: one stab per segment, on its own beat.
+              // Sub-bar chords: one stab per segment, on its own beat; a
+              // part of a split bar that only holds the chord on is not
+              // struck again.
               final blockStartTick =
                   (exp.globalStartBar + block.startBar) * measureTicks;
               final blockEndTick =
                   (exp.globalStartBar + clippedEnd) * measureTicks;
-              for (final segment in block.chordSegments) {
-                if (block.isSilent) continue;
+              ChordSegment? previous;
+              for (final segment in _sortedSegments(block)) {
+                final held = continuesPreviousChord(
+                  previous,
+                  segment,
+                  measureTicks: measureTicks,
+                );
+                previous = segment;
+                if (block.isSilent || held) continue;
                 final pitches = segmentMidiNotes(
                   segment,
                   saves,
@@ -937,8 +952,15 @@ Map<int, List<int>> _sectionChordBed(
       if (block.chordSegments.isNotEmpty) {
         final blockStartTick = block.startBar * measureTicks;
         final blockEndTick = clippedEnd * measureTicks;
-        for (final segment in block.chordSegments) {
-          if (block.isSilent) continue;
+        ChordSegment? previous;
+        for (final segment in _sortedSegments(block)) {
+          final held = continuesPreviousChord(
+            previous,
+            segment,
+            measureTicks: measureTicks,
+          );
+          previous = segment;
+          if (block.isSilent || held) continue;
           final pitches = segmentMidiNotes(
             segment,
             saves,

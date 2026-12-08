@@ -159,233 +159,237 @@ class _FeedbackSheetState extends ConsumerState<FeedbackSheet> {
         borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
         border: Border(top: BorderSide(color: p.glassBorder, width: 0.5)),
       ),
-      child: SafeArea(
-        top: false,
-        // showStudioModalBottomSheet already lifts this sheet by
-        // MediaQuery.viewInsets, so the scroll viewport shrinks with the
-        // keyboard and every field stays reachable.
-        child: SingleChildScrollView(
-          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  Icon(Icons.feedback_outlined, color: p.sky, size: 20),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Send feedback',
-                      style: TextStyle(
-                        color: p.textPrimary,
-                        fontSize: 18,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: 'Close',
-                    onPressed: Navigator.canPop(context)
-                        ? () => Navigator.of(context).pop()
-                        : null,
-                    icon: Icon(
-                      Icons.close_rounded,
-                      color: p.textMuted,
-                      size: 18,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'CATEGORY',
-                style: TextStyle(
-                  color: p.textMuted,
-                  fontSize: 10,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 1.4,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final category in FeedbackCategory.values)
-                    ChoiceChip(
-                      key: ValueKey('feedback_category_${category.wireName}'),
-                      label: Text(_categoryLabel(category)),
-                      selected: state.category == category,
-                      onSelected: sending
-                          ? null
-                          : (_) => notifier.setCategory(category),
-                      showCheckmark: false,
-                      backgroundColor: p.glassBg,
-                      selectedColor: p.sky.withValues(alpha: 0.18),
-                      side: BorderSide(
-                        color: state.category == category
-                            ? p.sky
-                            : p.glassBorder,
-                      ),
-                      labelStyle: TextStyle(
-                        color: state.category == category
-                            ? p.sky
-                            : p.textSecondary,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              TextField(
-                key: const ValueKey('feedback_message'),
-                controller: _messageController,
-                enabled: !sending,
-                minLines: 3,
-                maxLines: 6,
-                maxLength: FeedbackEntry.maxMessageLength,
-                maxLengthEnforcement: MaxLengthEnforcement.enforced,
-                textInputAction: TextInputAction.newline,
-                style: TextStyle(color: p.textPrimary, fontSize: 14),
-                decoration: _fieldDecoration(
-                  p,
-                  label: 'What happened?',
-                  hint: 'Describe a bug, an idea, or something confusing.',
-                ),
-                onChanged: notifier.setMessage,
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                key: const ValueKey('feedback_contact'),
-                controller: _contactController,
-                enabled: !sending,
-                maxLength: FeedbackEntry.maxContactLength,
-                maxLengthEnforcement: MaxLengthEnforcement.enforced,
-                keyboardType: TextInputType.emailAddress,
-                style: TextStyle(color: p.textPrimary, fontSize: 14),
-                decoration: _fieldDecoration(
-                  p,
-                  label: "Email, if you'd like a reply (optional)",
-                ),
-                onChanged: notifier.setContact,
-              ),
-              const SizedBox(height: 4),
-              Theme(
-                data: Theme.of(
-                  context,
-                ).copyWith(dividerColor: Colors.transparent),
-                child: ExpansionTile(
-                  key: const ValueKey('feedback_what_is_sent'),
-                  tilePadding: EdgeInsets.zero,
-                  childrenPadding: const EdgeInsets.only(bottom: 8),
-                  iconColor: p.textMuted,
-                  collapsedIconColor: p.textMuted,
-                  title: Text(
-                    'What gets sent',
-                    style: TextStyle(
-                      color: p.textSecondary,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
+      child: Material(
+        // Ink of the ListTiles inside paints above the sheet's colour.
+        type: MaterialType.transparency,
+        child: SafeArea(
+          top: false,
+          // showStudioModalBottomSheet already lifts this sheet by
+          // MediaQuery.viewInsets, so the scroll viewport shrinks with the
+          // keyboard and every field stays reachable.
+          child: SingleChildScrollView(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
                   children: [
-                    Align(
-                      alignment: Alignment.centerLeft,
+                    Icon(Icons.feedback_outlined, color: p.sky, size: 20),
+                    const SizedBox(width: 8),
+                    Expanded(
                       child: Text(
-                        state.diagnostics?.summary ??
-                            'Device details are captured when you send.',
+                        'Send feedback',
                         style: TextStyle(
-                          color: p.textMuted,
-                          fontSize: 12,
-                          height: 1.4,
+                          color: p.textPrimary,
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
                     ),
-                    const SizedBox(height: 8),
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        _whatGetsSentText,
-                        style: TextStyle(
-                          color: p.textMuted,
-                          fontSize: 12,
-                          height: 1.4,
-                        ),
+                    IconButton(
+                      tooltip: 'Close',
+                      onPressed: Navigator.canPop(context)
+                          ? () => Navigator.of(context).pop()
+                          : null,
+                      icon: Icon(
+                        Icons.close_rounded,
+                        color: p.textMuted,
+                        size: 18,
                       ),
                     ),
                   ],
                 ),
-              ),
-              if (state.error != null) ...[
-                const SizedBox(height: 4),
-                Semantics(
-                  liveRegion: true,
-                  child: Text(
-                    state.error!,
-                    key: const ValueKey('feedback_error'),
-                    style: TextStyle(
-                      color: state.status == FeedbackStatus.failed
-                          ? p.red
-                          : p.orange,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                    ),
+                const SizedBox(height: 8),
+                Text(
+                  'CATEGORY',
+                  style: TextStyle(
+                    color: p.textMuted,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 1.4,
                   ),
                 ),
-              ],
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  if (state.hasDraft)
-                    TextButton(
-                      key: const ValueKey('feedback_copy'),
-                      onPressed: () => _copy(state),
-                      child: Text(
-                        'Copy',
-                        style: TextStyle(
-                          color: p.sky,
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final category in FeedbackCategory.values)
+                      ChoiceChip(
+                        key: ValueKey('feedback_category_${category.wireName}'),
+                        label: Text(_categoryLabel(category)),
+                        selected: state.category == category,
+                        onSelected: sending
+                            ? null
+                            : (_) => notifier.setCategory(category),
+                        showCheckmark: false,
+                        backgroundColor: p.glassBg,
+                        selectedColor: p.sky.withValues(alpha: 0.18),
+                        side: BorderSide(
+                          color: state.category == category
+                              ? p.sky
+                              : p.glassBorder,
+                        ),
+                        labelStyle: TextStyle(
+                          color: state.category == category
+                              ? p.sky
+                              : p.textSecondary,
+                          fontSize: 12,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
-                    ),
-                  const Spacer(),
-                  FilledButton(
-                    key: ValueKey(buttonKey),
-                    onPressed: onPressed,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: p.sky,
-                      foregroundColor: p.onAccent,
-                      disabledBackgroundColor: p.glassBg,
-                      disabledForegroundColor: p.textMuted,
-                      minimumSize: const Size(112, 44),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  key: const ValueKey('feedback_message'),
+                  controller: _messageController,
+                  enabled: !sending,
+                  minLines: 3,
+                  maxLines: 6,
+                  maxLength: FeedbackEntry.maxMessageLength,
+                  maxLengthEnforcement: MaxLengthEnforcement.enforced,
+                  textInputAction: TextInputAction.newline,
+                  style: TextStyle(color: p.textPrimary, fontSize: 14),
+                  decoration: _fieldDecoration(
+                    p,
+                    label: 'What happened?',
+                    hint: 'Describe a bug, an idea, or something confusing.',
+                  ),
+                  onChanged: notifier.setMessage,
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  key: const ValueKey('feedback_contact'),
+                  controller: _contactController,
+                  enabled: !sending,
+                  maxLength: FeedbackEntry.maxContactLength,
+                  maxLengthEnforcement: MaxLengthEnforcement.enforced,
+                  keyboardType: TextInputType.emailAddress,
+                  style: TextStyle(color: p.textPrimary, fontSize: 14),
+                  decoration: _fieldDecoration(
+                    p,
+                    label: "Email, if you'd like a reply (optional)",
+                  ),
+                  onChanged: notifier.setContact,
+                ),
+                const SizedBox(height: 4),
+                Theme(
+                  data: Theme.of(
+                    context,
+                  ).copyWith(dividerColor: Colors.transparent),
+                  child: ExpansionTile(
+                    key: const ValueKey('feedback_what_is_sent'),
+                    tilePadding: EdgeInsets.zero,
+                    childrenPadding: const EdgeInsets.only(bottom: 8),
+                    iconColor: p.textMuted,
+                    collapsedIconColor: p.textMuted,
+                    title: Text(
+                      'What gets sent',
+                      style: TextStyle(
+                        color: p.textSecondary,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
-                    child: sending
-                        ? Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              SizedBox(
-                                width: 16,
-                                height: 16,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: p.onAccent,
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              const Text('Sending…'),
-                            ],
-                          )
-                        : Text(buttonLabel),
+                    children: [
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          state.diagnostics?.summary ??
+                              'Device details are captured when you send.',
+                          style: TextStyle(
+                            color: p.textMuted,
+                            fontSize: 12,
+                            height: 1.4,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          _whatGetsSentText,
+                          style: TextStyle(
+                            color: p.textMuted,
+                            fontSize: 12,
+                            height: 1.4,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (state.error != null) ...[
+                  const SizedBox(height: 4),
+                  Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      state.error!,
+                      key: const ValueKey('feedback_error'),
+                      style: TextStyle(
+                        color: state.status == FeedbackStatus.failed
+                            ? p.red
+                            : p.orange,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
                   ),
                 ],
-              ),
-            ],
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    if (state.hasDraft)
+                      TextButton(
+                        key: const ValueKey('feedback_copy'),
+                        onPressed: () => _copy(state),
+                        child: Text(
+                          'Copy',
+                          style: TextStyle(
+                            color: p.sky,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    const Spacer(),
+                    FilledButton(
+                      key: ValueKey(buttonKey),
+                      onPressed: onPressed,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: p.sky,
+                        foregroundColor: p.onAccent,
+                        disabledBackgroundColor: p.glassBg,
+                        disabledForegroundColor: p.textMuted,
+                        minimumSize: const Size(112, 44),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      child: sending
+                          ? Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: p.onAccent,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                const Text('Sending…'),
+                              ],
+                            )
+                          : Text(buttonLabel),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       ),

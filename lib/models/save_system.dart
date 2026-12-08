@@ -374,8 +374,8 @@ class PianoRollSnapshot extends InstrumentSnapshot {
     required this.snapTicks,
     required this.highlightedNotes,
     this.sound = PianoRollSound.piano,
-    PendingScale? pendingScale,
-  }) : _pendingScale = pendingScale;
+    this._pendingScale,
+  });
 
   /// Pitch classes of notes at the selected column (or all notes if none).
   @override
