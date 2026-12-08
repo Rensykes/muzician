@@ -3,6 +3,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:muzician/models/harmony_lane_instrument.dart';
 import 'package:muzician/models/project_config.dart';
 import 'package:muzician/models/songwriter.dart';
+import 'package:muzician/schema/rules/songwriter_play_along_rules.dart'
+    show playAlongTimeline;
+import 'package:muzician/schema/rules/songwriter_playback_rules.dart'
+    show flattenPlaybackEvents;
 import 'package:muzician/schema/rules/songwriter_rules.dart'
     show makeHarmonyBlock;
 import 'package:muzician/store/save_system_store.dart';
@@ -24,6 +28,7 @@ void main() {
   >
   makeBar({
     HarmonyLaneInstrument instrument = HarmonyLaneInstrument.piano,
+    int spanBars = 1,
   }) async {
     final container = ProviderContainer();
     addTearDown(container.dispose);
@@ -45,7 +50,7 @@ void main() {
       laneId: lane.id,
       block: makeHarmonyBlock(
         startBar: 0,
-        spanBars: 1,
+        spanBars: spanBars,
         chordSymbol: 'C',
         chordQuality: '',
         chordRootPc: 0,
@@ -324,15 +329,6 @@ void main() {
       'I (file)',
       'V (file)',
     ]);
-    expect(writer.canSplitHarmonyBlock(importedNow), isFalse);
-    expect(
-      writer.mergeHarmonyBar(
-        sectionId: sectionId,
-        laneId: laneId,
-        blockId: 'imported',
-      ),
-      isFalse,
-    );
   });
 
   test('a split chord survives a save round trip', () async {
@@ -353,5 +349,247 @@ void main() {
       (true, 12),
       (true, 4),
     ]);
+  });
+
+  /// Puts an imported-style block (literal chords, not authored) on bar 2.
+  Future<void> addImported(
+    ProviderContainer container,
+    SongwriterNotifier writer, {
+    List<ChordSegment> segments = const [
+      ChordSegment(
+        id: 'a',
+        startTick: 0,
+        spanTicks: 8,
+        chordSymbol: 'Cadd9',
+        chordRootPc: 0,
+        chordQuality: 'add9',
+        romanNumeral: 'Iadd9 (file)',
+        midiNotes: [48, 55, 62, 64],
+        librarySaveIds: ['lib-a'],
+      ),
+      ChordSegment(
+        id: 'b',
+        startTick: 8,
+        spanTicks: 8,
+        chordSymbol: 'G',
+        chordRootPc: 7,
+        chordQuality: '',
+        romanNumeral: 'V (file)',
+        midiNotes: [43, 50, 55, 59],
+      ),
+    ],
+  }) async {
+    final project = container.read(songwriterProvider);
+    await writer.loadProject(
+      project.copyWith(
+        sections: [
+          for (final section in project.sections)
+            section.copyWith(
+              lanes: [
+                for (final lane in section.lanes)
+                  lane.copyWith(
+                    blocks: [
+                      ...lane.blocks,
+                      SongBlock(
+                        id: 'imported',
+                        startBar: 1,
+                        spanBars: 1,
+                        chordSymbol: segments.first.chordSymbol,
+                        romanNumeral: segments.first.romanNumeral,
+                        chordSegments: segments,
+                      ),
+                    ],
+                  ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+
+  test('a chord of several bars splits every bar the same way', () async {
+    final (:container, :writer, :sectionId, :laneId, :blockId) = await makeBar(
+      spanBars: 2,
+    );
+    expect(
+      writer.splitHarmonyBar(
+        sectionId: sectionId,
+        laneId: laneId,
+        blockId: blockId,
+        beats: const [2, 2],
+      ),
+      isTrue,
+    );
+    final segments = blockOf(container, blockId).chordSegments;
+    expect(
+      [for (final s in segments) (s.startTick, s.spanTicks)],
+      [(0, 8), (8, 8), (16, 8), (24, 8)],
+    );
+    expect(segments.every((s) => s.chordSymbol == 'C'), isTrue);
+  });
+
+  test('an imported bar splits, changes and merges', () async {
+    final (:container, :writer, :sectionId, :laneId, :blockId) =
+        await makeBar();
+    await addImported(container, writer);
+    expect(writer.canSplitHarmonyBlock(blockOf(container, 'imported')), isTrue);
+
+    // Regrouped parts keep the file's chords, names and shapes as they are.
+    writer.splitHarmonyBar(
+      sectionId: sectionId,
+      laneId: laneId,
+      blockId: 'imported',
+      beats: const [1, 1, 1, 1],
+    );
+    var parts = blockOf(container, 'imported').chordSegments;
+    expect(parts.map((s) => s.chordSymbol), ['Cadd9', 'Cadd9', 'G', 'G']);
+    expect(parts.every((s) => !s.authored), isTrue);
+    expect(parts.first.librarySaveIds, ['lib-a']);
+    expect(parts.first.romanNumeral, 'Iadd9 (file)');
+
+    // Changing a part makes it a Writer chord, without the file's shape.
+    writer.updateHarmonySegment(
+      sectionId: sectionId,
+      laneId: laneId,
+      blockId: 'imported',
+      segmentId: parts[1].id,
+      content: chordContent('Am', 9, 'm'),
+    );
+    parts = blockOf(container, 'imported').chordSegments;
+    expect(parts[1].chordSymbol, 'Am');
+    expect(parts[1].authored, isTrue);
+    expect(parts[1].librarySaveIds, isEmpty);
+    expect(parts[0].authored, isFalse);
+
+    // Merging keeps the first chord as the bar's chord.
+    final mergedOk = writer.mergeHarmonyBar(
+      sectionId: sectionId,
+      laneId: laneId,
+      blockId: 'imported',
+    );
+    expect(mergedOk, isTrue, reason: writer.lastHarmonyMutationError);
+    final merged = blockOf(container, 'imported');
+    expect(merged.chordSegments, isEmpty);
+    expect(merged.chordSymbol, 'Cadd9');
+  });
+
+  test('changing an imported single chord replaces what plays', () async {
+    final (:container, :writer, :sectionId, :laneId, :blockId) =
+        await makeBar();
+    await addImported(
+      container,
+      writer,
+      segments: const [
+        ChordSegment(
+          id: 'only',
+          startTick: 0,
+          spanTicks: 16,
+          chordSymbol: 'Abm6',
+          romanNumeral: 'ivm6 (file)',
+          midiNotes: [44, 51, 53, 59],
+        ),
+      ],
+    );
+    expect(
+      writer.updateHarmonyBlock(
+        sectionId: sectionId,
+        laneId: laneId,
+        blockId: 'imported',
+        content: chordContent('G', 7, ''),
+      ),
+      isTrue,
+    );
+    final block = blockOf(container, 'imported');
+    expect(block.chordSymbol, 'G');
+    // The file's chord no longer overrides the new one in playback.
+    expect(block.chordSegments, isEmpty);
+  });
+
+  test('a time-signature change fits split bars to the new bar', () async {
+    final (:container, :writer, :sectionId, :laneId, :blockId) =
+        await makeBar();
+    writer.splitHarmonyBar(
+      sectionId: sectionId,
+      laneId: laneId,
+      blockId: blockId,
+      beats: const [2, 1, 1],
+    );
+    final parts = blockOf(container, blockId).chordSegments;
+    writer.updateHarmonySegment(
+      sectionId: sectionId,
+      laneId: laneId,
+      blockId: blockId,
+      segmentId: parts[1].id,
+      content: chordContent('G', 7, ''),
+    );
+    writer.updateHarmonySegment(
+      sectionId: sectionId,
+      laneId: laneId,
+      blockId: blockId,
+      segmentId: parts[2].id,
+      content: chordContent('Am', 9, 'm'),
+    );
+
+    // 3/4: the part on beat 4 has no beat left; the one before ends the bar.
+    writer.setMeter(beatsPerBar: 3, beatUnit: 4);
+    var now = blockOf(container, blockId).chordSegments;
+    expect(
+      [for (final s in now) (s.chordSymbol, s.startTick, s.spanTicks)],
+      [('C', 0, 8), ('G', 8, 4)],
+    );
+
+    // Back to 4/4: the last part grows to the bar end.
+    writer.setMeter(beatsPerBar: 4, beatUnit: 4);
+    now = blockOf(container, blockId).chordSegments;
+    expect(
+      [for (final s in now) (s.chordSymbol, s.startTick, s.spanTicks)],
+      [('C', 0, 8), ('G', 8, 8)],
+    );
+
+    // 2/4: only the bar's own chord is left, so it is a plain bar again.
+    writer.setMeter(beatsPerBar: 2, beatUnit: 4);
+    expect(blockOf(container, blockId).chordSegments, isEmpty);
+    expect(blockOf(container, blockId).chordSymbol, 'C');
+  });
+
+  test('a part that repeats the chord before it is held, not struck', () async {
+    final (:container, :writer, :sectionId, :laneId, :blockId) =
+        await makeBar();
+    writer.splitHarmonyBar(
+      sectionId: sectionId,
+      laneId: laneId,
+      blockId: blockId,
+      beats: const [2, 2],
+    );
+    final saves = container.read(saveSystemProvider);
+    List<int> ticksWithNotes() => [
+      for (final event in flattenPlaybackEvents(
+        container.read(songwriterProvider),
+        saves.saves,
+        projectId: saves.selectedProjectId,
+        folders: saves.folders,
+      ))
+        if (event.midiNotes.isNotEmpty && event.tick < 16) event.tick,
+    ];
+    expect(ticksWithNotes(), [0]);
+    expect(
+      playAlongTimeline(
+            container.read(songwriterProvider).sections,
+            measureTicks: 16,
+          )
+          .where((chord) => chord.startTick < 16)
+          .map((c) => (c.startTick, c.endTick)),
+      [(0, 16)],
+    );
+
+    final second = blockOf(container, blockId).chordSegments[1];
+    writer.updateHarmonySegment(
+      sectionId: sectionId,
+      laneId: laneId,
+      blockId: blockId,
+      segmentId: second.id,
+      content: chordContent('G', 7, ''),
+    );
+    expect(ticksWithNotes(), [0, 8]);
   });
 }

@@ -3,6 +3,8 @@
 /// lead sheet, each chord as wide as it lasts.
 library;
 
+import 'dart:math' as math;
+
 import '../../models/songwriter.dart';
 
 /// One stretch of a split bar, in block-local ticks. [segment] is null for a
@@ -130,4 +132,105 @@ List<int>? barSplitPatternOf(
     beats.add(slot.span ~/ beatTicks);
   }
   return beats;
+}
+
+/// The grouping every bar of [block] uses, in whole beats, when all its bars
+/// are split the same way and no chord crosses a bar line; else null.
+List<int>? blockSplitPatternOf(
+  SongBlock block, {
+  required int beatTicks,
+  required int measureTicks,
+}) {
+  if (measureTicks <= 0 || block.spanBars < 1) return null;
+  final slots = barChordSlots(block, block.spanBars * measureTicks);
+  if (slots.isEmpty) return null;
+  List<int>? pattern;
+  for (var bar = 0; bar < block.spanBars; bar++) {
+    final from = bar * measureTicks;
+    final to = from + measureTicks;
+    final inBar = [
+      for (final slot in slots)
+        if (slot.start >= from && slot.start < to) slot,
+    ];
+    if (inBar.any((slot) => slot.end > to)) return null;
+    final beats = barSplitPatternOf([
+      for (final slot in inBar)
+        BarChordSlot(start: slot.start - from, span: slot.span),
+    ], beatTicks: beatTicks);
+    if (beats == null) return null;
+    if (pattern != null && !_sameInts(pattern, beats)) return null;
+    pattern = beats;
+  }
+  return pattern;
+}
+
+bool _sameInts(List<int> a, List<int> b) {
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) return false;
+  }
+  return true;
+}
+
+/// True when [segment] only holds the chord of [previous] on: back to back
+/// inside one bar, with the same chord and pitches. Playback does not strike
+/// it again and play along does not announce it, so splitting a bar changes
+/// nothing until a part's chord changes. A chord repeated on a new bar is
+/// struck again, as a whole-bar chord is.
+bool continuesPreviousChord(
+  ChordSegment? previous,
+  ChordSegment segment, {
+  required int measureTicks,
+}) {
+  if (previous == null) return false;
+  if (previous.startTick + previous.spanTicks != segment.startTick) {
+    return false;
+  }
+  if (measureTicks > 0 && segment.startTick % measureTicks == 0) return false;
+  return previous.chordSymbol == segment.chordSymbol &&
+      previous.chordRootPc == segment.chordRootPc &&
+      previous.chordQuality == segment.chordQuality &&
+      _sameInts(previous.midiNotes, segment.midiNotes);
+}
+
+/// [segments] after a time-signature change: each keeps its bar and the beat
+/// it starts on, a part ending on a bar line still ends on it (so the last
+/// part of a bar grows or shrinks with the bar), and a part that would start
+/// past the new bar end is dropped. A part ending mid-bar, such as an imported
+/// chord before a silent tail, keeps its length in beats.
+List<ChordSegment> remapSegmentsForMeter(
+  List<ChordSegment> segments, {
+  required int oldBeatTicks,
+  required int oldMeasureTicks,
+  required int newBeatTicks,
+  required int newMeasureTicks,
+}) {
+  if (oldBeatTicks <= 0 ||
+      oldMeasureTicks <= 0 ||
+      newBeatTicks <= 0 ||
+      newMeasureTicks <= 0) {
+    return segments;
+  }
+  int map(int tick) {
+    final bar = tick ~/ oldMeasureTicks;
+    final within = tick % oldMeasureTicks;
+    final scaled = within * newBeatTicks ~/ oldBeatTicks;
+    return bar * newMeasureTicks + math.min(scaled, newMeasureTicks);
+  }
+
+  final sorted = [...segments]
+    ..sort((a, b) => a.startTick.compareTo(b.startTick));
+  final out = <ChordSegment>[];
+  for (final segment in sorted) {
+    final start = map(segment.startTick);
+    final end = map(segment.startTick + segment.spanTicks);
+    // A start clamped to the bar end belongs to no beat of the new bar.
+    if (end <= start ||
+        start % newMeasureTicks == 0 &&
+            segment.startTick % oldMeasureTicks != 0) {
+      continue;
+    }
+    out.add(segment.copyWith(startTick: start, spanTicks: end - start));
+  }
+  return out;
 }

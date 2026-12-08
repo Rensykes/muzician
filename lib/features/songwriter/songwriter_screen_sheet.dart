@@ -49,12 +49,7 @@ import 'songwriter_chord_preview.dart';
 import 'songwriter_play_along.dart';
 import 'songwriter_split_bar.dart';
 import '../../schema/rules/songwriter_bar_split_rules.dart'
-    show
-        barBeatLabel,
-        barChordSlots,
-        barSplitPatternOf,
-        barSplitPatterns,
-        beatCountLabel;
+    show barBeatLabel, barSplitPatterns, beatCountLabel, blockSplitPatternOf;
 import '../../store/songwriter_practice_store.dart';
 import '../../store/fretboard_store.dart';
 import 'songwriter_lane_delete_control.dart';
@@ -1539,11 +1534,13 @@ class _SplitPatternPicker extends StatelessWidget {
   const _SplitPatternPicker({
     required this.patterns,
     required this.current,
+    required this.explanation,
     required this.onPick,
   });
 
   final List<List<int>> patterns;
   final List<int>? current;
+  final String explanation;
   final ValueChanged<List<int>> onPick;
 
   bool _isCurrent(List<int> beats) =>
@@ -1563,10 +1560,7 @@ class _SplitPatternPicker extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(
-            current == null
-                ? 'Each part starts as a copy of the bar\'s chord; change '
-                      'them one by one from the bar\'s menu.'
-                : 'Each new part keeps the chord that sounds where it starts.',
+            explanation,
             style: TextStyle(color: palette.textSecondary, fontSize: 13),
           ),
           const SizedBox(height: 12),
@@ -1729,51 +1723,12 @@ class _BarChordLinksGroup extends StatelessWidget {
                     ? null
                     : Border(top: BorderSide(color: palette.glassBorder)),
               ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          chords[i].label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: palette.textPrimary,
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        Text.rich(
-                          TextSpan(
-                            children: [
-                              TextSpan(text: chords[i].detail),
-                              if ((chords[i].numeral ?? '').isNotEmpty)
-                                TextSpan(
-                                  text: '  ${chords[i].numeral}',
-                                  style: TextStyle(
-                                    color: palette.violet,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                            ],
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: palette.textSecondary,
-                            fontSize: 12,
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  for (final link in chords[i].links)
-                    Padding(
-                      padding: const EdgeInsets.only(left: 6),
-                      child: Semantics(
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final info = _info(palette, chords[i]);
+                  final buttons = [
+                    for (final link in chords[i].links)
+                      Semantics(
                         label:
                             link.semanticsLabel ??
                             'Open ${chords[i].label} in ${link.label}',
@@ -1786,14 +1741,76 @@ class _BarChordLinksGroup extends StatelessWidget {
                           label: Text(link.label),
                         ),
                       ),
-                    ),
-                ],
+                  ];
+                  // About 110px a button: three of them go under the name on
+                  // a phone instead of pushing it off the sheet.
+                  final beside =
+                      constraints.maxWidth - buttons.length * 116 >= 120;
+                  if (beside) {
+                    return Row(
+                      children: [
+                        Expanded(child: info),
+                        for (final button in buttons)
+                          Padding(
+                            padding: const EdgeInsets.only(left: 6),
+                            child: button,
+                          ),
+                      ],
+                    );
+                  }
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      info,
+                      const SizedBox(height: 6),
+                      Wrap(spacing: 6, runSpacing: 6, children: buttons),
+                    ],
+                  );
+                },
               ),
             ),
         ],
       ),
     );
   }
+
+  Widget _info(StudioPalette palette, BarChordLinks chord) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(
+        chord.label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          color: palette.textPrimary,
+          fontSize: 15,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+      Text.rich(
+        TextSpan(
+          children: [
+            TextSpan(text: chord.detail),
+            if ((chord.numeral ?? '').isNotEmpty)
+              TextSpan(
+                text: '  ${chord.numeral}',
+                style: TextStyle(
+                  color: palette.violet,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+          ],
+        ),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          color: palette.textSecondary,
+          fontSize: 12,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
+      ),
+    ],
+  );
 }
 
 /// Source and playback controls above each harmony lane's bar grid.
@@ -2184,12 +2201,18 @@ class _BarRow extends ConsumerWidget {
                       Key('writerHarmonyCell_${lane.id}_${instanceIndex}_$i'),
                   flex: span,
                   block: owner,
-                  displayChordSymbol: displayChordSymbol(
-                    owner.chordSymbol,
-                    owner.chordRootPc,
-                    owner.chordQuality,
-                    spelling,
-                  ),
+                  // A lone segment is what the bar plays: show it.
+                  displayChordSymbol: owner.chordSegments.length == 1
+                      ? SplitBarChords.segmentLabel(
+                          owner.chordSegments.single,
+                          spelling,
+                        )
+                      : displayChordSymbol(
+                          owner.chordSymbol,
+                          owner.chordRootPc,
+                          owner.chordQuality,
+                          spelling,
+                        ),
                   blockName: writerSaveEntryForBlock(saveState, owner)?.name,
                   brokenReference:
                       owner.saveId != null &&
@@ -2392,6 +2415,13 @@ class _BarRow extends ConsumerWidget {
           icon: Icons.library_music,
           onTap: () => _pickFromLibrary(context, ref, bar),
         ),
+        if (ref.read(songwriterProvider).config.beatsPerBar >= 2)
+          BarAction(
+            key: const Key('barActionSplitBar'),
+            label: 'Split bar',
+            icon: Icons.view_week_outlined,
+            onTap: () => _splitEmptyBar(context, ref, bar),
+          ),
       ],
     );
   }
@@ -2508,8 +2538,6 @@ class _BarRow extends ConsumerWidget {
     final config = ref.read(songwriterProvider).config;
     final spelling = ref.read(settingsProvider).noteSpelling;
     final isSplit = block.chordSegments.length > 1;
-    final splitInWriter =
-        isSplit && block.chordSegments.every((segment) => segment.authored);
     final canSplit = notifier.canSplitHarmonyBlock(block);
     final chordLinks = [
       if (isSplit)
@@ -2521,15 +2549,14 @@ class _BarRow extends ConsumerWidget {
             detail: _segmentDetail(block, segment, config),
             numeral: segment.romanNumeral,
             links: [
-              if (segment.authored)
-                BarAction(
-                  key: Key('barActionChangeSegment_${segment.id}'),
-                  label: 'Change',
-                  semanticsLabel:
-                      'Change ${SplitBarChords.segmentLabel(segment, spelling)}',
-                  icon: Icons.edit,
-                  onTap: () => _editSegment(context, ref, block, segment),
-                ),
+              BarAction(
+                key: Key('barActionChangeSegment_${segment.id}'),
+                label: 'Change',
+                semanticsLabel:
+                    'Change ${SplitBarChords.segmentLabel(segment, spelling)}',
+                icon: Icons.edit,
+                onTap: () => _editSegment(context, ref, block, segment),
+              ),
               if (onShowInstrumentSave != null)
                 for (final (:instrument, :entry) in librarySavesForSegment(
                   ref.read(saveSystemProvider),
@@ -2595,7 +2622,7 @@ class _BarRow extends ConsumerWidget {
         if (canSplit)
           BarAction(
             key: const Key('barActionSplitBar'),
-            label: splitInWriter ? 'Change split' : 'Split bar',
+            label: isSplit ? 'Change split' : 'Split bar',
             icon: Icons.view_week_outlined,
             onTap: () => _splitBar(context, ref, block),
           ),
@@ -2613,7 +2640,7 @@ class _BarRow extends ConsumerWidget {
             icon: Icons.swap_horiz,
             onTap: () => _replaceChord(context, ref, block),
           ),
-        if (splitInWriter)
+        if (isSplit)
           BarAction(
             key: const Key('barActionMergeBar'),
             label: 'Merge bar',
@@ -3055,23 +3082,36 @@ class _BarRow extends ConsumerWidget {
   }
 
   /// Offers the beat groupings of the time signature for [block] and splits
-  /// it into the chosen one (or regroups a bar already split).
+  /// every bar of it the same way (or regroups a block already split). A
+  /// fresh split then asks for the chord of each part after the first.
   void _splitBar(BuildContext context, WidgetRef ref, SongBlock block) {
     final config = ref.read(songwriterProvider).config;
-    final current = barSplitPatternOf(
-      barChordSlots(block, config.measureTicks),
+    final regroup = block.chordSegments.length > 1;
+    final current = blockSplitPatternOf(
+      block,
       beatTicks: config.ticksPerBeat,
+      measureTicks: config.measureTicks,
     );
+    final bars = block.spanBars > 1
+        ? 'bars ${block.startBar + 1}–${block.endBar}'
+        : 'bar ${block.startBar + 1}';
     showWidgetSheet(
       context: context,
-      title: current == null
-          ? 'Split bar ${block.startBar + 1}'
-          : 'Change split · bar ${block.startBar + 1}',
+      title: regroup ? 'Change split · $bars' : 'Split $bars',
       child: Builder(
         builder: (sheetContext) => _SplitPatternPicker(
           patterns: barSplitPatterns(config.beatsPerBar),
           current: current,
-          onPick: (beats) {
+          explanation: [
+            if (block.spanBars > 1)
+              'Every bar of this chord is split the same way.',
+            regroup
+                ? 'Each new part keeps the chord that sounds where it starts.'
+                : 'Each part starts as the bar\'s chord; then you choose the '
+                      'others one by one. Close a chord sheet to keep the '
+                      'rest as they are.',
+          ].join(' '),
+          onPick: (beats) async {
             Navigator.of(sheetContext).pop();
             final notifier = ref.read(songwriterProvider.notifier);
             final split = notifier.splitHarmonyBar(
@@ -3096,16 +3136,172 @@ class _BarRow extends ConsumerWidget {
             final revision = notifier.historyRevision;
             showUndoSnack(
               context,
-              current == null ? 'Bar split' : 'Split changed',
+              regroup ? 'Split changed' : 'Bar split',
               historyRevision: notifier.historyRevisionListenable,
               expectedRevision: revision,
               onUndo: () => notifier.undo(ifRevision: revision),
             );
+            if (!regroup) {
+              await _promptParts(context, ref, lane.id, block.id, from: 1);
+            }
           },
         ),
       ),
     );
   }
+
+  /// Splits an empty bar: the grouping first, then the chord of each part,
+  /// the first one required (closing its sheet leaves the bar empty).
+  void _splitEmptyBar(BuildContext context, WidgetRef ref, int bar) {
+    final config = ref.read(songwriterProvider).config;
+    showWidgetSheet(
+      context: context,
+      title: 'Split bar ${bar + 1}',
+      child: Builder(
+        builder: (sheetContext) => _SplitPatternPicker(
+          patterns: barSplitPatterns(config.beatsPerBar),
+          current: null,
+          explanation:
+              'Next you choose the chord of each part, one by one. Close a '
+              'chord sheet after the first to repeat the chord before it.',
+          onPick: (beats) async {
+            Navigator.of(sheetContext).pop();
+            final first = await showHarmonyChordSheet(
+              context,
+              startBar: bar,
+              spanBars: 1,
+              keyRoot: keyRoot,
+              keyScaleName: keyScaleName,
+              showLyrics: false,
+              title: _partTitle(bar, 0, beats),
+            );
+            if (first == null || first.isSilent || !context.mounted) return;
+            final notifier = ref.read(songwriterProvider.notifier);
+            String? laneId;
+            String? blockId;
+            notifier.runHistoryGroup(() {
+              final added = notifier.addHarmonyChord(
+                sectionId: section.id,
+                laneId: lane.id.isEmpty ? null : lane.id,
+                block: first.copyWith(startBar: bar, spanBars: 1),
+              );
+              if (!added.success) return;
+              blockId = added.blockId;
+              laneId = ref
+                  .read(songwriterProvider)
+                  .sections
+                  .where((s) => s.id == section.id)
+                  .expand((s) => s.lanes)
+                  .where((l) => l.blocks.any((b) => b.id == added.blockId))
+                  .firstOrNull
+                  ?.id;
+              if (laneId == null) return;
+              notifier.splitHarmonyBar(
+                sectionId: section.id,
+                laneId: laneId!,
+                blockId: blockId!,
+                beats: beats,
+              );
+            });
+            if (!context.mounted) return;
+            if (blockId == null || laneId == null) {
+              showGlassSnackbar(
+                context,
+                title: 'Chord not added',
+                message:
+                    notifier.lastHarmonyMutationError ??
+                    'Could not add this chord.',
+                contentType: ContentType.warning,
+              );
+              return;
+            }
+            HapticFeedback.selectionClick();
+            await _promptParts(context, ref, laneId!, blockId!, from: 1);
+          },
+        ),
+      ),
+    );
+  }
+
+  /// `Bar 2 · beat 3 · part 2 of 3` for part [index] of a bar split into
+  /// [beats].
+  String _partTitle(int bar, int index, List<int> beats) {
+    final startBeat = beats.take(index).fold<int>(0, (sum, b) => sum + b) + 1;
+    return 'Bar ${bar + 1} · beat $startBeat · part ${index + 1} of '
+        '${beats.length}';
+  }
+
+  /// Asks for the chord of each part of a split block, in order, from part
+  /// [from]; closing a sheet keeps that part and the rest as they are.
+  Future<void> _promptParts(
+    BuildContext context,
+    WidgetRef ref,
+    String laneId,
+    String blockId, {
+    required int from,
+  }) async {
+    final notifier = ref.read(songwriterProvider.notifier);
+    for (var index = from; ; index++) {
+      if (!context.mounted) return;
+      final project = ref.read(songwriterProvider);
+      final block = project.sections
+          .where((s) => s.id == section.id)
+          .expand((s) => s.lanes)
+          .where((l) => l.id == laneId)
+          .expand((l) => l.blocks)
+          .where((b) => b.id == blockId)
+          .firstOrNull;
+      if (block == null) return;
+      final parts = [...block.chordSegments]
+        ..sort((a, b) => a.startTick.compareTo(b.startTick));
+      if (index >= parts.length) return;
+      final part = parts[index];
+      final config = project.config;
+      final bar = block.startBar + part.startTick ~/ config.measureTicks;
+      final next = await showHarmonyChordSheet(
+        context,
+        startBar: bar,
+        spanBars: 1,
+        keyRoot: keyRoot,
+        keyScaleName: keyScaleName,
+        existing: _segmentAsBlock(block, part),
+        showLyrics: false,
+        title:
+            'Bar ${bar + 1} · beat ${barBeatLabel(part.startTick, beatTicks: config.ticksPerBeat, measureTicks: config.measureTicks)}'
+            ' · part ${index + 1} of ${parts.length}',
+      );
+      if (next == null || !context.mounted) return;
+      final updated = notifier.updateHarmonySegment(
+        sectionId: section.id,
+        laneId: laneId,
+        blockId: blockId,
+        segmentId: part.id,
+        content: next,
+      );
+      if (!updated) {
+        showGlassSnackbar(
+          context,
+          title: 'Chord not updated',
+          message:
+              notifier.lastHarmonyMutationError ??
+              'Could not update this chord.',
+          contentType: ContentType.warning,
+        );
+        return;
+      }
+    }
+  }
+
+  SongBlock _segmentAsBlock(SongBlock block, ChordSegment segment) => SongBlock(
+    id: segment.id,
+    startBar: block.startBar,
+    spanBars: 1,
+    chordSymbol: segment.chordSymbol,
+    chordQuality: segment.chordQuality,
+    chordRootPc: segment.chordRootPc,
+    chordNotes: segment.chordNotes,
+    romanNumeral: segment.romanNumeral,
+  );
 
   /// Changes the chord of one part of a bar split in the Writer.
   Future<void> _editSegment(
@@ -3120,17 +3316,13 @@ class _BarRow extends ConsumerWidget {
       spanBars: 1,
       keyRoot: keyRoot,
       keyScaleName: keyScaleName,
-      existing: SongBlock(
-        id: segment.id,
-        startBar: block.startBar,
-        spanBars: 1,
-        chordSymbol: segment.chordSymbol,
-        chordQuality: segment.chordQuality,
-        chordRootPc: segment.chordRootPc,
-        chordNotes: segment.chordNotes,
-        romanNumeral: segment.romanNumeral,
-      ),
+      existing: _segmentAsBlock(block, segment),
       showLyrics: false,
+      title: _segmentDetail(
+        block,
+        segment,
+        ref.read(songwriterProvider).config,
+      ),
     );
     if (next == null) return;
     final notifier = ref.read(songwriterProvider.notifier);
@@ -3440,6 +3632,16 @@ class _BarCell extends StatelessWidget {
 
   bool get _isSplit => (block?.chordSegments.length ?? 0) > 1;
 
+  /// The numeral a single-chord cell shows: a lone segment's, as it is what
+  /// the bar plays, else the block's.
+  String? get _singleNumeral {
+    final current = block;
+    if (current == null) return null;
+    return current.chordSegments.length == 1
+        ? current.chordSegments.single.romanNumeral
+        : current.romanNumeral;
+  }
+
   /// A split bar lays its chords side by side in the usual height; when they
   /// stack on a narrow cell, chords beyond the third need a row each.
   int get _extraSegments {
@@ -3452,7 +3654,7 @@ class _BarCell extends StatelessWidget {
   int get _wrappedNumeralRows {
     final current = block;
     if (current == null || _isSplit) return 0;
-    return (current.romanNumeral?.length ?? 0) > 14 ? 1 : 0;
+    return (_singleNumeral?.length ?? 0) > 14 ? 1 : 0;
   }
 
   double get _studioHeight {
@@ -3780,10 +3982,10 @@ class _BarCell extends StatelessWidget {
               ),
             ),
           ],
-          if ((block!.romanNumeral ?? '').isNotEmpty) ...[
+          if ((_singleNumeral ?? '').isNotEmpty) ...[
             const SizedBox(height: 2),
             Text(
-              block!.romanNumeral!,
+              _singleNumeral!,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               textAlign: TextAlign.center,

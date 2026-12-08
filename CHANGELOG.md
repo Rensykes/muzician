@@ -8,7 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
-- Writer: **Split bar** in a chord bar's menu divides it by beats (in 4/4: 2+2, 3+1, 1+3, 2+1+1, 1+2+1, 1+1+2, 1+1+1+1), each part starting as the bar's chord; **Change** sets a part's chord with the chord wheel, **Change split** regroups the bar and **Merge bar** turns it back into one chord, each with undo.
+- Writer: **Split bar** divides a bar by beats (in 4/4: 2+2, 3+1, 1+3, 2+1+1, 1+2+1, 1+1+2, 1+1+1+1) — an empty bar, a chord of one or more bars, or an imported bar — then asks for each part's chord in turn; parts that repeat the chord before them are held, not struck again. **Change** sets one part's chord, **Change split** regroups the bar and **Merge bar** turns it back into one chord, each with undo; a time-signature change keeps every part on its beat.
 - Writer: **Play along** shows the chord being played and the next one, with the beats left before the change, on each section's Harmony instrument while the Writer plays, in a panel under the header or full screen. Practice options for the session: a one-bar count-in, 50–100 % tempo, a section loop and muting the chord lanes; none of them changes the project.
 - Writer: **Preview on Fretboard** / **Preview on Piano** in a chord bar's menu shows the bar's chord on its lane's instrument without leaving the Writer: the bar's own shape first, then other common voicings to step through, one chip per chord on bars with several chords, and a shortcut to open it in the instrument. Nothing in the bar changes.
 - Fretboard: **Shapes** in Voicings lists the moveable shapes for a chord type (E, A, D, C and G shapes, compact and power shapes, for all 17 chord types), each labelled with its root string and chord degrees. Tap one to place it at the chosen root, then slide it along the neck with ◀ ▶: the chord name follows. Shapes adapt to the tuning and capo.
@@ -30,6 +30,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- Writer: **Change chord** on an imported bar holding a single chord now plays the new chord instead of the file's.
 - Writer: the preview and play along show imported chord names as the file writes them (Ebsus2 stayed Ebsus2 instead of turning into D#sus2).
 - Writer: full-screen play along no longer overflows on a small phone with large text.
 - Writer: strum, drum and metronome playback no longer lag behind the timeline.

@@ -94,22 +94,31 @@ in which order) and `lib/features/songwriter/songwriter_chord_preview.dart`
 
 ### Split a bar into several chords
 
-A bar can hold more than one chord without importing a file. Tap a bar with
-one chord and choose **Split bar**: the sheet offers the beat groupings of the
+A bar can hold more than one chord without importing a file. Tap a bar —
+empty, with a chord, imported or already split — and choose **Split bar**
+(**Change split** on a split bar): the sheet offers the beat groupings of the
 time signature, each drawn as a small bar of parts as wide as they last — in
 4/4 **2 + 2**, **3 + 1**, **1 + 3**, **2 + 1 + 1**, **1 + 2 + 1**,
 **1 + 1 + 2** and **1 + 1 + 1 + 1**; in 3/4 **2 + 1**, **1 + 2** and
 **1 + 1 + 1**; longer bars keep parts of at least two beats (6/8: **3 + 3**,
 **4 + 2**, **2 + 4**, **2 + 2 + 2**).
 
-- Each part starts as a copy of the bar's chord with the bar's voicing, so the
-  bar sounds the same until you change a part. The cell then draws the parts
-  side by side over its beat strip, as an imported bar does.
+- On a bar with a chord, each part starts as a copy of it with its voicing,
+  and a part that repeats the chord before it inside the bar is held, not
+  struck again, so the bar sounds the same until you change a part. Right
+  after the split the chord sheet asks for each following part in turn,
+  titled `Bar 1 · beat 3 · part 2 of 3`; close it to keep that part and the
+  rest as they are.
+- On an empty bar, **Split bar** asks for the chord of every part in turn; the
+  first one is required (closing its sheet leaves the bar empty), the others
+  repeat the chord before them if you close their sheet.
+- A chord lasting several bars is split bar by bar, every bar the same way.
 - Tap the bar again: **Chords in this bar** lists each part with the beat it
   starts on, its length and numeral, and a **Change** button that opens the
   usual chord wheel for that part alone (no lyric field: lyrics stay on the
-  bar). The part gets a voicing on the lane's instrument, built as a whole
-  bar's chord would be.
+  bar); imported parts also keep their **Fretboard** and **Piano** buttons,
+  which go under the name when the sheet is narrow. The part gets a voicing on
+  the lane's instrument, built as a whole bar's chord would be.
 - **Change split** regroups the bar: each new part keeps the chord that
   sounded where it starts. **Merge bar** turns it back into one chord, the
   first part's. Split, Change split, Change and Merge are each one undo step;
@@ -118,10 +127,15 @@ time signature, each drawn as a small bar of parts as wide as they last — in
   **Edit in Fretboard/Piano** and **Create standalone Save**, which act on the
   whole bar and would drop the split; **Remove bar** removes the whole bar.
   The bar keeps its placement, lyrics and canonical Save.
-- Parts split in the Writer follow the Sharps/Flats preference and their
-  numerals follow the project key; imported bars keep their file's names and
-  numerals and cannot be split again. Multi-bar chords and silent bars cannot
-  be split; a chord you add later to an empty bar can.
+- Parts you choose in the Writer follow the Sharps/Flats preference and their
+  numerals follow the project key. Imported parts keep their file's names,
+  numerals and shapes when you split or regroup the bar, until you **Change**
+  one: it then becomes a Writer chord.
+- Changing the time signature keeps every part on its beat: a part whose beat
+  no longer exists is dropped, and the last part of a bar grows or shrinks to
+  the new bar end. A split left with one part repeating the bar's chord is a
+  plain bar again. The change can be undone like any other.
+- Silent placeholders cannot be split.
 
 **Code:** `barSplitPatterns` in
 `lib/schema/rules/songwriter_bar_split_rules.dart`, `splitHarmonyBar`,

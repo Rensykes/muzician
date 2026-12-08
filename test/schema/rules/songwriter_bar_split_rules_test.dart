@@ -118,4 +118,102 @@ void main() {
     );
     expect(barSplitPatternOf(offBeat, beatTicks: 4), isNull);
   });
+
+  test('a block of several bars reads back the grouping all bars share', () {
+    final block = _block([
+      _segment('C', 0, 8),
+      _segment('D', 8, 8),
+      _segment('E', 16, 8),
+      _segment('F', 24, 8),
+    ], spanBars: 2);
+    expect(blockSplitPatternOf(block, beatTicks: 4, measureTicks: 16), [2, 2]);
+    final mixed = _block([
+      _segment('C', 0, 8),
+      _segment('D', 8, 8),
+      _segment('E', 16, 16),
+    ], spanBars: 2);
+    // The second bar holds one chord: the bars are not split the same way.
+    expect(blockSplitPatternOf(mixed, beatTicks: 4, measureTicks: 16), isNull);
+    final crossing = _block([
+      _segment('C', 0, 24),
+      _segment('D', 24, 8),
+    ], spanBars: 2);
+    expect(
+      blockSplitPatternOf(crossing, beatTicks: 4, measureTicks: 16),
+      isNull,
+    );
+  });
+
+  test('a repeated chord is held inside a bar and struck on a new one', () {
+    const c1 = ChordSegment(
+      id: '1',
+      startTick: 0,
+      spanTicks: 8,
+      chordSymbol: 'C',
+      midiNotes: [48, 52, 55],
+    );
+    final c2 = c1.copyWith(startTick: 8, spanTicks: 8);
+    final c3 = c1.copyWith(startTick: 16, spanTicks: 8);
+    final g = c1.copyWith(startTick: 8, chordSymbol: 'G', midiNotes: [43]);
+    expect(continuesPreviousChord(null, c1, measureTicks: 16), isFalse);
+    expect(continuesPreviousChord(c1, c2, measureTicks: 16), isTrue);
+    expect(continuesPreviousChord(c2, c3, measureTicks: 16), isFalse);
+    expect(continuesPreviousChord(c1, g, measureTicks: 16), isFalse);
+    // Not back to back: a gap between them is struck again.
+    expect(
+      continuesPreviousChord(c1.copyWith(spanTicks: 4), c2, measureTicks: 16),
+      isFalse,
+    );
+  });
+
+  test('a new time signature keeps each part on its beat', () {
+    List<(String?, int, int)> remap(
+      List<ChordSegment> segments, {
+      required int oldBeats,
+      required int newBeats,
+      int oldUnitTicks = 4,
+      int newUnitTicks = 4,
+    }) => [
+      for (final s in remapSegmentsForMeter(
+        segments,
+        oldBeatTicks: oldUnitTicks,
+        oldMeasureTicks: oldBeats * oldUnitTicks,
+        newBeatTicks: newUnitTicks,
+        newMeasureTicks: newBeats * newUnitTicks,
+      ))
+        (s.chordSymbol, s.startTick, s.spanTicks),
+    ];
+    final split = [
+      _segment('C', 0, 8),
+      _segment('D', 8, 4),
+      _segment('E', 12, 4),
+    ];
+    // 4/4 to 3/4: the part on beat 4 is dropped, beat 3 ends the bar.
+    expect(remap(split, oldBeats: 4, newBeats: 3), [('C', 0, 8), ('D', 8, 4)]);
+    // 4/4 to 5/4: the last part grows to the new bar end.
+    expect(remap(split, oldBeats: 4, newBeats: 5), [
+      ('C', 0, 8),
+      ('D', 8, 4),
+      ('E', 12, 8),
+    ]);
+    // A chord that ends mid-bar (a silent tail) keeps its length.
+    expect(remap([_segment('C', 0, 8)], oldBeats: 4, newBeats: 6), [
+      ('C', 0, 8),
+    ]);
+    // Bars keep their own parts across a two-bar block.
+    expect(
+      remap(
+        [_segment('C', 0, 8), _segment('D', 8, 8), _segment('E', 16, 16)],
+        oldBeats: 4,
+        newBeats: 3,
+      ),
+      [('C', 0, 8), ('D', 8, 4), ('E', 12, 12)],
+    );
+    // 4/4 to 6/8: beats stay beats, in eighth-note ticks.
+    expect(remap(split, oldBeats: 4, newBeats: 6, newUnitTicks: 2), [
+      ('C', 0, 4),
+      ('D', 4, 2),
+      ('E', 6, 6),
+    ]);
+  });
 }

@@ -5,6 +5,7 @@ library;
 
 import '../../models/songwriter.dart';
 import 'piano_roll_playback_rules.dart' as timing;
+import 'songwriter_bar_split_rules.dart' show continuesPreviousChord;
 import 'songwriter_rules.dart';
 
 /// Slowest and fastest practice tempo, in percent of the project tempo.
@@ -49,8 +50,9 @@ class PlayAlongPosition {
 
 /// Every chord of each section's primary Harmony lane, in playback order:
 /// sections expand by repeat and lane blocks tile by lane repeat, as playback
-/// does. A block with sub-bar chords gives one entry per chord; silent blocks
-/// and blocks without chord content give none.
+/// does. A block with sub-bar chords gives one entry per chord change (a part
+/// of a split bar that holds the chord on lengthens the entry before it);
+/// silent blocks and blocks without chord content give none.
 List<PlayAlongChord> playAlongTimeline(
   List<SongSection> sections, {
   required int measureTicks,
@@ -77,9 +79,32 @@ List<PlayAlongChord> playAlongTimeline(
       if (block.chordSegments.isNotEmpty) {
         final segments = [...block.chordSegments]
           ..sort((a, b) => a.startTick.compareTo(b.startTick));
+        ChordSegment? previous;
         for (final segment in segments) {
           final start = blockStart + segment.startTick;
+          final held = continuesPreviousChord(
+            previous,
+            segment,
+            measureTicks: measureTicks,
+          );
+          previous = segment;
           if (start < blockStart || start >= blockEnd) continue;
+          // A part that only holds the chord on lengthens the entry before.
+          if (held && out.isNotEmpty && out.last.block.id == block.id) {
+            final last = out.removeLast();
+            out.add(
+              PlayAlongChord(
+                startTick: last.startTick,
+                endTick: _min(start + segment.spanTicks, blockEnd),
+                sectionId: last.sectionId,
+                repeatIndex: last.repeatIndex,
+                lane: last.lane,
+                block: last.block,
+                segment: last.segment,
+              ),
+            );
+            continue;
+          }
           out.add(
             PlayAlongChord(
               startTick: start,

@@ -2219,14 +2219,64 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
   void setTempo(int tempo) =>
       _set(state.copyWith(config: state.config.copyWith(tempo: tempo)));
 
-  void setMeter({required int beatsPerBar, required int beatUnit}) => _set(
-    state.copyWith(
-      config: state.config.copyWith(
-        beatsPerBar: beatsPerBar,
-        beatUnit: beatUnit,
-      ),
-    ),
-  );
+  void setMeter({required int beatsPerBar, required int beatUnit}) {
+    final next = state.config.copyWith(
+      beatsPerBar: beatsPerBar,
+      beatUnit: beatUnit,
+    );
+    _set(_withSegmentsForMeter(state.copyWith(config: next), state.config));
+  }
+
+  /// [project] with every block's sub-bar chords fitted to its config after
+  /// a time-signature change from [from] (see [remapSegmentsForMeter]). A
+  /// Writer split left with one part that repeats the bar's chord goes back
+  /// to being a plain bar.
+  SongwriterProjectSnapshot _withSegmentsForMeter(
+    SongwriterProjectSnapshot project,
+    SongwriterConfig from,
+  ) {
+    final to = project.config;
+    if (from.measureTicks == to.measureTicks &&
+        from.ticksPerBeat == to.ticksPerBeat) {
+      return project;
+    }
+    SongBlock fit(SongBlock block) {
+      if (block.chordSegments.isEmpty) return block;
+      final segments = remapSegmentsForMeter(
+        block.chordSegments,
+        oldBeatTicks: from.ticksPerBeat,
+        oldMeasureTicks: from.measureTicks,
+        newBeatTicks: to.ticksPerBeat,
+        newMeasureTicks: to.measureTicks,
+      );
+      final lone = segments.length == 1 ? segments.single : null;
+      if (segments.isEmpty ||
+          (lone != null &&
+              lone.authored &&
+              lone.chordSymbol == block.chordSymbol &&
+              lone.chordRootPc == block.chordRootPc &&
+              lone.chordQuality == block.chordQuality)) {
+        return block.copyWith(clearChordSegments: true);
+      }
+      return block.copyWith(chordSegments: segments);
+    }
+
+    return project.copyWith(
+      sections: [
+        for (final section in project.sections)
+          section.copyWith(
+            lanes: [
+              for (final lane in section.lanes)
+                lane.kind == SongLaneKind.harmony
+                    ? lane.copyWith(
+                        blocks: [for (final block in lane.blocks) fit(block)],
+                      )
+                    : lane,
+            ],
+          ),
+      ],
+    );
+  }
 
   /// Synchronizes the project-owned config fields without recording a user
   /// edit. A changed master config invalidates snapshots from the old config;
@@ -2258,7 +2308,10 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
     _suppressHistory = true;
     try {
       _commitWriterStateInBackground(
-        _recomputeNumerals(state.copyWith(config: nextConfig), nextConfig),
+        _recomputeNumerals(
+          _withSegmentsForMeter(state.copyWith(config: nextConfig), current),
+          nextConfig,
+        ),
       );
     } finally {
       _suppressHistory = false;
@@ -2869,6 +2922,9 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
           content.chordRootPc == null && content.chordQuality == null,
       clearRomanNumeral: content.romanNumeral == null,
       clearChordData: content.isSilent,
+      // A lone segment (an imported single chord) is the chord being changed;
+      // left in place it would keep playing the old chord.
+      clearChordSegments: block.chordSegments.length == 1,
       lyrics: lyrics,
       isSilent: content.isSilent,
     );
@@ -2925,23 +2981,22 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
     return (section: section, lane: lane, block: block);
   }
 
-  /// True when [block] is a one-bar Writer chord that [splitHarmonyBar] can
-  /// split, or a bar already split in the Writer. Imported bars, silent
-  /// blocks and multi-bar chords cannot be split.
+  /// True when [splitHarmonyBar] can split [block]: a Harmony chord of any
+  /// length, written in the Writer or imported, already split or not. Silent
+  /// blocks and a one-beat time signature cannot be split.
   bool canSplitHarmonyBlock(SongBlock block) =>
       !block.isSilent &&
-      block.spanBars == 1 &&
       state.config.beatsPerBar >= 2 &&
-      (block.chordSegments.isEmpty
-          ? hasHarmonyBlockContent(block)
-          : block.chordSegments.every((segment) => segment.authored));
+      (block.chordSegments.isNotEmpty || hasHarmonyBlockContent(block));
 
-  /// Splits a one-bar Harmony chord into Writer chords lasting [beats] beats
-  /// each, in order; their beats add up to the bar. A plain bar's parts start
-  /// as copies of its chord and sound its voicing, so nothing changes to the
-  /// ear. An already split bar is regrouped: each new part keeps the chord
-  /// that sounded where it starts. The bar keeps its placement, lyrics and
-  /// canonical Save. One undo step.
+  /// Splits every bar of a Harmony block into parts lasting [beats] beats
+  /// each, in order; their beats add up to a bar. A chord's parts start as
+  /// copies of it with its voicing, and a part that repeats the chord before
+  /// it is held rather than struck again, so nothing changes to the ear. An
+  /// already split block is regrouped: each new part keeps the chord that
+  /// sounded where it starts (the one before it over a silent stretch).
+  /// Imported chords stay as their file writes them. The block keeps its
+  /// placement, lyrics and canonical Save. One undo step.
   bool splitHarmonyBar({
     required String sectionId,
     required String laneId,
@@ -2952,7 +3007,7 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
     final found = _harmonyBlock(sectionId, laneId, blockId);
     final config = state.config;
     if (found == null || !canSplitHarmonyBlock(found.block)) {
-      lastHarmonyMutationError = 'Only a one-bar Writer chord can be split.';
+      lastHarmonyMutationError = 'Add a chord to this bar before splitting it.';
       return false;
     }
     if (beats.length < 2 ||
@@ -2963,7 +3018,8 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
     }
     final block = found.block;
     final beatTicks = config.ticksPerBeat;
-    final current = barChordSlots(block, config.measureTicks);
+    final measureTicks = config.measureTicks;
+    final current = barChordSlots(block, block.spanBars * measureTicks);
     final saveState = ref.read(saveSystemProvider);
     final whole = ChordSegment(
       id: '',
@@ -2982,29 +3038,42 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
       ),
       authored: true,
     );
+    // The chord sounding at [tick]: a lone segment (an imported single
+    // chord) holds the whole block; over a silent stretch, the chord before.
+    ChordSegment sourceAt(int tick) {
+      if (block.chordSegments.length == 1) return block.chordSegments.single;
+      if (current.isEmpty) return whole;
+      final at = barChordSlotAt(current, tick) ?? current.length - 1;
+      for (var i = at; i >= 0; i--) {
+        if (current[i].segment case final segment?) return segment;
+      }
+      return current.firstWhere((slot) => slot.segment != null).segment ??
+          whole;
+    }
+
     final segments = <ChordSegment>[];
-    var start = 0;
-    for (final beat in beats) {
-      final source = current.isEmpty
-          ? whole
-          : (current[barChordSlotAt(current, start) ?? current.length - 1]
-                    .segment ??
-                whole);
-      segments.add(
-        ChordSegment(
-          id: generateId(),
-          startTick: start,
-          spanTicks: beat * beatTicks,
-          chordSymbol: source.chordSymbol,
-          chordQuality: source.chordQuality,
-          chordRootPc: source.chordRootPc,
-          chordNotes: source.chordNotes,
-          romanNumeral: source.romanNumeral,
-          midiNotes: source.midiNotes,
-          authored: true,
-        ),
-      );
-      start += beat * beatTicks;
+    for (var bar = 0; bar < block.spanBars; bar++) {
+      var start = bar * measureTicks;
+      for (final beat in beats) {
+        final source = sourceAt(start);
+        segments.add(
+          ChordSegment(
+            id: generateId(),
+            startTick: start,
+            spanTicks: beat * beatTicks,
+            chordSymbol: source.chordSymbol,
+            chordQuality: source.chordQuality,
+            chordRootPc: source.chordRootPc,
+            chordNotes: source.chordNotes,
+            romanNumeral: source.romanNumeral,
+            saveId: source.saveId,
+            midiNotes: source.midiNotes,
+            librarySaveIds: source.librarySaveIds,
+            authored: source.authored,
+          ),
+        );
+        start += beat * beatTicks;
+      }
     }
     _replaceLane(
       sectionId,
@@ -3021,9 +3090,10 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
     return true;
   }
 
-  /// Sets the chord of one part of a bar split in the Writer from [content]
-  /// (the chord sheet's result). The part gets a voicing on the lane's
-  /// instrument, built as a whole-bar chord's would be; its timing stays.
+  /// Sets the chord of one part of a split bar from [content] (the chord
+  /// sheet's result). The part gets a voicing on the lane's instrument, built
+  /// as a whole-bar chord's would be, and becomes a Writer chord: an imported
+  /// part loses its file name, numeral and library shapes. Its timing stays.
   bool updateHarmonySegment({
     required String sectionId,
     required String laneId,
@@ -3036,7 +3106,7 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
     final segment = found?.block.chordSegments
         .where((candidate) => candidate.id == segmentId)
         .firstOrNull;
-    if (found == null || segment == null || !segment.authored) {
+    if (found == null || segment == null) {
       lastHarmonyMutationError = 'That chord is no longer in this bar.';
       return false;
     }
@@ -3075,6 +3145,9 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
       chordNotes: content.chordNotes,
       romanNumeral: content.romanNumeral,
       midiNotes: snapshotMidiNotes(composite.instrumentState),
+      librarySaveIds: const [],
+      authored: true,
+      clearSaveId: true,
       clearChordIdentity:
           content.chordRootPc == null && content.chordQuality == null,
       clearRomanNumeral: content.romanNumeral == null,
@@ -3099,9 +3172,9 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
     return true;
   }
 
-  /// Turns a bar split in the Writer back into one chord: the first part's.
-  /// When that chord differs from the bar's own, the bar's chord changes as
-  /// **Change chord** would change it. One undo step.
+  /// Turns a split bar back into one chord: the first part's. When that
+  /// chord differs from the bar's own, the bar's chord changes as **Change
+  /// chord** would change it. One undo step.
   bool mergeHarmonyBar({
     required String sectionId,
     required String laneId,
@@ -3110,11 +3183,8 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
     lastHarmonyMutationError = null;
     final found = _harmonyBlock(sectionId, laneId, blockId);
     final segments = found?.block.chordSegments ?? const <ChordSegment>[];
-    if (found == null ||
-        segments.isEmpty ||
-        !segments.every((segment) => segment.authored)) {
-      lastHarmonyMutationError =
-          'Only a bar split in the Writer can be merged.';
+    if (found == null || segments.isEmpty) {
+      lastHarmonyMutationError = 'This bar is not split.';
       return false;
     }
     final block = found.block;
@@ -3138,7 +3208,16 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
             chordSymbol: first.chordSymbol,
             chordQuality: first.chordQuality,
             chordRootPc: first.chordRootPc,
-            chordNotes: first.chordNotes,
+            // A part known only by root and quality still has its notes.
+            chordNotes:
+                first.chordNotes.isEmpty &&
+                    first.chordRootPc != null &&
+                    first.chordQuality != null
+                ? getChordNotes(
+                    chromaticNotes[first.chordRootPc! % 12],
+                    first.chordQuality!,
+                  )
+                : first.chordNotes,
             romanNumeral: first.romanNumeral,
           ),
         );

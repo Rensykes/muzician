@@ -151,15 +151,25 @@ one-beat chord stacks them with their start beats. The preview and play along
 show imported names literally, as the cells do.
 
 A bar can also be split in the Writer (**Split bar**, issue #28):
-`splitHarmonyBar` turns a one-bar authored chord into `chordSegments` grouped
-by whole beats (`barSplitPatterns`), each a copy of the bar's chord carrying the
-bar's realized pitches as `midiNotes`; `updateHarmonySegment` sets one part's
+`splitHarmonyBar` turns any Harmony block — plain, imported or already split,
+one bar or several — into `chordSegments` grouped by whole beats per bar
+(`barSplitPatterns`, read back by `blockSplitPatternOf`), each a copy of the
+chord sounding at its start (with its realized pitches as `midiNotes`, its
+`authored` flag, saves and file numeral); an empty bar is added and split in
+one history group, then the UI asks for each part's chord in turn; `updateHarmonySegment` sets one part's
 chord from the chord sheet and builds its voicing with
 `_buildHarmonyChordSnapshot`, storing only the pitches; `mergeHarmonyBar` keeps
 the first part's chord through `updateHarmonyBlock` and clears the segments in
 one history group. These segments are `ChordSegment.authored`: their names
 follow the spelling preference and `_recomputeNumerals` re-derives their
-numerals on a key change, while imported segments (not authored) stay literal.
+numerals on a key change, while imported segments (not authored) stay literal
+until `updateHarmonySegment` makes one authored (dropping its library saves).
+Playback and play along skip a segment that only holds the previous chord on
+inside a bar (`continuesPreviousChord`), so a split does not add strikes.
+`setMeter` and `syncProjectConfig` refit segments with `remapSegmentsForMeter`
+(parts keep bar and beat, bar-line ends follow the bar, parts past the new end
+are dropped). `updateHarmonyBlock` clears a lone segment, so **Change chord** on
+an imported single chord replaces what plays.
 The block keeps its canonical Save; `_applyCanonicalSnapshots` copies Save
 content with `copyWith`, so the segments survive reconciliation.
 
