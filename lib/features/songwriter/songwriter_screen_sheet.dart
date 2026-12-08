@@ -46,6 +46,8 @@ import 'songwriter_undo.dart';
 import '../_mockup_shell.dart';
 import 'songwriter_audio_lane_row.dart';
 import 'songwriter_chord_preview.dart';
+import 'songwriter_play_along.dart';
+import '../../store/songwriter_practice_store.dart';
 import '../../store/fretboard_store.dart';
 import 'songwriter_lane_delete_control.dart';
 import 'songwriter_section_ruler.dart';
@@ -160,6 +162,9 @@ class _SongwriterScreenSheetState extends ConsumerState<SongwriterScreenSheet> {
     final selectedProjectId = ref.watch(
       saveSystemProvider.select((saveState) => saveState.selectedProjectId),
     );
+    final playAlongOpen = ref.watch(
+      songwriterPracticeProvider.select((practice) => practice.open),
+    );
     final reconciliationConflicts = ref
         .watch(writerReconciliationConflictsProvider)
         .where((conflict) => conflict.projectId == selectedProjectId)
@@ -217,6 +222,7 @@ class _SongwriterScreenSheetState extends ConsumerState<SongwriterScreenSheet> {
                   ),
                 ],
               ),
+            if (playAlongOpen) const SongwriterPlayAlongPanel(),
             Expanded(
               child: KeyedSubtree(
                 key: _coachKeys.body,
@@ -1876,7 +1882,7 @@ class _BarRow extends ConsumerWidget {
                       Key('writerHarmonyCell_${lane.id}_${instanceIndex}_$i'),
                   flex: span,
                   block: owner,
-                  displayChordSymbol: _displayChordSymbol(
+                  displayChordSymbol: displayChordSymbol(
                     owner.chordSymbol,
                     owner.chordRootPc,
                     owner.chordQuality,
@@ -2197,7 +2203,7 @@ class _BarRow extends ConsumerWidget {
     final segmentSaves = [
       if (onShowInstrumentSave != null)
         for (final segment in block.chordSegments)
-          for (final (:instrument, :entry) in _librarySavesForSegment(
+          for (final (:instrument, :entry) in librarySavesForSegment(
             ref.read(saveSystemProvider),
             segment,
           ))
@@ -2207,7 +2213,7 @@ class _BarRow extends ConsumerWidget {
     showBarActionSheet(
       context: context,
       title: isHarmony
-          ? _displayChordSymbol(
+          ? displayChordSymbol(
                   block.chordSymbol,
                   block.chordRootPc,
                   block.chordQuality,
@@ -2260,7 +2266,7 @@ class _BarRow extends ConsumerWidget {
             label:
                 '${instrument == HarmonyLaneInstrument.piano ? 'Piano' : 'Fretboard'}: '
                 '${segment.chordSymbol ?? entry.name} · '
-                '${_segmentPosition(block, segment, config)}',
+                '${segmentPositionLabel(block, segment, config)}',
             icon: instrument == HarmonyLaneInstrument.piano
                 ? Icons.piano
                 : Icons.music_note,
@@ -2365,80 +2371,31 @@ class _BarRow extends ConsumerWidget {
     final spelling = ref.read(settingsProvider).noteSpelling;
     final config = ref.read(songwriterProvider).config;
     final fretboard = ref.read(fretboardProvider);
-    final entry = writerSaveEntryForBlock(saveState, block);
-    final harmonySave = entry?.snapshot;
-    final instrument = _previewInstrument(ref, harmonySave);
-    String? rootOf(int? pc) => pc == null ? null : chromaticNotes[pc % 12];
-
-    final ChordPreviewChord blockChord;
-    if (harmonySave is HarmonyChordSnapshot &&
-        harmonySave.harmonyInstrument == instrument) {
-      blockChord = ChordPreviewChord(
-        label:
-            _displayChordSymbol(
-              block.chordSymbol,
-              block.chordRootPc,
-              block.chordQuality,
-              spelling,
-            ) ??
-            entry!.name,
-        root: rootOf(block.chordRootPc),
-        quality: block.chordQuality,
-        native: harmonySave.instrumentState,
-        barMidis: snapshotMidiNotes(harmonySave.instrumentState),
-        onOpen: onEditInstrumentSave == null
-            ? null
-            : () => onEditInstrumentSave!(entry!),
-      );
-    } else {
-      blockChord = ChordPreviewChord(
-        label:
-            _displayChordSymbol(
-              block.chordSymbol,
-              block.chordRootPc,
-              block.chordQuality,
-              spelling,
-            ) ??
-            'Harmony',
-        root: rootOf(block.chordRootPc),
-        quality: block.chordQuality,
-        barMidis: chordMidiNotes(block),
-      );
-    }
-
+    final instrument = _previewInstrument(
+      ref,
+      writerSaveEntryForBlock(saveState, block)?.snapshot,
+    );
     final chords = block.chordSegments.isEmpty
-        ? [blockChord]
+        ? [
+            previewChordForBlock(
+              block: block,
+              saveState: saveState,
+              instrument: instrument,
+              spelling: spelling,
+              onEdit: onEditInstrumentSave,
+            ),
+          ]
         : [
             for (final segment in block.chordSegments)
-              () {
-                final save = _librarySavesForSegment(
-                  saveState,
-                  segment,
-                ).where((save) => save.instrument == instrument).firstOrNull;
-                final native = (save?.entry.snapshot as HarmonyChordSnapshot?)
-                    ?.instrumentState;
-                return ChordPreviewChord(
-                  label:
-                      _displayChordSymbol(
-                        segment.chordSymbol,
-                        segment.chordRootPc,
-                        segment.chordQuality,
-                        spelling,
-                      ) ??
-                      save?.entry.name ??
-                      'Chord',
-                  position: _segmentPosition(block, segment, config),
-                  root: rootOf(segment.chordRootPc),
-                  quality: segment.chordQuality,
-                  native: native,
-                  barMidis: native == null
-                      ? chordSegmentMidiNotes(segment)
-                      : snapshotMidiNotes(native),
-                  onOpen: save == null || onShowInstrumentSave == null
-                      ? null
-                      : () => onShowInstrumentSave!(save.entry),
-                );
-              }(),
+              previewChordForSegment(
+                block: block,
+                segment: segment,
+                saveState: saveState,
+                instrument: instrument,
+                spelling: spelling,
+                config: config,
+                onShow: onShowInstrumentSave,
+              ),
           ];
 
     showChordPreview(
@@ -2677,7 +2634,7 @@ class _BarRow extends ConsumerWidget {
                   ),
                   title: Text(entry.name),
                   subtitle: Text(
-                    _displayChordSymbol(
+                    displayChordSymbol(
                           (entry.snapshot as HarmonyChordSnapshot)
                               .writerBlock
                               .chordSymbol,
@@ -3381,55 +3338,6 @@ class _BarCell extends StatelessWidget {
   }
 }
 
-/// The Harmony library saves of a sub-bar chord that still resolve in the
-/// selected project, Fretboard before Piano.
-List<({HarmonyLaneInstrument instrument, SaveEntry entry})>
-_librarySavesForSegment(SaveSystemState state, ChordSegment segment) {
-  final projectId = state.selectedProjectId;
-  if (projectId == null) return const [];
-  final found = [
-    for (final saveId in {...segment.librarySaveIds, ?segment.saveId})
-      if (resolveSaveInProject(state, projectId, saveId) case final entry?)
-        if (entry.snapshot case final HarmonyChordSnapshot snapshot)
-          (instrument: snapshot.harmonyInstrument, entry: entry),
-  ];
-  return [
-    for (final instrument in HarmonyLaneInstrument.values)
-      ...found.where((save) => save.instrument == instrument).take(1),
-  ];
-}
-
-/// Where a sub-bar chord starts, as the section's bar and the beat in it:
-/// `bar 1, beat 3`, or `beat 2.5` for an off-beat chord.
-String _segmentPosition(
-  SongBlock block,
-  ChordSegment segment,
-  SongwriterConfig config,
-) {
-  final bar = block.startBar + segment.startTick ~/ config.measureTicks + 1;
-  final beat =
-      (segment.startTick % config.measureTicks) / config.ticksPerBeat + 1;
-  final beatLabel = beat == beat.roundToDouble()
-      ? beat.toInt().toString()
-      : beat.toStringAsFixed(2).replaceFirst(RegExp(r'0+$'), '');
-  return 'bar $bar, beat $beatLabel';
-}
-
-String? _displayChordSymbol(
-  String? symbol,
-  int? rootPc,
-  String? quality,
-  NoteSpelling spelling,
-) {
-  if (symbol == null) return null;
-  return formatRecognizedChordLabel(
-    symbol: symbol,
-    rootPc: rootPc ?? -1,
-    quality: quality ?? '',
-    spelling: spelling,
-  );
-}
-
 String _barCellSemanticsLabel(
   SongBlock block,
   String? name,
@@ -3444,7 +3352,7 @@ String _barCellSemanticsLabel(
   }
   final label =
       name ??
-      _displayChordSymbol(
+      displayChordSymbol(
         block.chordSymbol,
         block.chordRootPc,
         block.chordQuality,

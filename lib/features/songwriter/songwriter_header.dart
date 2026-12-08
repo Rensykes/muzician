@@ -10,6 +10,7 @@ import '../../ui/core/muzician_dialog.dart';
 import '../../store/settings_store.dart';
 import '../../store/save_system_store.dart';
 import '../../store/songwriter_playback_store.dart';
+import '../../store/songwriter_practice_store.dart';
 import '../../store/songwriter_store.dart';
 import '../../store/writer_save_binding_store.dart';
 import '../../ui/project_picker_sheet.dart';
@@ -104,6 +105,7 @@ class SongwriterHeader extends ConsumerWidget {
                     ),
                   ),
                 ),
+                const _PlayAlongButton(),
                 if (onStartTour != null)
                   IconButton(
                     key: const Key('writerHelpButton'),
@@ -278,6 +280,8 @@ class SongwriterHeader extends ConsumerWidget {
                               : StudioPalette.of(context).textDim,
                           onTap: onSave!,
                         ),
+                      // A narrow phone has no room: play along is in the menu.
+                      if (!narrow) const _PlayAlongButton(),
                       if (onStartTour != null)
                         IconBtn(
                           key: const Key('writerHelpButton'),
@@ -357,6 +361,20 @@ class SongwriterHeader extends ConsumerWidget {
                   );
                 },
               ),
+            _MenuTile(
+              key: const Key('writerMenuTile_play_along'),
+              icon: Icons.queue_music,
+              label: ref.read(songwriterPracticeProvider).open
+                  ? 'Close play along'
+                  : 'Play along',
+              keyboardAccessible: true,
+              onTap: () {
+                Navigator.pop(context);
+                ref
+                    .read(songwriterPracticeProvider.notifier)
+                    .setOpen(!ref.read(songwriterPracticeProvider).open);
+              },
+            ),
             _MenuTile(
               icon: Icons.undo_rounded,
               label: 'Undo',
@@ -622,6 +640,28 @@ class _WriterConfigStrip extends ConsumerWidget {
     height: 24,
     color: StudioPalette.of(context).glassBorder,
   );
+}
+
+/// Opens and closes play along; lit while it is open. Where the header has no
+/// room for it (no title row, or a narrow glass header) play along is in the
+/// Writer menu.
+class _PlayAlongButton extends ConsumerWidget {
+  const _PlayAlongButton();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final palette = StudioPalette.of(context);
+    final open = ref.watch(songwriterPracticeProvider.select((p) => p.open));
+    return IconButton(
+      key: const Key('songwriterPlayAlong'),
+      tooltip: open ? 'Close play along' : 'Play along',
+      isSelected: open,
+      color: open ? palette.sky : palette.textSecondary,
+      icon: const Icon(Icons.queue_music, size: 20),
+      onPressed: () =>
+          ref.read(songwriterPracticeProvider.notifier).setOpen(!open),
+    );
+  }
 }
 
 class _WriterMenuButton extends StatelessWidget {

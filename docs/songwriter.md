@@ -392,6 +392,19 @@ playback, audio clip placement/seek/length, and WAV note positions use the same
 conversion. Sub-tick onset offsets and boundary duration trims are preserved
 when editing Writer note patterns.
 
+### Play-along practice (`lib/schema/rules/songwriter_play_along_rules.dart`)
+
+`songwriterPracticeProvider` holds the session-only play-along options; they
+reach `startPlayback` only while play-along is open. Count-in runs one bar of
+metronome on the transport clock before the first tick and publishes
+`SongwriterPlaybackState.countInBeatsLeft`. A practice tempo scales the tick
+(`practiceTickDuration`) and drops audio clips. **Loop section** is read live at
+each section-pass end (`practiceLoopJumps`) and moves the tick, the event cursor
+and the clip cursor back to the pass start. **Mute chords** flattens
+`withChordLanesMuted(project)`, a copy; the stored lanes keep their mute.
+`playAlongTimeline` lists each section's primary Harmony lane chords, sub-bar
+segments included, for the panel.
+
 ### Playback audio (`lib/schema/rules/songwriter_playback_rules.dart`)
 
 `flattenPlaybackEvents(project, saves)` turns the whole project into a sorted,
