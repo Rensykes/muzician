@@ -509,9 +509,14 @@ scheduled stop at its duration; Stop stops every ringing sequenced voice. The
 media-player pool above is the fallback when the engine does not start. On the
 web SoLoud runs as WebAssembly loaded by `init_soloud.js` in `web/index.html`;
 the browser keeps its audio suspended until the first tap or click on the page.
-Without COOP/COEP headers the page is not cross-origin isolated and the mixer
-runs in a ScriptProcessorNode on the main thread, so the web uses a 2048-frame
-period (512 natively); with them SoLoud loads its AudioWorklet build. On iOS
+Firebase Hosting serves COOP `same-origin` and COEP `require-corp`
+(`firebase.json`), so the page is cross-origin isolated and SoLoud loads its
+AudioWorklet build, which mixes off the main thread. Without the headers (a
+plain static server, `flutter run -d chrome`) it falls back to a
+ScriptProcessorNode on the main thread. The web keeps a 2048-frame period
+(512 natively). Cross-origin resources must allow embedding: gstatic
+(CanvasKit, the Firebase SDK) sends `Cross-Origin-Resource-Policy:
+cross-origin`, Firestore is fetched with CORS. On iOS
 `NotePlayer.init` applies the playback audio context (as the clip sink does)
 before SoLoud starts, so the session activates as playback. Recorded audio
 clips keep `audioplayers`. A Dart build hook compiles the native mixer, with

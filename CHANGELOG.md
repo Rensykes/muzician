@@ -22,6 +22,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- Web: the Writer's sound is mixed on its own audio thread, so a busy screen no longer makes it crackle.
 - Writer: on the web too, chords, strums, notes, drums, the click and previews play on the low-latency engine (WebAssembly), from the first tap or click on the page.
 - Writer: a bar with several chords reads like a lead sheet — each chord as wide as it lasts, with its numeral, over a strip of beat marks — and stacks the chords with their start beats when the cell is narrow; the chord that sounds lights up during playback.
 - Writer: the bar sheet of a split bar lists its chords with start beat, length and numeral, each with a **Fretboard** and a **Piano** button, instead of one line per chord and instrument.

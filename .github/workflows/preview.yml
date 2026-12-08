@@ -15,6 +15,7 @@ on:
       - 'assets/**'
       - 'pubspec.yaml'
       - 'pubspec.lock'
+      - 'firebase.json'
       - '.github/workflows/preview.yml'
 
 # Supersede an in-flight preview for the same branch instead of racing it.
