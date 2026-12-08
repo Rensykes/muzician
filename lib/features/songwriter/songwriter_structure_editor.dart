@@ -27,7 +27,12 @@ class SongwriterStructureEditor extends ConsumerWidget {
           ? const Center(child: Text('No sections yet.'))
           : ReorderableListView(
               padding: const EdgeInsets.all(12),
-              onReorder: notifier.reorderSections,
+              // onReorderItem gives the index after removal; the store takes
+              // the list's classic one (past the moved item when moving down).
+              onReorderItem: (oldIndex, newIndex) => notifier.reorderSections(
+                oldIndex,
+                newIndex > oldIndex ? newIndex + 1 : newIndex,
+              ),
               children: [
                 for (final s in sections)
                   ListTile(

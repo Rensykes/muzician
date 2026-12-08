@@ -32,6 +32,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- Menus and sheets opened from the Writer (a bar's menu, the chord sheet, audio, projects, feedback) show the press highlight on their items again; the sheet's colour hid it.
 - Writer: playback on iPhone no longer lags behind the music or falls silent after a while: synthesised chords, strums, notes, drums, the click and previews play on a low-latency engine with their sounds in memory, instead of one native media player per note.
 - Writer: **Change chord** on an imported bar holding a single chord now plays the new chord instead of the file's.
 - Writer: the preview and play along show imported chord names as the file writes them (Ebsus2 stayed Ebsus2 instead of turning into D#sus2).

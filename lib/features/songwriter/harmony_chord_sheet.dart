@@ -53,18 +53,22 @@ Future<SongBlock?> showHarmonyChordSheet(
       constraints: BoxConstraints(
         maxHeight: MediaQuery.of(context).size.height * 0.75,
       ),
-      child: SingleChildScrollView(
-        child: _HarmonySheet(
-          startBar: startBar,
-          spanBars: spanBars,
-          keyRoot: keyRoot,
-          keyScaleName: keyScaleName,
-          existing: existing,
-          instanceIndex: instanceIndex,
-          currentLyric: currentLyric,
-          showLyrics: showLyrics,
-          onPickFromLibrary: onPickFromLibrary,
-          title: title,
+      child: Material(
+        // Ink of the ListTiles inside paints above the sheet's colour.
+        type: MaterialType.transparency,
+        child: SingleChildScrollView(
+          child: _HarmonySheet(
+            startBar: startBar,
+            spanBars: spanBars,
+            keyRoot: keyRoot,
+            keyScaleName: keyScaleName,
+            existing: existing,
+            instanceIndex: instanceIndex,
+            currentLyric: currentLyric,
+            showLyrics: showLyrics,
+            onPickFromLibrary: onPickFromLibrary,
+            title: title,
+          ),
         ),
       ),
     ),

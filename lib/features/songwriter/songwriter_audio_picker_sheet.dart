@@ -24,50 +24,54 @@ class SongwriterAudioPickerSheet extends ConsumerWidget {
         color: palette.surface,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      child: SafeArea(
-        top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const SizedBox(height: 12),
-            Container(
-              width: 36,
-              height: 4,
-              decoration: BoxDecoration(
-                color: palette.isStudio
-                    ? palette.textMuted
-                    : Colors.white.withValues(alpha: 0.18),
-                borderRadius: BorderRadius.circular(2),
+      child: Material(
+        // Ink of the ListTiles inside paints above the sheet's colour.
+        type: MaterialType.transparency,
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox(height: 12),
+              Container(
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: palette.isStudio
+                      ? palette.textMuted
+                      : Colors.white.withValues(alpha: 0.18),
+                  borderRadius: BorderRadius.circular(2),
+                ),
               ),
-            ),
-            const SizedBox(height: 16),
-            if (recordSupported)
+              const SizedBox(height: 16),
+              if (recordSupported)
+                ListTile(
+                  leading: Icon(Icons.mic, color: palette.textPrimary),
+                  title: Text(
+                    'Record audio',
+                    style: TextStyle(color: palette.textPrimary),
+                  ),
+                  subtitle: Text(
+                    'Overdub with count-in, preview, and place',
+                    style: TextStyle(color: palette.textSecondary),
+                  ),
+                  onTap: onRecord,
+                ),
               ListTile(
-                leading: Icon(Icons.mic, color: palette.textPrimary),
+                leading: Icon(Icons.file_open, color: palette.textPrimary),
                 title: Text(
-                  'Record audio',
+                  'Import audio file',
                   style: TextStyle(color: palette.textPrimary),
                 ),
                 subtitle: Text(
-                  'Overdub with count-in, preview, and place',
+                  'WAV, MP3, or M4A',
                   style: TextStyle(color: palette.textSecondary),
                 ),
-                onTap: onRecord,
+                onTap: onImport,
               ),
-            ListTile(
-              leading: Icon(Icons.file_open, color: palette.textPrimary),
-              title: Text(
-                'Import audio file',
-                style: TextStyle(color: palette.textPrimary),
-              ),
-              subtitle: Text(
-                'WAV, MP3, or M4A',
-                style: TextStyle(color: palette.textSecondary),
-              ),
-              onTap: onImport,
-            ),
-            const SizedBox(height: 12),
-          ],
+              const SizedBox(height: 12),
+            ],
+          ),
         ),
       ),
     );
