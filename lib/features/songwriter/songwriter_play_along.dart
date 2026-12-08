@@ -6,6 +6,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../models/harmony_lane_instrument.dart';
 import '../../schema/rules/songwriter_play_along_rules.dart';
 import '../../schema/rules/songwriter_rules.dart'
     show effectiveHarmonyInstrument, flattenedBarCount;
@@ -29,7 +30,26 @@ final playAlongTimelineProvider = Provider<List<PlayAlongChord>>((ref) {
   final measureTicks = ref.watch(
     songwriterProvider.select((p) => p.config.measureTicks),
   );
-  return playAlongTimeline(sections, measureTicks: measureTicks);
+  final laneIndex = ref.watch(
+    songwriterPracticeProvider.select((p) => p.harmonyLaneIndex),
+  );
+  return playAlongTimeline(
+    sections,
+    measureTicks: measureTicks,
+    harmonyLaneIndex: laneIndex,
+  );
+});
+
+/// The Harmony lanes play along can follow; a choice appears only when there
+/// is more than one.
+final playAlongLaneOptionsProvider = Provider<List<PlayAlongLaneOption>>((ref) {
+  final sections = ref.watch(songwriterProvider.select((p) => p.sections));
+  return playAlongLaneOptions(
+    sections,
+    defaultInstrument: ref
+        .read(songwriterProvider.notifier)
+        .projectDefaultHarmonyInstrumentForSelectedProject,
+  );
 });
 
 /// The tick play-along follows: the playhead while playing, else the parked
@@ -96,6 +116,7 @@ class SongwriterPlayAlongPanel extends ConsumerWidget {
       132.0,
     );
     final inset = wide ? 24.0 : 16.0;
+    final chooseLane = ref.watch(playAlongLaneOptionsProvider).length > 1;
     return Container(
       key: const Key('playAlongPanel'),
       padding: EdgeInsets.fromLTRB(inset, 2, inset - 8, 12),
@@ -129,8 +150,15 @@ class SongwriterPlayAlongPanel extends ConsumerWidget {
                     ),
                   ),
                 ),
-              ] else
-                const Expanded(child: _PlayAlongTitle()),
+                if (chooseLane) ...[
+                  const SizedBox(width: 8),
+                  const PlayAlongLaneSelector(),
+                ],
+              ] else ...[
+                // A phone gives the lane choice the room of the prefix.
+                Expanded(child: _PlayAlongTitle(prefix: !chooseLane)),
+                if (chooseLane) const PlayAlongLaneSelector(),
+              ],
               IconButton(
                 key: const Key('playAlongFullScreen'),
                 tooltip: 'Full screen',
@@ -195,6 +223,7 @@ class _PlayAlongFullScreen extends ConsumerWidget {
       ),
     );
     final wide = MediaQuery.sizeOf(context).width >= 600;
+    final chooseLane = ref.watch(playAlongLaneOptionsProvider).length > 1;
     return ColoredBox(
       color: palette.dialogBg,
       child: SafeArea(
@@ -206,6 +235,10 @@ class _PlayAlongFullScreen extends ConsumerWidget {
               Row(
                 children: [
                   const Expanded(child: _PlayAlongTitle(large: true)),
+                  if (chooseLane && wide) ...[
+                    const PlayAlongLaneSelector(),
+                    const SizedBox(width: 8),
+                  ],
                   Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 10,
@@ -234,6 +267,14 @@ class _PlayAlongFullScreen extends ConsumerWidget {
                   ),
                 ],
               ),
+              if (chooseLane && !wide)
+                const Padding(
+                  padding: EdgeInsets.only(top: 8),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: PlayAlongLaneSelector(),
+                  ),
+                ),
               const SizedBox(height: 12),
               const Expanded(
                 child: Padding(
@@ -358,9 +399,12 @@ class _FullScreenChords extends StatelessWidget {
 /// "Play along · Verse 2/2": the section of the chord being played (or the
 /// next one, in a silent bar), with its pass when the section repeats.
 class _PlayAlongTitle extends ConsumerWidget {
-  const _PlayAlongTitle({this.large = false});
+  const _PlayAlongTitle({this.large = false, this.prefix = true});
 
   final bool large;
+
+  /// Starts the compact title with `Play along ·`.
+  final bool prefix;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -411,7 +455,7 @@ class _PlayAlongTitle extends ConsumerWidget {
       );
     }
     return Text(
-      ['Play along', ?where].join(' · '),
+      [if (prefix || where == null) 'Play along', ?where].join(' · '),
       key: const Key('playAlongTitle'),
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
@@ -977,5 +1021,86 @@ class _PracticeToggle extends StatelessWidget {
     return tooltip == null
         ? semantics
         : Tooltip(message: tooltip!, child: semantics);
+  }
+}
+
+/// Picks the Harmony lane play along follows, by its position in each
+/// section; sections without it follow their primary lane.
+class PlayAlongLaneSelector extends ConsumerWidget {
+  const PlayAlongLaneSelector({super.key});
+
+  static String _label(PlayAlongLaneOption option) => [
+    option.label,
+    if (option.instrument case final instrument?)
+      instrument == HarmonyLaneInstrument.piano ? 'Piano' : 'Fretboard',
+  ].join(' · ');
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final palette = StudioPalette.of(context);
+    final options = ref.watch(playAlongLaneOptionsProvider);
+    final chosen = ref.watch(
+      songwriterPracticeProvider.select((p) => p.harmonyLaneIndex),
+    );
+    final current =
+        options.where((option) => option.index == chosen).firstOrNull ??
+        options.firstOrNull;
+    if (current == null) return const SizedBox.shrink();
+    return PopupMenuButton<int>(
+      key: const Key('playAlongLane'),
+      tooltip: 'Lane to play along with',
+      initialValue: current.index,
+      onSelected: ref
+          .read(songwriterPracticeProvider.notifier)
+          .setHarmonyLaneIndex,
+      itemBuilder: (context) => [
+        for (final option in options)
+          PopupMenuItem(
+            key: Key('playAlongLane_${option.index}'),
+            value: option.index,
+            child: Text(_label(option)),
+          ),
+      ],
+      child: Semantics(
+        button: true,
+        label: 'Lane to play along with: ${_label(current)}',
+        excludeSemantics: true,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 44, maxWidth: 200),
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: palette.glassBorder),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                current.instrument == HarmonyLaneInstrument.piano
+                    ? Icons.piano
+                    : Icons.music_note,
+                size: 16,
+                color: palette.sky,
+              ),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  _label(current),
+                  key: const Key('playAlongLaneLabel'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: palette.textPrimary,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              Icon(Icons.arrow_drop_down, size: 18, color: palette.textMuted),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }

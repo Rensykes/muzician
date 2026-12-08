@@ -429,7 +429,10 @@ metronome on the transport clock before the first tick and publishes
 each section-pass end (`practiceLoopJumps`) and moves the tick, the event cursor
 and the clip cursor back to the pass start. **Mute chords** flattens
 `withChordLanesMuted(project)`, a copy; the stored lanes keep their mute.
-`playAlongTimeline` lists each section's primary Harmony lane chords, sub-bar
+`playAlongTimeline` lists the chords of the Harmony lane each section follows
+(`playAlongLane`: the lane at `PracticeOptions.harmonyLaneIndex` among its
+Harmony lanes, else its primary one; `playAlongLaneOptions` names the choices),
+sub-bar
 segments included, for the panel. The panel's beat strip reads
 `playAlongBeatTickProvider`, which changes once per beat.
 

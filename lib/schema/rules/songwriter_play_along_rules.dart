@@ -3,6 +3,7 @@
 /// Nothing here changes the project.
 library;
 
+import '../../models/harmony_lane_instrument.dart';
 import '../../models/songwriter.dart';
 import 'piano_roll_playback_rules.dart' as timing;
 import 'songwriter_bar_split_rules.dart' show continuesPreviousChord;
@@ -29,7 +30,8 @@ class PlayAlongChord {
   final String sectionId;
   final int repeatIndex;
 
-  /// The section's primary Harmony lane, whose instrument play-along draws on.
+  /// The Harmony lane followed in this section, whose instrument play-along
+  /// draws on.
   final SongLane lane;
   final SongBlock block;
 
@@ -56,14 +58,15 @@ class PlayAlongPosition {
 List<PlayAlongChord> playAlongTimeline(
   List<SongSection> sections, {
   required int measureTicks,
+  int harmonyLaneIndex = 0,
 }) {
   final byId = {for (final section in sections) section.id: section};
   final out = <PlayAlongChord>[];
   for (final pass in expandSections(sections)) {
     final section = byId[pass.sectionId];
-    final lane = section?.lanes
-        .where((lane) => lane.kind == SongLaneKind.harmony)
-        .firstOrNull;
+    final lane = section == null
+        ? null
+        : playAlongLane(section, harmonyLaneIndex);
     if (section == null || lane == null) continue;
     final sectionEnd = pass.globalEndBar * measureTicks;
     final blocks = [
@@ -133,6 +136,75 @@ List<PlayAlongChord> playAlongTimeline(
     }
   }
   return out;
+}
+
+/// The Harmony lane play along follows in [section]: its lane at
+/// [harmonyLaneIndex] among its Harmony lanes, or its primary one when it has
+/// fewer; null without a Harmony lane.
+SongLane? playAlongLane(SongSection section, int harmonyLaneIndex) {
+  final lanes = [
+    for (final lane in section.lanes)
+      if (lane.kind == SongLaneKind.harmony) lane,
+  ];
+  if (lanes.isEmpty) return null;
+  return harmonyLaneIndex >= 0 && harmonyLaneIndex < lanes.length
+      ? lanes[harmonyLaneIndex]
+      : lanes.first;
+}
+
+/// One Harmony lane play along can follow: its position among each section's
+/// Harmony lanes, its name, and its instrument when every section agrees.
+class PlayAlongLaneOption {
+  const PlayAlongLaneOption({
+    required this.index,
+    required this.label,
+    this.instrument,
+  });
+
+  final int index;
+  final String label;
+  final HarmonyLaneInstrument? instrument;
+}
+
+/// The Harmony lanes play along can follow, by position: one option per
+/// position some section has. A position keeps its lanes' shared name, or
+/// `Harmony 2` when sections name it differently; [defaultInstrument] stands
+/// for lanes without one of their own.
+List<PlayAlongLaneOption> playAlongLaneOptions(
+  List<SongSection> sections, {
+  required HarmonyLaneInstrument defaultInstrument,
+}) {
+  final byIndex = <int, List<SongLane>>{};
+  for (final section in sections) {
+    var index = 0;
+    for (final lane in section.lanes) {
+      if (lane.kind != SongLaneKind.harmony) continue;
+      (byIndex[index++] ??= []).add(lane);
+    }
+  }
+  return [
+    for (final index in byIndex.keys.toList()..sort())
+      () {
+        final lanes = byIndex[index]!;
+        final labels = {
+          for (final lane in lanes)
+            (lane.label?.trim().isNotEmpty ?? false)
+                ? lane.label!.trim()
+                : harmonyLaneFallbackLabel(index),
+        };
+        final instruments = {
+          for (final lane in lanes)
+            effectiveHarmonyInstrument(lane, defaultInstrument),
+        };
+        return PlayAlongLaneOption(
+          index: index,
+          label: labels.length == 1
+              ? labels.single
+              : harmonyLaneFallbackLabel(index),
+          instrument: instruments.length == 1 ? instruments.single : null,
+        );
+      }(),
+  ];
 }
 
 /// The chord sounding at [tick] in [timeline] and the next one to start after

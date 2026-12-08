@@ -289,8 +289,12 @@ keep the current section in view. Press play/stop from the Writer header.
 ### Play along
 
 **Play along** opens a panel under the Writer header that follows playback on
-each section's primary Harmony lane instrument, so you can play the chords
-yourself. It is a button beside Help in the header and an entry in the
+a Harmony lane's instrument, so you can play the chords yourself. It follows
+each section's primary Harmony lane; when the project has more than one
+Harmony lane, a **Lane** menu (`Harmony · Fretboard`, `Keys · Piano`…) in the
+panel's title row — and in full screen — picks which one to follow, by its
+position in each section. A section without that lane follows its primary
+one. The choice lasts for the session and never changes the project. It is a button beside Help in the header and an entry in the
 Writer menu; a narrow phone or a landscape phone has only the menu entry.
 
 - The panel is a flat band across the Writer. **Now** shows the chord being
