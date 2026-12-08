@@ -76,4 +76,46 @@ void main() {
     expect(beatCountLabel(4, beatTicks: 4), '1 beat');
     expect(beatCountLabel(6, beatTicks: 4), '1.5 beats');
   });
+
+  test('a bar splits into the groupings of its time signature', () {
+    expect(barSplitPatterns(4), [
+      [2, 2],
+      [3, 1],
+      [1, 3],
+      [2, 1, 1],
+      [1, 2, 1],
+      [1, 1, 2],
+      [1, 1, 1, 1],
+    ]);
+    expect(barSplitPatterns(3), [
+      [2, 1],
+      [1, 2],
+      [1, 1, 1],
+    ]);
+    expect(barSplitPatterns(2), [
+      [1, 1],
+    ]);
+    // Longer bars keep parts of at least two beats (6/8: dotted quarters).
+    expect(barSplitPatterns(6), [
+      [3, 3],
+      [4, 2],
+      [2, 4],
+      [2, 2, 2],
+    ]);
+    expect(barSplitPatterns(12), hasLength(kMaxBarSplitPatterns));
+    expect(barSplitPatterns(1), isEmpty);
+  });
+
+  test('the grouping in use is read back in whole beats', () {
+    final slots = barChordSlots(
+      _block([_segment('C', 0, 8), _segment('D', 8, 4), _segment('E', 12, 4)]),
+      16,
+    );
+    expect(barSplitPatternOf(slots, beatTicks: 4), [2, 1, 1]);
+    final offBeat = barChordSlots(
+      _block([_segment('C', 0, 6), _segment('D', 6, 10)]),
+      16,
+    );
+    expect(barSplitPatternOf(offBeat, beatTicks: 4), isNull);
+  });
 }

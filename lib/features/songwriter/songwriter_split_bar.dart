@@ -8,8 +8,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/songwriter.dart';
 import '../../schema/rules/songwriter_bar_split_rules.dart';
+import '../../store/settings_store.dart';
 import '../../store/songwriter_playback_store.dart';
 import '../../theme/studio_theme.dart';
+import '../../utils/note_utils.dart' show NoteSpelling;
+import 'songwriter_chord_preview.dart' show displayChordSymbol;
 
 /// Narrowest a slot can be and still carry its chord name side by side with
 /// the others; below it the names stack, each with the beat it starts on.
@@ -184,6 +187,7 @@ class SplitBarChords extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final palette = StudioPalette.of(context);
+    final spelling = ref.watch(settingsProvider.select((s) => s.noteSpelling));
     final total = visibleBars * measureTicks;
     final slots = barChordSlots(block, total);
     final offset = activeBarOffset;
@@ -223,11 +227,12 @@ class SplitBarChords extends ConsumerWidget {
           children: [
             Expanded(
               child: sideBySide
-                  ? _sideBySide(palette, slots, total, activeSlot)
+                  ? _sideBySide(palette, slots, total, activeSlot, spelling)
                   : _stacked(
                       palette,
                       slots,
                       activeSlot,
+                      spelling,
                       showNumerals: constraints.maxWidth >= 120,
                     ),
             ),
@@ -238,11 +243,25 @@ class SplitBarChords extends ConsumerWidget {
     );
   }
 
+  /// A chord authored in the Writer follows the Sharps/Flats preference; an
+  /// imported one stays as its file writes it.
+  static String segmentLabel(ChordSegment segment, NoteSpelling spelling) =>
+      (segment.authored
+          ? displayChordSymbol(
+              segment.chordSymbol,
+              segment.chordRootPc,
+              segment.chordQuality,
+              spelling,
+            )
+          : segment.chordSymbol) ??
+      '?';
+
   Widget _sideBySide(
     StudioPalette palette,
     List<BarChordSlot> slots,
     int total,
     int? activeSlot,
+    NoteSpelling spelling,
   ) => Padding(
     padding: const EdgeInsets.fromLTRB(4, 4, 4, 4),
     child: Row(
@@ -274,7 +293,7 @@ class SplitBarChords extends ConsumerWidget {
                         FittedBox(
                           fit: BoxFit.scaleDown,
                           child: Text(
-                            slots[i].segment!.chordSymbol ?? '?',
+                            segmentLabel(slots[i].segment!, spelling),
                             key: Key(
                               'writerChordSegment_${slots[i].segment!.id}_$instanceIndex',
                             ),
@@ -311,7 +330,8 @@ class SplitBarChords extends ConsumerWidget {
   Widget _stacked(
     StudioPalette palette,
     List<BarChordSlot> slots,
-    int? activeSlot, {
+    int? activeSlot,
+    NoteSpelling spelling, {
     required bool showNumerals,
   }) => Padding(
     padding: const EdgeInsets.fromLTRB(6, 3, 6, 3),
@@ -346,7 +366,7 @@ class SplitBarChords extends ConsumerWidget {
                     fit: BoxFit.scaleDown,
                     alignment: Alignment.centerLeft,
                     child: Text(
-                      segment.chordSymbol ?? '?',
+                      segmentLabel(segment, spelling),
                       key: Key(
                         'writerChordSegment_${segment.id}_$instanceIndex',
                       ),

@@ -150,6 +150,19 @@ side by side, each as wide as it lasts, over a beat strip
 one-beat chord stacks them with their start beats. The preview and play along
 show imported names literally, as the cells do.
 
+A bar can also be split in the Writer (**Split bar**, issue #28):
+`splitHarmonyBar` turns a one-bar authored chord into `chordSegments` grouped
+by whole beats (`barSplitPatterns`), each a copy of the bar's chord carrying the
+bar's realized pitches as `midiNotes`; `updateHarmonySegment` sets one part's
+chord from the chord sheet and builds its voicing with
+`_buildHarmonyChordSnapshot`, storing only the pitches; `mergeHarmonyBar` keeps
+the first part's chord through `updateHarmonyBlock` and clears the segments in
+one history group. These segments are `ChordSegment.authored`: their names
+follow the spelling preference and `_recomputeNumerals` re-derives their
+numerals on a key change, while imported segments (not authored) stay literal.
+The block keeps its canonical Save; `_applyCanonicalSnapshots` copies Save
+content with `copyWith`, so the segments survive reconciliation.
+
 Import needs no open project: a file is a whole song, so it creates its project
 whether a project, the Dump or nothing is selected. Leaving the Dump keeps its
 sketch; leaving a project with unsaved changes asks Keep / Discard / Cancel as

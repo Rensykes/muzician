@@ -64,6 +64,11 @@ class ChordSegment {
   /// instrument is canonical for playback.
   final List<String> librarySaveIds;
 
+  /// A chord authored in the Writer by splitting a bar, rather than read from
+  /// an imported file: its name follows the Sharps/Flats preference and its
+  /// Roman numeral follows the project key. Imported chords stay literal.
+  final bool authored;
+
   const ChordSegment({
     required this.id,
     required this.startTick,
@@ -76,6 +81,7 @@ class ChordSegment {
     this.saveId,
     this.midiNotes = const [],
     this.librarySaveIds = const [],
+    this.authored = false,
   });
 
   ChordSegment copyWith({
@@ -89,15 +95,19 @@ class ChordSegment {
     String? saveId,
     List<int>? midiNotes,
     List<String>? librarySaveIds,
+    bool? authored,
     bool clearRomanNumeral = false,
     bool clearSaveId = false,
+    bool clearChordIdentity = false,
   }) => ChordSegment(
     id: id,
     startTick: startTick ?? this.startTick,
     spanTicks: spanTicks ?? this.spanTicks,
     chordSymbol: chordSymbol ?? this.chordSymbol,
-    chordQuality: chordQuality ?? this.chordQuality,
-    chordRootPc: chordRootPc ?? this.chordRootPc,
+    chordQuality: clearChordIdentity
+        ? null
+        : (chordQuality ?? this.chordQuality),
+    chordRootPc: clearChordIdentity ? null : (chordRootPc ?? this.chordRootPc),
     chordNotes: chordNotes ?? this.chordNotes,
     romanNumeral: clearRomanNumeral
         ? null
@@ -105,6 +115,7 @@ class ChordSegment {
     saveId: clearSaveId ? null : (saveId ?? this.saveId),
     midiNotes: midiNotes ?? this.midiNotes,
     librarySaveIds: librarySaveIds ?? this.librarySaveIds,
+    authored: authored ?? this.authored,
   );
 
   Map<String, dynamic> toJson() => {
@@ -119,6 +130,7 @@ class ChordSegment {
     'saveId': saveId,
     if (midiNotes.isNotEmpty) 'midiNotes': midiNotes,
     if (librarySaveIds.isNotEmpty) 'librarySaveIds': librarySaveIds,
+    if (authored) 'authored': true,
   };
 
   factory ChordSegment.fromJson(Map<String, dynamic> json) => ChordSegment(
@@ -138,6 +150,7 @@ class ChordSegment {
     librarySaveIds:
         (json['librarySaveIds'] as List?)?.map((e) => e as String).toList() ??
         const [],
+    authored: json['authored'] as bool? ?? false,
   );
 }
 

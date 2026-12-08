@@ -92,6 +92,44 @@ in which order) and `lib/features/songwriter/songwriter_chord_preview.dart`
 (the dialog), opened from `_previewChord` in
 `lib/features/songwriter/songwriter_screen_sheet.dart`.
 
+### Split a bar into several chords
+
+A bar can hold more than one chord without importing a file. Tap a bar with
+one chord and choose **Split bar**: the sheet offers the beat groupings of the
+time signature, each drawn as a small bar of parts as wide as they last — in
+4/4 **2 + 2**, **3 + 1**, **1 + 3**, **2 + 1 + 1**, **1 + 2 + 1**,
+**1 + 1 + 2** and **1 + 1 + 1 + 1**; in 3/4 **2 + 1**, **1 + 2** and
+**1 + 1 + 1**; longer bars keep parts of at least two beats (6/8: **3 + 3**,
+**4 + 2**, **2 + 4**, **2 + 2 + 2**).
+
+- Each part starts as a copy of the bar's chord with the bar's voicing, so the
+  bar sounds the same until you change a part. The cell then draws the parts
+  side by side over its beat strip, as an imported bar does.
+- Tap the bar again: **Chords in this bar** lists each part with the beat it
+  starts on, its length and numeral, and a **Change** button that opens the
+  usual chord wheel for that part alone (no lyric field: lyrics stay on the
+  bar). The part gets a voicing on the lane's instrument, built as a whole
+  bar's chord would be.
+- **Change split** regroups the bar: each new part keeps the chord that
+  sounded where it starts. **Merge bar** turns it back into one chord, the
+  first part's. Split, Change split, Change and Merge are each one undo step;
+  Split, Change split and Merge also offer Undo in a snack bar.
+- A split bar hides **Change chord**, **Voicings & library**, **Replace chord**,
+  **Edit in Fretboard/Piano** and **Create standalone Save**, which act on the
+  whole bar and would drop the split; **Remove bar** removes the whole bar.
+  The bar keeps its placement, lyrics and canonical Save.
+- Parts split in the Writer follow the Sharps/Flats preference and their
+  numerals follow the project key; imported bars keep their file's names and
+  numerals and cannot be split again. Multi-bar chords and silent bars cannot
+  be split; a chord you add later to an empty bar can.
+
+**Code:** `barSplitPatterns` in
+`lib/schema/rules/songwriter_bar_split_rules.dart`, `splitHarmonyBar`,
+`updateHarmonySegment` and `mergeHarmonyBar` in
+`lib/store/songwriter_store.dart`, and the sheet in
+`lib/features/songwriter/songwriter_screen_sheet.dart` (`_splitBar`,
+`_SplitPatternPicker`).
+
 ### Import a muzician-exchange file
 
 Writer's main-menu **Import** opens a `.muzician.json` file — the small,

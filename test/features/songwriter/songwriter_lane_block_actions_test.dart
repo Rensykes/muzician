@@ -497,6 +497,11 @@ void main() {
         findsOneWidget,
       );
       expect(find.byKey(const Key('barActionMakeBlockUnique')), findsNothing);
+      // The sheet scrolls: Split bar adds a row of frequent actions above.
+      await tester.ensureVisible(
+        find.byKey(const Key('barActionCreateStandaloneSave')),
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('barActionCreateStandaloneSave')));
       await tester.pumpAndSettle();
       expect(find.text('Create standalone Save'), findsOneWidget);

@@ -123,8 +123,19 @@ ChordPreviewChord previewChordForSegment({
   final native =
       (save?.entry.snapshot as HarmonyChordSnapshot?)?.instrumentState;
   return ChordPreviewChord(
-    // Imported names stay literal, as the bar cell shows them.
-    label: segment.chordSymbol ?? save?.entry.name ?? 'Chord',
+    // Imported names stay literal, as the bar cell shows them; chords split
+    // in the Writer follow the Sharps/Flats preference.
+    label:
+        (segment.authored
+            ? displayChordSymbol(
+                segment.chordSymbol,
+                segment.chordRootPc,
+                segment.chordQuality,
+                spelling,
+              )
+            : segment.chordSymbol) ??
+        save?.entry.name ??
+        'Chord',
     position: segmentPositionLabel(block, segment, config),
     numeral: segment.romanNumeral,
     startLabel: barBeatLabel(
