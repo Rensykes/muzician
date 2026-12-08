@@ -64,6 +64,32 @@ root/quality picker directly, with the current key retained. Wheel labels follow
 the device's text-size setting, and each degree is available as a labeled
 accessibility action.
 
+### Preview a bar's chord
+
+Tap a chord bar and choose **Preview on Fretboard** or **Preview on Piano**: the
+instrument is the bar's Harmony lane's. A dialog draws the chord without
+leaving Writer, and stays open until you tap outside it or **Close**.
+
+- The first diagram is **This bar**: the shape the bar plays, with its own
+  tuning and capo on the Fretboard. ◀ ▶ step through other ways to play the
+  same chord: the twelve most common Fretboard shapes in that tuning, or root
+  position and each inversion between C3 and B5 on the Piano. Fretboard dots
+  carry their chord degree (R, 3, 5, ♭7…).
+- A bar with several chords, such as an imported one, shows a chip per chord
+  with where it starts (`bar 2, beat 3`).
+- **Open in Fretboard** / **Open in Piano** goes to the instrument with the
+  bar's shape, as **Edit in Fretboard** / **Edit in Piano** does (an imported
+  chord opens without a linked edit).
+- Nothing changes: stepping through voicings never edits the bar, its save or
+  the instrument tabs. To use another voicing, open **Voicings & library**.
+
+Long-pressing a bar still removes it, with undo.
+
+**Code:** `lib/schema/rules/songwriter_chord_preview_rules.dart` (which shapes,
+in which order) and `lib/features/songwriter/songwriter_chord_preview.dart`
+(the dialog), opened from `_previewChord` in
+`lib/features/songwriter/songwriter_screen_sheet.dart`.
+
 ### Import a muzician-exchange file
 
 Writer's main-menu **Import** opens a `.muzician.json` file — the small,
@@ -110,7 +136,8 @@ sheet has a **Fretboard: chord · bar N, beat M** and a **Piano: chord · bar N,
 beat M** action per chord, sub-bar ones included. They open that instrument's
 tab with the chord's shape — on the Fretboard with its tuning, capo and frets.
 This only shows the shape — it is not a linked edit, so changes stay in the
-instrument until you save them there.
+instrument until you save them there. To look without leaving Writer, use
+**Preview** (see *Preview a bar's chord*), which steps through the bar's chords.
 
 Imported chords are otherwise placement-only content: their bar actions are
 play, lyrics and removal rather than chord editing, and replacing a chord starts

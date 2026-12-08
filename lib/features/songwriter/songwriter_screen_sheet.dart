@@ -45,6 +45,8 @@ import 'songwriter_structure_editor.dart';
 import 'songwriter_undo.dart';
 import '../_mockup_shell.dart';
 import 'songwriter_audio_lane_row.dart';
+import 'songwriter_chord_preview.dart';
+import '../../store/fretboard_store.dart';
 import 'songwriter_lane_delete_control.dart';
 import 'songwriter_section_ruler.dart';
 import 'songwriter_melody_pattern_editor.dart';
@@ -1431,6 +1433,7 @@ Future<void> showBarActionSheet({
                   .where(
                     (a) => const [
                       'barActionPlayFromHere',
+                      'barActionPreviewChord',
                       'barActionChangeChord',
                       'barActionLyrics',
                       'barActionAddChord',
@@ -2219,6 +2222,17 @@ class _BarRow extends ConsumerWidget {
           icon: Icons.play_arrow,
           onTap: () => _playFromBar(ref, block.startBar),
         ),
+        if (isHarmony || (!block.isSilent && block.chordSegments.isNotEmpty))
+          BarAction(
+            key: const Key('barActionPreviewChord'),
+            label:
+                _previewInstrument(ref, harmonySave) ==
+                    HarmonyLaneInstrument.piano
+                ? 'Preview on Piano'
+                : 'Preview on Fretboard',
+            icon: Icons.visibility_outlined,
+            onTap: () => _previewChord(context, ref, block),
+          ),
         if (isHarmony)
           BarAction(
             key: const Key('barActionChangeChord'),
@@ -2328,6 +2342,113 @@ class _BarRow extends ConsumerWidget {
           onTap: () => _removeBlock(context, notifier, block),
         ),
       ],
+    );
+  }
+
+  /// The instrument a bar's chord preview draws on: the Harmony lane's, then
+  /// the bar's own Harmony save's, then Fretboard.
+  HarmonyLaneInstrument _previewInstrument(
+    WidgetRef ref,
+    InstrumentSnapshot? harmonySave,
+  ) =>
+      ref
+          .read(songwriterProvider.notifier)
+          .harmonyInstrumentForLane(sectionId: section.id, laneId: lane.id) ??
+      (harmonySave is HarmonyChordSnapshot
+          ? harmonySave.harmonyInstrument
+          : HarmonyLaneInstrument.fretboard);
+
+  /// Shows the bar's chords on its lane's instrument, read-only: one chord
+  /// per sub-bar segment of an imported bar, else the bar's chord.
+  void _previewChord(BuildContext context, WidgetRef ref, SongBlock block) {
+    final saveState = ref.read(saveSystemProvider);
+    final spelling = ref.read(settingsProvider).noteSpelling;
+    final config = ref.read(songwriterProvider).config;
+    final fretboard = ref.read(fretboardProvider);
+    final entry = writerSaveEntryForBlock(saveState, block);
+    final harmonySave = entry?.snapshot;
+    final instrument = _previewInstrument(ref, harmonySave);
+    String? rootOf(int? pc) => pc == null ? null : chromaticNotes[pc % 12];
+
+    final ChordPreviewChord blockChord;
+    if (harmonySave is HarmonyChordSnapshot &&
+        harmonySave.harmonyInstrument == instrument) {
+      blockChord = ChordPreviewChord(
+        label:
+            _displayChordSymbol(
+              block.chordSymbol,
+              block.chordRootPc,
+              block.chordQuality,
+              spelling,
+            ) ??
+            entry!.name,
+        root: rootOf(block.chordRootPc),
+        quality: block.chordQuality,
+        native: harmonySave.instrumentState,
+        barMidis: snapshotMidiNotes(harmonySave.instrumentState),
+        onOpen: onEditInstrumentSave == null
+            ? null
+            : () => onEditInstrumentSave!(entry!),
+      );
+    } else {
+      blockChord = ChordPreviewChord(
+        label:
+            _displayChordSymbol(
+              block.chordSymbol,
+              block.chordRootPc,
+              block.chordQuality,
+              spelling,
+            ) ??
+            'Harmony',
+        root: rootOf(block.chordRootPc),
+        quality: block.chordQuality,
+        barMidis: chordMidiNotes(block),
+      );
+    }
+
+    final chords = block.chordSegments.isEmpty
+        ? [blockChord]
+        : [
+            for (final segment in block.chordSegments)
+              () {
+                final save = _librarySavesForSegment(
+                  saveState,
+                  segment,
+                ).where((save) => save.instrument == instrument).firstOrNull;
+                final native = (save?.entry.snapshot as HarmonyChordSnapshot?)
+                    ?.instrumentState;
+                return ChordPreviewChord(
+                  label:
+                      _displayChordSymbol(
+                        segment.chordSymbol,
+                        segment.chordRootPc,
+                        segment.chordQuality,
+                        spelling,
+                      ) ??
+                      save?.entry.name ??
+                      'Chord',
+                  position: _segmentPosition(block, segment, config),
+                  root: rootOf(segment.chordRootPc),
+                  quality: segment.chordQuality,
+                  native: native,
+                  barMidis: native == null
+                      ? chordSegmentMidiNotes(segment)
+                      : snapshotMidiNotes(native),
+                  onOpen: save == null || onShowInstrumentSave == null
+                      ? null
+                      : () => onShowInstrumentSave!(save.entry),
+                );
+              }(),
+          ];
+
+    showChordPreview(
+      context: context,
+      instrument: instrument,
+      chords: chords,
+      spelling: spelling,
+      tuning: fretboard.currentTuning,
+      capo: fretboard.capo,
+      numFrets: fretboard.numFrets,
     );
   }
 

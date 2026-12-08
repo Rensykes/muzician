@@ -214,4 +214,82 @@ void main() {
     expect(keys.selectedKeys.map((key) => key.midiNote), [50, 58, 63, 65]);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('Preview steps through the chords of an imported bar', (
+    tester,
+  ) async {
+    final container = ProviderContainer(
+      overrides: [
+        writerSaveSyncStorageProvider.overrideWithValue(_MemoryStorage()),
+      ],
+    );
+    addTearDown(container.dispose);
+    final saves = container.read(saveSystemProvider.notifier);
+    saves.selectProject(
+      saves.createProject('Current project', const ProjectConfig())!,
+    );
+    final exchange = importFacgce();
+    final writer = container.read(songwriterProvider.notifier);
+    late WriterProjectCreationResult result;
+    await tester.runAsync(() async {
+      result = await writer.createSaveProject(
+        name: 'FACGCE',
+        defaultHarmonyInstrument: HarmonyLaneInstrument.fretboard,
+        initialSession: exchange.project,
+        initialLibrary: muzicianExchangeLibrarySeed(exchange),
+      );
+    });
+    expect(result.succeeded, isTrue);
+
+    final shown = <SaveEntry>[];
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          home: Scaffold(
+            body: SongwriterScreenSheet(onShowInstrumentSave: shown.add),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Ebsus2').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('barActionPreviewChord')));
+    await tester.pumpAndSettle();
+
+    // One chip per chord of the bar; the first is shown.
+    for (var i = 0; i < 3; i++) {
+      expect(find.byKey(Key('chordPreviewChord_$i')), findsOneWidget);
+    }
+    expect(find.text('Fretboard · bar 2, beat 1'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('chordPreviewChord_2')));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<Text>(find.byKey(const Key('chordPreviewTitle'))).data,
+      'F7sus/D',
+    );
+    expect(find.text('Fretboard · bar 2, beat 4'), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.byKey(const Key('chordPreviewCaption'))).data,
+      startsWith('This bar'),
+    );
+    // The imported FACGCE shape (capo 3), low string to high, in sharps.
+    expect(
+      tester.widget<Text>(find.byKey(const Key('chordPreviewNotes'))).data,
+      'D A# F D#',
+    );
+
+    await tester.tap(find.byKey(const Key('chordPreviewOpen')));
+    await tester.pumpAndSettle();
+    expect(shown.single.name, 'F7sus/D');
+    expect(tester.takeException(), isNull);
+  });
 }

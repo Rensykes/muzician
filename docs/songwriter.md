@@ -175,7 +175,10 @@ content, offering play, lyrics and removal rather than chord editing.
 in that section's Harmony folder. The snapshot keeps the Writer chord and its
 native Piano/Fretboard realization together. No separate visible Save block is
 created for the chord. Harmony library choices must match the lane instrument.
-The block action sheet opens its native Piano or Fretboard editor. Exact Piano
+The block action sheet opens its native Piano or Fretboard editor, and
+**Preview on Fretboard / Piano** draws the bar's chords read-only in a dialog:
+the bar's own shape first, then common alternatives
+(`songwriter_chord_preview_rules.dart`). Exact Piano
 or valid Fretboard Chord selections also become Harmony, retaining the chosen
 name and native notes even without recognition. They appear in Harmony Library
 and offer **Change chord** and **Replace chord**. Root, quality, and Roman
