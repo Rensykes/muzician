@@ -25,6 +25,7 @@ dependencies:
   firebase_core: ^5.1.0
   cloud_firestore: ^7.1.0
   sensors_plus: ^7.1.1
+  flutter_soloud: ^4.1.7
 
 dev_dependencies:
   flutter_test:

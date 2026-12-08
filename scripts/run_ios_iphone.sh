@@ -75,6 +75,20 @@ WRAPPER
 chmod +x "${xcode_tools_dir}/xcrun"
 export PATH="${xcode_tools_dir}:${PATH}"
 
+# flutter_soloud builds its native mixer with CMake. Use one on PATH or in
+# Homebrew (the plugin looks there itself), else the Android SDK's copy.
+if ! command -v cmake >/dev/null 2>&1 && [ ! -x /opt/homebrew/bin/cmake ] && [ ! -x /usr/local/bin/cmake ]; then
+  sdk_cmake="$(ls -d "${ANDROID_HOME:-$HOME/Library/Android/sdk}"/cmake/*/bin 2>/dev/null | sort -V | tail -n 1)"
+  if [ -n "$sdk_cmake" ] && [ -x "$sdk_cmake/cmake" ]; then
+    export PATH="${sdk_cmake}:${PATH}"
+  else
+    echo "CMake is required to build flutter_soloud: brew install cmake" >&2
+    exit 1
+  fi
+fi
+# The Writer plays its own WAVs: skip SoLoud's Opus/Ogg/Vorbis/FLAC codecs.
+export NO_XIPH_LIBS=1
+
 devices_json="$(flutter devices --machine)"
 selection_error="$(mktemp)"
 selection=""

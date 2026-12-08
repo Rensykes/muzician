@@ -500,6 +500,18 @@ platform for every ringing player each frame). Drum and click one-shots pick an
 idle pool player that already holds their sample, because the Darwin player
 rebuilds its native item whenever the source URL changes; a ringing player is
 never reused for the same sample, so retriggers are not swallowed.
+On native platforms every synthesised voice — Harmony stabs, strum strokes,
+melody notes, drums, the click and instrument previews — plays on
+`VoiceEngine` (`lib/utils/voice_engine.dart`, SoLoud via `flutter_soloud`):
+preparation decodes each WAV into memory once (LRU-bounded at 512 sounds) and
+a voice starts with one synchronous call carrying its volume and pan, with a
+scheduled stop at its duration; Stop stops every ringing sequenced voice. The
+media-player pool above is the fallback when the engine does not start, and
+the path on the web, which would need SoLoud's scripts in `index.html`. On iOS
+`NotePlayer.init` applies the playback audio context (as the clip sink does)
+before SoLoud starts, so the session activates as playback. Recorded audio
+clips keep `audioplayers`. Building for iOS or macOS needs CMake
+(`scripts/run_ios_iphone.sh` falls back to the Android SDK's).
 Preparation is best effort (a failure falls back to lazy synthesis)
 and Stop during it aborts through `_version`. The drum audition loop prepares its
 lanes the same way. Override the sink in tests so they need no audio.
