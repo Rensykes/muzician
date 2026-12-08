@@ -10,6 +10,7 @@ import '../models/guitar_sound.dart';
 import '../models/arrangement_content.dart' show AudioAsset;
 import '../schema/rules/piano_roll_playback_rules.dart' as pr_rules;
 import '../schema/rules/songwriter_audio_rules.dart';
+import '../schema/rules/songwriter_play_along_rules.dart';
 import '../schema/rules/songwriter_playback_rules.dart';
 import '../schema/rules/songwriter_rules.dart';
 import '../utils/guitar_synth.dart' show GuitarStrokeString;
@@ -22,6 +23,7 @@ import 'save_system_store.dart';
 import 'settings_store.dart';
 import 'songwriter_audio_audition_store.dart';
 import 'songwriter_audio_sink.dart';
+import 'songwriter_practice_store.dart';
 import 'songwriter_store.dart';
 
 typedef SongwriterMetronomeSink = Future<void> Function({required bool accent});
@@ -178,11 +180,16 @@ class SongwriterPlaybackState {
     this.currentTick,
     this.totalTicks = 0,
     this.measureTicks = 4,
+    this.countInBeatsLeft,
   });
   final SongwriterPlaybackStatus status;
   final int? currentTick;
   final int totalTicks;
   final int measureTicks;
+
+  /// Beats left in a play-along count-in, counting down to 1; null when no
+  /// count-in is running.
+  final int? countInBeatsLeft;
 
   int? get currentBar =>
       currentTick == null ? null : currentTick! ~/ measureTicks;
@@ -192,11 +199,15 @@ class SongwriterPlaybackState {
     int? Function()? currentTick,
     int? totalTicks,
     int? measureTicks,
+    int? Function()? countInBeatsLeft,
   }) => SongwriterPlaybackState(
     status: status ?? this.status,
     currentTick: currentTick != null ? currentTick() : this.currentTick,
     totalTicks: totalTicks ?? this.totalTicks,
     measureTicks: measureTicks ?? this.measureTicks,
+    countInBeatsLeft: countInBeatsLeft != null
+        ? countInBeatsLeft()
+        : this.countInBeatsLeft,
   );
 }
 
@@ -285,6 +296,9 @@ class SongwriterPlaybackNotifier extends Notifier<SongwriterPlaybackState> {
 
       final project = ref.read(songwriterProvider);
       final settings = ref.read(settingsProvider);
+      // Play-along practice options act only while play-along is open.
+      final practice = ref.read(songwriterPracticeProvider);
+      final slowed = practice.activeTempoPercent < kPracticeTempoMaxPercent;
       final metronomeSink = ref.read(songwriterMetronomeSinkProvider);
       final noteSink = ref.read(songwriterNoteSinkProvider);
       final guitarNoteSink = ref.read(songwriterGuitarNoteSinkProvider);
@@ -303,7 +317,7 @@ class SongwriterPlaybackNotifier extends Notifier<SongwriterPlaybackState> {
           ? (Stopwatch()..start())
           : null;
       final events = flattenPlaybackEvents(
-        project,
+        practice.muteChordsActive ? withChordLanesMuted(project) : project,
         saveState.saves,
         projectId: saveState.selectedProjectId,
         folders: saveState.folders,
@@ -369,7 +383,11 @@ class SongwriterPlaybackNotifier extends Notifier<SongwriterPlaybackState> {
           : (startTick > endTick ? endTick : startTick);
       final metronomeOn = settings.metronomeEnabled;
       final tickDuration =
-          tickDurationOverride ?? pr_rules.tickDuration(cfg.tempo);
+          tickDurationOverride ??
+          (slowed
+              ? practiceTickDuration(cfg.tempo, practice.activeTempoPercent)
+              : pr_rules.tickDuration(cfg.tempo));
+      final countInTicks = practice.countInActive ? measureTicks : 0;
 
       final profileWindowEvents = playbackProfilingEnabled
           ? events
@@ -434,7 +452,7 @@ class SongwriterPlaybackNotifier extends Notifier<SongwriterPlaybackState> {
         measureTicks: measureTicks,
         startTick: profileStartTick,
         endTick: endTick,
-        metronome: metronomeOn,
+        metronome: metronomeOn || countInTicks > 0,
         defaultGuitarTone: settings.guitarTone,
       );
       final voicePrepare = _prepareVoices(
@@ -447,7 +465,11 @@ class SongwriterPlaybackNotifier extends Notifier<SongwriterPlaybackState> {
       final clipScheduleWatch = playbackProfilingEnabled
           ? (Stopwatch()..start())
           : null;
-      final scheduled = songwriterSchedulableAudioClips(project);
+      // Recorded audio cannot follow a practice tempo, so it stays silent.
+      final scheduled = [
+        for (final clip in songwriterSchedulableAudioClips(project))
+          if (!slowed) clip,
+      ];
       final clipScheduleDurationUs = clipScheduleWatch?.elapsedMicroseconds;
       if (clipScheduleDurationUs != null) {
         runTrace?.instant(
@@ -588,6 +610,26 @@ class SongwriterPlaybackNotifier extends Notifier<SongwriterPlaybackState> {
         eventIndex++;
       }
       var elapsedTicks = 0;
+      // Play-along count-in: one bar of clicks on the same clock, before the
+      // first tick of music.
+      for (var pre = 0; pre < countInTicks; pre++) {
+        if (pre > 0) await pacer.awaitBoundary(elapsedTicks);
+        if (_version != version) {
+          runTrace?.finish(arguments: {'result': 'stopped_during_count_in'});
+          return;
+        }
+        if (pre % beatTicks == 0) {
+          state = state.copyWith(
+            countInBeatsLeft: () => (countInTicks - pre) ~/ beatTicks,
+          );
+          unawaited(metronomeSink(accent: pre == 0));
+        }
+        elapsedTicks++;
+      }
+      final loopJumps = practiceLoopJumps(
+        project.sections,
+        measureTicks: measureTicks,
+      );
       int? lastDispatchedTick;
       int? lastTickDeadlineUs;
       int? lastTickObservedUs;
@@ -621,7 +663,10 @@ class SongwriterPlaybackNotifier extends Notifier<SongwriterPlaybackState> {
           dispatchErrorUs!.add(rawDispatchLateUs!);
           profileRun?.recordTickDispatchError(rawDispatchLateUs);
         }
-        state = state.copyWith(currentTick: () => tick);
+        state = state.copyWith(
+          currentTick: () => tick,
+          countInBeatsLeft: state.countInBeatsLeft == null ? null : () => null,
+        );
         if (metronomeOn && tick % beatTicks == 0) {
           unawaited(metronomeSink(accent: tick % measureTicks == 0));
         }
@@ -757,6 +802,20 @@ class SongwriterPlaybackNotifier extends Notifier<SongwriterPlaybackState> {
         }
         fireAudio(tick, elapsedTicks);
         elapsedTicks++;
+        // Play-along loop: at the end of a section pass, go back to its
+        // start. Read live, so the toggle works mid-run.
+        final loopStart = loopJumps[tick + 1];
+        if (loopStart != null &&
+            ref.read(songwriterPracticeProvider).loopActive) {
+          tick = loopStart - 1;
+          eventIndex = events.indexWhere((event) => event.tick >= loopStart);
+          if (eventIndex < 0) eventIndex = events.length;
+          for (final p in pendingAudioStops) {
+            unawaited(audioSink.stopClip(asset: p.$1));
+          }
+          pendingAudioStops.clear();
+          nextClip = 0;
+        }
       }
       if (_version != version) {
         runTrace?.finish(
@@ -857,6 +916,7 @@ class SongwriterPlaybackNotifier extends Notifier<SongwriterPlaybackState> {
     state = state.copyWith(
       status: SongwriterPlaybackStatus.idle,
       currentTick: () => null,
+      countInBeatsLeft: () => null,
     );
   }
 }

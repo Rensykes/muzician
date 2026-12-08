@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- Writer: **Play along** shows the chord being played and the next one, with the beats left before the change, on each section's Harmony instrument while the Writer plays, in a panel under the header or full screen. Practice options for the session: a one-bar count-in, 50–100 % tempo, a section loop and muting the chord lanes; none of them changes the project.
 - Writer: **Preview on Fretboard** / **Preview on Piano** in a chord bar's menu shows the bar's chord on its lane's instrument without leaving the Writer: the bar's own shape first, then other common voicings to step through, one chip per chord on bars with several chords, and a shortcut to open it in the instrument. Nothing in the bar changes.
 - Fretboard: **Shapes** in Voicings lists the moveable shapes for a chord type (E, A, D, C and G shapes, compact and power shapes, for all 17 chord types), each labelled with its root string and chord degrees. Tap one to place it at the chosen root, then slide it along the neck with ◀ ▶: the chord name follows. Shapes adapt to the tuning and capo.
 - Writer: **Import** in the Writer menu reads a `muzician-exchange` v1 file, validates it against the bundled schema, and creates a new project from it — no project needs to be open — with the file's tempo, key, sections and chords; sub-bar chords play on their own beats and keep the names and Roman numerals written in the file.

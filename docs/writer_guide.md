@@ -222,6 +222,46 @@ keep the current section in view. Press play/stop from the Writer header.
 (`flattenPlaybackEvents`, `chordMidiNotes`, `snapshotMidiNotes`,
 `activePositionForBar`), driven by `lib/store/songwriter_playback_store.dart`.
 
+### Play along
+
+**Play along** opens a panel under the Writer header that follows playback on
+each section's primary Harmony lane instrument, so you can play the chords
+yourself. It is a button beside Help in the header and an entry in the
+Writer menu; a narrow phone or a landscape phone has only the menu entry.
+
+- The **current** chord is drawn large — the shape the bar plays, as in
+  *Preview a bar's chord* — and the **next** one smaller beside it, with the
+  beats left before the change (**End** after the last chord). Sub-bar chords of
+  imported bars change on their own beats. Stopped, the panel shows the chord
+  Play will start on.
+- The title names the section and, when it repeats, the pass (`Verse 2/2`).
+- **Full screen** shows the same chords as large as the screen allows — side by
+  side in landscape, stacked in portrait — with the bar position, Play/Stop and
+  the practice options. Leaving full screen does not stop playback.
+
+Practice options apply only while play-along is open, last for the session and
+never change the project:
+
+- **Count-in** — one bar of metronome clicks before the music, counted down
+  over the current chord, even with the metronome off.
+- **Tempo** — 50 to 100 % of the project tempo, from the next Play. Below 100 %
+  recorded audio lanes stay silent, because a recording cannot follow the
+  slower tempo.
+- **Loop section** — at the end of the section pass being played, playback goes
+  back to its start, until you stop or turn the loop off.
+- **Mute chords** — silences the Harmony, Voicing and Guitar Strum lanes for the
+  run; drums, melody and audio keep playing. The lanes' own mute is untouched.
+
+On a phone the options are one row that scrolls sideways; on wider screens they
+sit in the panel's title row. The diagrams shrink on short screens so the
+Writer stays usable.
+
+**Code:** `lib/schema/rules/songwriter_play_along_rules.dart` (chord timeline,
+loop jumps, practice tempo, chord mute), `lib/store/songwriter_practice_store.dart`
+(the options), the count-in and loop in `startPlayback`
+(`lib/store/songwriter_playback_store.dart`), and the panel and full screen in
+`lib/features/songwriter/songwriter_play_along.dart`.
+
 ### Melody length, naming, reuse, and instrument performance
 
 At an empty bar, choose **Use existing pattern** to place another block linked

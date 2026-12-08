@@ -8,13 +8,18 @@ import 'package:flutter/material.dart';
 import '../../models/fretboard.dart';
 import '../../models/harmony_lane_instrument.dart';
 import '../../models/save_system.dart';
+import '../../models/songwriter.dart';
 import '../../schema/rules/fretboard_rules.dart' show tunings;
+import '../../schema/rules/save_system_rules.dart' show resolveSaveInProject;
 import '../../schema/rules/songwriter_chord_preview_rules.dart';
+import '../../schema/rules/songwriter_playback_rules.dart'
+    show chordMidiNotes, chordSegmentMidiNotes, snapshotMidiNotes;
 import '../../theme/studio_theme.dart';
 import '../../ui/core/muzician_dialog.dart';
 import '../../utils/note_utils.dart';
 import '../fretboard/chord_diagram.dart';
 import '../piano/piano_chord_diagram.dart';
+import 'songwriter_block_preview.dart' show writerSaveEntryForBlock;
 
 /// One chord of a bar, as the preview shows it.
 class ChordPreviewChord {
@@ -46,6 +51,173 @@ class ChordPreviewChord {
 
   /// Opens the chord in its instrument screen; null hides the action.
   final VoidCallback? onOpen;
+}
+
+/// The chord a whole Writer bar plays, for the preview on [instrument]. Its
+/// Harmony save's native shape is the bar's shape when the save is for that
+/// instrument; [onEdit] opens it there.
+ChordPreviewChord previewChordForBlock({
+  required SongBlock block,
+  required SaveSystemState saveState,
+  required HarmonyLaneInstrument instrument,
+  required NoteSpelling spelling,
+  ValueChanged<SaveEntry>? onEdit,
+}) {
+  final entry = writerSaveEntryForBlock(saveState, block);
+  final save = entry?.snapshot;
+  final label = displayChordSymbol(
+    block.chordSymbol,
+    block.chordRootPc,
+    block.chordQuality,
+    spelling,
+  );
+  final root = _rootName(block.chordRootPc);
+  if (save is HarmonyChordSnapshot && save.harmonyInstrument == instrument) {
+    return ChordPreviewChord(
+      label: label ?? entry!.name,
+      root: root,
+      quality: block.chordQuality,
+      native: save.instrumentState,
+      barMidis: snapshotMidiNotes(save.instrumentState),
+      onOpen: onEdit == null ? null : () => onEdit(entry!),
+    );
+  }
+  return ChordPreviewChord(
+    label: label ?? 'Harmony',
+    root: root,
+    quality: block.chordQuality,
+    barMidis: chordMidiNotes(block),
+  );
+}
+
+/// One sub-bar chord of an imported bar, for the preview on [instrument]: its
+/// library shape for that instrument when there is one, which [onShow] opens.
+ChordPreviewChord previewChordForSegment({
+  required SongBlock block,
+  required ChordSegment segment,
+  required SaveSystemState saveState,
+  required HarmonyLaneInstrument instrument,
+  required NoteSpelling spelling,
+  required SongwriterConfig config,
+  ValueChanged<SaveEntry>? onShow,
+}) {
+  final save = librarySavesForSegment(
+    saveState,
+    segment,
+  ).where((save) => save.instrument == instrument).firstOrNull;
+  final native =
+      (save?.entry.snapshot as HarmonyChordSnapshot?)?.instrumentState;
+  return ChordPreviewChord(
+    label:
+        displayChordSymbol(
+          segment.chordSymbol,
+          segment.chordRootPc,
+          segment.chordQuality,
+          spelling,
+        ) ??
+        save?.entry.name ??
+        'Chord',
+    position: segmentPositionLabel(block, segment, config),
+    root: _rootName(segment.chordRootPc),
+    quality: segment.chordQuality,
+    native: native,
+    barMidis: native == null
+        ? chordSegmentMidiNotes(segment)
+        : snapshotMidiNotes(native),
+    onOpen: save == null || onShow == null ? null : () => onShow(save.entry),
+  );
+}
+
+String? _rootName(int? pc) => pc == null ? null : chromaticNotes[pc % 12];
+
+/// The Harmony library saves of a sub-bar chord that still resolve in the
+/// selected project, Fretboard before Piano.
+List<({HarmonyLaneInstrument instrument, SaveEntry entry})>
+librarySavesForSegment(SaveSystemState state, ChordSegment segment) {
+  final projectId = state.selectedProjectId;
+  if (projectId == null) return const [];
+  final found = [
+    for (final saveId in {...segment.librarySaveIds, ?segment.saveId})
+      if (resolveSaveInProject(state, projectId, saveId) case final entry?)
+        if (entry.snapshot case final HarmonyChordSnapshot snapshot)
+          (instrument: snapshot.harmonyInstrument, entry: entry),
+  ];
+  return [
+    for (final instrument in HarmonyLaneInstrument.values)
+      ...found.where((save) => save.instrument == instrument).take(1),
+  ];
+}
+
+/// Where a sub-bar chord starts, as the section's bar and the beat in it:
+/// `bar 1, beat 3`, or `beat 2.5` for an off-beat chord.
+String segmentPositionLabel(
+  SongBlock block,
+  ChordSegment segment,
+  SongwriterConfig config,
+) {
+  final bar = block.startBar + segment.startTick ~/ config.measureTicks + 1;
+  final beat =
+      (segment.startTick % config.measureTicks) / config.ticksPerBeat + 1;
+  final beatLabel = beat == beat.roundToDouble()
+      ? beat.toInt().toString()
+      : beat.toStringAsFixed(2).replaceFirst(RegExp(r'0+$'), '');
+  return 'bar $bar, beat $beatLabel';
+}
+
+/// A Writer chord symbol in the Sharps/Flats preference; literal names pass
+/// through unchanged.
+String? displayChordSymbol(
+  String? symbol,
+  int? rootPc,
+  String? quality,
+  NoteSpelling spelling,
+) {
+  if (symbol == null) return null;
+  return formatRecognizedChordLabel(
+    symbol: symbol,
+    rootPc: rootPc ?? -1,
+    quality: quality ?? '',
+    spelling: spelling,
+  );
+}
+
+/// One diagram of the preview with its caption and, for the fretboard, its
+/// notes from the low string up.
+typedef ChordPreviewView = ({Widget diagram, String caption, String? notes});
+
+/// The bar's own shape of [chord] on [instrument] (or its first alternative),
+/// as play-along draws it; null when there is nothing to draw.
+ChordPreviewView? chordPreviewBarView({
+  required ChordPreviewChord chord,
+  required HarmonyLaneInstrument instrument,
+  required NoteSpelling spelling,
+  required TuningName tuning,
+  required int capo,
+  required int numFrets,
+}) {
+  if (instrument == HarmonyLaneInstrument.piano) {
+    final shapes = pianoPreviewShapes(
+      barMidis: chord.barMidis,
+      root: chord.root,
+      quality: chord.quality,
+    );
+    return shapes.isEmpty
+        ? null
+        : chordPreviewPianoView(chord, shapes.first, spelling);
+  }
+  final shapes = fretboardPreviewShapes(
+    native: chord.native is FretboardSnapshot
+        ? chord.native as FretboardSnapshot
+        : null,
+    root: chord.root,
+    quality: chord.quality,
+    tuning: tuning,
+    capo: capo,
+    numFrets: numFrets,
+  );
+  return shapes.isEmpty
+      ? null
+      : chordPreviewFretboardView(chord, shapes.first, spelling);
 }
 
 /// Shows [chords] on [instrument] in a dialog that stays open until the user
@@ -140,22 +312,25 @@ class _ChordPreviewDialogState extends State<ChordPreviewDialog> {
     setState(() => _shape = (_shape + delta) % count);
   }
 
-  String _note(int midi) => formatRootChoiceLabel(
-    chromaticNotes[midi % 12],
-    spelling: widget.spelling,
-  );
-
   @override
   Widget build(BuildContext context) {
     final palette = StudioPalette.of(context);
     final chord = widget.chords[_chord];
     final count = _shapeCount(_chord);
     final instrumentName = _isPiano ? 'Piano' : 'Fretboard';
-    final (diagram, caption, notes) = count == 0
-        ? (null, null, null)
+    final view = count == 0
+        ? null
         : _isPiano
-        ? _pianoView(chord, _pianoShapes(_chord)[_shape])
-        : _fretboardView(chord, _fretboardShapes(_chord)[_shape]);
+        ? chordPreviewPianoView(
+            chord,
+            _pianoShapes(_chord)[_shape],
+            widget.spelling,
+          )
+        : chordPreviewFretboardView(
+            chord,
+            _fretboardShapes(_chord)[_shape],
+            widget.spelling,
+          );
 
     return MuzicianDialog(
       key: const Key('chordPreviewDialog'),
@@ -192,7 +367,7 @@ class _ChordPreviewDialogState extends State<ChordPreviewDialog> {
                 ),
                 const SizedBox(height: 12),
               ],
-              if (diagram == null)
+              if (view == null)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 24),
                   child: Text(
@@ -205,7 +380,7 @@ class _ChordPreviewDialogState extends State<ChordPreviewDialog> {
               else ...[
                 SizedBox(
                   height: _isPiano ? 150 : 190,
-                  child: FittedBox(child: diagram),
+                  child: FittedBox(child: view.diagram),
                 ),
                 const SizedBox(height: 8),
                 Row(
@@ -220,7 +395,7 @@ class _ChordPreviewDialogState extends State<ChordPreviewDialog> {
                       child: Column(
                         children: [
                           Text(
-                            caption!,
+                            view.caption,
                             key: const Key('chordPreviewCaption'),
                             textAlign: TextAlign.center,
                             style: TextStyle(
@@ -247,7 +422,7 @@ class _ChordPreviewDialogState extends State<ChordPreviewDialog> {
                     ),
                   ],
                 ),
-                if (notes != null)
+                if (view.notes case final notes?)
                   Text(
                     notes,
                     key: const Key('chordPreviewNotes'),
@@ -281,75 +456,83 @@ class _ChordPreviewDialogState extends State<ChordPreviewDialog> {
       ],
     );
   }
-
-  (Widget, String, String?) _fretboardView(
-    ChordPreviewChord chord,
-    FretboardPreviewShape shape,
-  ) {
-    final strings = tunings[shape.tuning]!.strings;
-    final capo = shape.capo;
-    // The diagram draws an open nut: show the capo as that nut, as the
-    // Fretboard voicing cards do.
-    final diagram = ChordDiagram(
-      voicing: ChordVoicing(
-        positions: [
-          for (final fret in shape.voicing.positions)
-            fret == null ? null : fret - capo,
-        ],
-        baseFret: shape.voicing.baseFret > capo
-            ? shape.voicing.baseFret - capo
-            : 0,
-      ),
-      rootNote: chord.root == null ? null : toSharp(chord.root!),
-      openNotes: [
-        for (final string in strings)
-          chromaticNotes[(string.midiNote + capo) % 12],
-      ],
-      isSelected: shape.fromBar,
-      onPress: () {},
-      labels: fretboardPreviewLabels(
-        shape,
-        root: chord.root,
-        quality: chord.quality,
-      ),
-    );
-    // Read like the diagram: a shape that reaches the nut (or the capo) with
-    // open strings is in open position, anything else starts at its fret.
-    final reachesNut = shape.voicing.baseFret <= capo + 1;
-    final where = reachesNut && shape.voicing.positions.contains(capo)
-        ? (capo == 0 ? 'open position' : 'open at capo $capo')
-        : 'fret ${shape.voicing.baseFret}';
-    final caption = shape.fromBar ? 'This bar · $where' : 'Voicing · $where';
-    final midis = [
-      for (var index = strings.length - 1; index >= 0; index--)
-        if (index < shape.voicing.positions.length)
-          if (shape.voicing.positions[index] case final fret?)
-            strings[index].midiNote + fret,
-    ];
-    return (diagram, caption, midis.map(_note).join(' '));
-  }
-
-  /// The keyboard card already lists the notes, so no separate notes line.
-  (Widget, String, String?) _pianoView(
-    ChordPreviewChord chord,
-    PianoPreviewShape shape,
-  ) {
-    final noteLabels = shape.midis.map(_note).toList();
-    final diagram = PianoChordDiagram(
-      midis: shape.midis,
-      rootPc: chord.root == null ? null : noteToPC[toSharp(chord.root!)],
-      label: chord.label,
-      noteLabels: noteLabels,
-      isSelected: shape.fromBar,
-      onPress: () {},
-    );
-    final bass = formatMidiNoteLabel(
-      shape.midis.first,
-      spelling: widget.spelling,
-    );
-    final caption = shape.fromBar
-        ? 'This bar · $bass'
-        : '${shape.inversion == 0 ? 'Root position' : 'Inversion ${shape.inversion}'} · $bass';
-    return (diagram, caption, null);
-  }
 }
+
+/// [shape] of [chord] as a fretboard diagram, with its caption and notes.
+ChordPreviewView chordPreviewFretboardView(
+  ChordPreviewChord chord,
+  FretboardPreviewShape shape,
+  NoteSpelling spelling,
+) {
+  final strings = tunings[shape.tuning]!.strings;
+  final capo = shape.capo;
+  // The diagram draws an open nut: show the capo as that nut, as the
+  // Fretboard voicing cards do.
+  final diagram = ChordDiagram(
+    voicing: ChordVoicing(
+      positions: [
+        for (final fret in shape.voicing.positions)
+          fret == null ? null : fret - capo,
+      ],
+      baseFret: shape.voicing.baseFret > capo
+          ? shape.voicing.baseFret - capo
+          : 0,
+    ),
+    rootNote: chord.root == null ? null : toSharp(chord.root!),
+    openNotes: [
+      for (final string in strings)
+        chromaticNotes[(string.midiNote + capo) % 12],
+    ],
+    isSelected: shape.fromBar,
+    onPress: () {},
+    labels: fretboardPreviewLabels(
+      shape,
+      root: chord.root,
+      quality: chord.quality,
+    ),
+  );
+  // Read like the diagram: a shape that reaches the nut (or the capo) with
+  // open strings is in open position, anything else starts at its fret.
+  final reachesNut = shape.voicing.baseFret <= capo + 1;
+  final where = reachesNut && shape.voicing.positions.contains(capo)
+      ? (capo == 0 ? 'open position' : 'open at capo $capo')
+      : 'fret ${shape.voicing.baseFret}';
+  final caption = shape.fromBar ? 'This bar · $where' : 'Voicing · $where';
+  final midis = [
+    for (var index = strings.length - 1; index >= 0; index--)
+      if (index < shape.voicing.positions.length)
+        if (shape.voicing.positions[index] case final fret?)
+          strings[index].midiNote + fret,
+  ];
+  return (
+    diagram: diagram,
+    caption: caption,
+    notes: midis.map((m) => _noteName(m, spelling)).join(' '),
+  );
+}
+
+/// [shape] of [chord] as a keyboard card with its caption; the card already
+/// lists the notes, so there is no separate notes line.
+ChordPreviewView chordPreviewPianoView(
+  ChordPreviewChord chord,
+  PianoPreviewShape shape,
+  NoteSpelling spelling,
+) {
+  final noteLabels = [for (final m in shape.midis) _noteName(m, spelling)];
+  final diagram = PianoChordDiagram(
+    midis: shape.midis,
+    rootPc: chord.root == null ? null : noteToPC[toSharp(chord.root!)],
+    label: chord.label,
+    noteLabels: noteLabels,
+    isSelected: shape.fromBar,
+    onPress: () {},
+  );
+  final bass = formatMidiNoteLabel(shape.midis.first, spelling: spelling);
+  final caption = shape.fromBar
+      ? 'This bar · $bass'
+      : '${shape.inversion == 0 ? 'Root position' : 'Inversion ${shape.inversion}'} · $bass';
+  return (diagram: diagram, caption: caption, notes: null);
+}
+
+String _noteName(int midi, NoteSpelling spelling) =>
+    formatRootChoiceLabel(chromaticNotes[midi % 12], spelling: spelling);
