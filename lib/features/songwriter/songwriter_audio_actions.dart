@@ -3,6 +3,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import '../../theme/studio_theme.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/arrangement_content.dart' show AudioAsset;
@@ -122,30 +123,67 @@ Future<void> showSongwriterAudioPicker(
         final file = picked?.files.isNotEmpty == true
             ? picked!.files.first
             : null;
-        final path = file?.path;
-        if (file == null || path == null) return;
-        final repo = ref.read(songwriterAudioRepositoryProvider);
-        int? durationMs;
-        final ext = file.name.split('.').last.toLowerCase();
-        if (ext != 'wav') {
-          final probe = AudioPlayer();
-          try {
-            await probe.setSource(DeviceFileSource(path));
-            durationMs = (await probe.getDuration())?.inMilliseconds;
-          } catch (_) {
-            // leave null; repository falls back to 0
-          } finally {
-            await probe.dispose();
-          }
-        }
-        final asset = await repo.importExternalFile(
-          sourcePath: path,
-          sourceLabel: file.name,
-          explicitDurationMs: durationMs,
+        if (file == null) return;
+        final asset = await importPickedAudioFile(
+          ref.read(songwriterAudioRepositoryProvider),
+          file,
         );
+        if (asset == null) return;
         _commit(ref, sectionId, laneId, startBar, sectionLengthBars, asset);
       },
     ),
+  );
+}
+
+/// Probes the length of a compressed clip; null when it cannot be read.
+typedef AudioDurationProbe = Future<int?> Function(Source source);
+
+Future<int?> _probeDurationMs(Source source) async {
+  final probe = AudioPlayer();
+  try {
+    await probe.setSource(source);
+    return (await probe.getDuration())?.inMilliseconds;
+  } catch (_) {
+    return null; // the repository falls back to 0
+  } finally {
+    await probe.dispose();
+  }
+}
+
+/// Stores a file chosen with the picker and returns its asset, or null when
+/// the pick carries neither bytes nor a readable path.
+///
+/// The web picker returns bytes (`withData`) and only a `blob:` URL as `path`,
+/// which `dart:io` cannot read and which has no extension, so bytes win
+/// whenever they are present; native pickers return a path.
+Future<AudioAsset?> importPickedAudioFile(
+  AudioRepository repo,
+  PlatformFile file, {
+  AudioDurationProbe probeDuration = _probeDurationMs,
+}) async {
+  final bytes = file.bytes;
+  final path = bytes == null && !kIsWeb ? file.path : null;
+  if (bytes == null && path == null) return null;
+  final ext = file.name.split('.').last.toLowerCase();
+  int? durationMs;
+  if (ext != 'wav') {
+    durationMs = await probeDuration(
+      bytes != null
+          ? BytesSource(bytes, mimeType: audioMimeType(ext))
+          : DeviceFileSource(path!),
+    );
+  }
+  if (bytes != null) {
+    return repo.importExternalBytes(
+      bytes: bytes,
+      sourceLabel: file.name,
+      explicitDurationMs: durationMs,
+    );
+  }
+  return repo.importExternalFile(
+    sourcePath: path!,
+    sourceLabel: file.name,
+    explicitDurationMs: durationMs,
   );
 }
 
