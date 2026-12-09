@@ -1,7 +1,7 @@
 /// TuningSelector – category tabs + horizontal tuning pill selector.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../models/fretboard.dart';
 import '../../schema/rules/fretboard_rules.dart';

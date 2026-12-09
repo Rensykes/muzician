@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:muzician/models/app_theme_variant.dart';
 import 'package:muzician/theme/studio_theme.dart';
@@ -37,6 +37,17 @@ void main() {
       expect(palette.isStudio, isTrue);
     });
   }
+
+  test(
+    'dialogs and sheets keep the black54 scrim material_ui would lighten',
+    () {
+      for (final variant in AppThemeVariant.values) {
+        final theme = StudioTheme.data(variant);
+        expect(theme.dialogTheme.barrierColor, Colors.black54);
+        expect(theme.bottomSheetTheme.modalBarrierColor, Colors.black54);
+      }
+    },
+  );
 
   test('palette copy and interpolation leave canonical constants intact', () {
     final colors = <Color>[Colors.red, Colors.red, Colors.red, Colors.red];

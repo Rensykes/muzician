@@ -2,7 +2,7 @@
 /// voicing's keys highlighted. Piano analogue of the fretboard [ChordDiagram].
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../theme/studio_theme.dart';
 
 const double _kbW = 126;

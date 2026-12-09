@@ -1,7 +1,7 @@
 /// Shared "outside the key" confirmation dialog used by both fretboard and piano.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'muzician_dialog.dart';
 
 /// Carries the dialog result: whether the user confirmed and whether they want

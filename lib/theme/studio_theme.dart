@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../models/app_theme_variant.dart';
 import 'muzician_theme.dart';
@@ -244,6 +244,7 @@ abstract final class StudioTheme {
       ),
       dialogTheme: DialogThemeData(
         backgroundColor: p.dialogBg,
+        barrierColor: Colors.black54,
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
@@ -262,6 +263,7 @@ abstract final class StudioTheme {
       ),
       bottomSheetTheme: BottomSheetThemeData(
         backgroundColor: p.dialogBg,
+        modalBarrierColor: Colors.black54,
         surfaceTintColor: Colors.transparent,
       ),
       inputDecorationTheme: InputDecorationTheme(

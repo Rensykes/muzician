@@ -1,9 +1,12 @@
 /// Compact palette-aware notifications.
 library;
 
-import 'package:awesome_snackbar_content/awesome_snackbar_content.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+
 import '../theme/studio_theme.dart';
+
+/// Kind of a notification: picks its accent color and icon.
+enum ContentType { help, failure, success, warning }
 
 /// Shows a scoped floating notification with an optional action.
 ///
@@ -34,13 +37,6 @@ void showGlassSnackbar(
       ),
       duration: duration,
       dismissDirection: DismissDirection.horizontal,
-      action: !isStudio && actionLabel != null && onAction != null
-          ? SnackBarAction(
-              label: actionLabel,
-              textColor: StudioPalette.of(context).sky,
-              onPressed: onAction,
-            )
-          : null,
       content: StudioRouteTheme(
         isStudio: isStudio,
         child: _SnackbarBody(
@@ -72,13 +68,6 @@ class _SnackbarBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = StudioPalette.of(context);
-    if (!p.isStudio) {
-      return AwesomeSnackbarContent(
-        title: title,
-        message: message,
-        contentType: contentType,
-      );
-    }
     final (color, icon) = contentType == ContentType.failure
         ? (p.red, Icons.error_outline)
         : contentType == ContentType.warning

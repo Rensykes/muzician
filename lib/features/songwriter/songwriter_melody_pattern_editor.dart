@@ -1,7 +1,7 @@
 /// Isolated Piano Roll editor host for one Writer melody pattern.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/piano_roll.dart';

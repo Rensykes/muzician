@@ -1,6 +1,6 @@
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../schema/rules/save_system_rules.dart' show isValidSaveName;
 import '../../theme/studio_theme.dart';

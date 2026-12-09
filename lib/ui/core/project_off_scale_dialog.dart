@@ -5,7 +5,7 @@
 ///   - cancel and stay inside the project (note is not added).
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../theme/studio_theme.dart';
 import 'muzician_dialog.dart';
 
