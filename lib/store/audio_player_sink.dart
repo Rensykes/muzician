@@ -7,9 +7,9 @@
 library;
 
 import 'dart:async';
-import 'dart:io';
 
 import 'package:audioplayers/audioplayers.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import '../models/arrangement_content.dart';
 import '../utils/playback_profiling.dart';
@@ -67,6 +67,22 @@ class AudioPlayersClipSink implements AudioClipSink {
   /// platform call while the value is unchanged (0.0 for unpanned lanes).
   final Map<String, double> _balanceByAsset = {};
 
+  /// The player source for [asset], or null when its audio is missing.
+  ///
+  /// Native clips are files; the web repository keeps bytes in memory, which
+  /// audioplayers plays through a data URI.
+  @visibleForTesting
+  Future<Source?> sourceFor(AudioAsset asset) async {
+    if (repository.isInMemory) {
+      final bytes = await repository.readAssetBytes(asset.id, asset.format);
+      if (bytes == null) return null;
+      return BytesSource(bytes, mimeType: audioMimeType(asset.format));
+    }
+    final file = await repository.resolvePath(asset.id, asset.format);
+    if (!file.existsSync()) return null;
+    return DeviceFileSource(file.path);
+  }
+
   @override
   Future<void> prepare(Iterable<AudioAsset> assets) async {
     final prepareTrace = playbackProfilingEnabled
@@ -83,19 +99,17 @@ class AudioPlayersClipSink implements AudioClipSink {
                 arguments: {'asset_id': asset.id, 'format': asset.format},
               )
             : null;
-        final File file;
-        final bool fileExists;
+        final Source? source;
         try {
-          file = await repository.resolvePath(asset.id, asset.format);
-          fileExists = file.existsSync();
+          source = await sourceFor(asset);
           pathTrace?.finish(
-            arguments: {'outcome': 'path_resolved', 'exists': fileExists},
+            arguments: {'outcome': 'path_resolved', 'exists': source != null},
           );
         } catch (error) {
           pathTrace?.finishError(error, stage: 'resolve_path');
           rethrow;
         }
-        if (!fileExists) continue;
+        if (source == null) continue;
         final wasPrepared =
             playbackProfilingEnabled && _players.containsKey(asset.id);
         final player = _players.putIfAbsent(asset.id, () {
@@ -118,7 +132,7 @@ class AudioPlayersClipSink implements AudioClipSink {
               )
             : null;
         try {
-          await player.setSource(DeviceFileSource(file.path));
+          await player.setSource(source);
           await player.pause();
           sourceTrace?.finish(
             arguments: {'outcome': 'source_ready_and_paused'},
@@ -167,8 +181,8 @@ class AudioPlayersClipSink implements AudioClipSink {
       if (player == null) {
         // Lazy fall-back path: a clip was added after [prepare] (e.g. the user
         // imported during playback).  Load + bind now.
-        final file = await repository.resolvePath(asset.id, asset.format);
-        if (!file.existsSync()) {
+        final source = await sourceFor(asset);
+        if (source == null) {
           startTrace?.finish(arguments: {'outcome': 'skipped_missing_file'});
           return;
         }
@@ -184,7 +198,7 @@ class AudioPlayersClipSink implements AudioClipSink {
               )
             : null;
         try {
-          await player.setSource(DeviceFileSource(file.path));
+          await player.setSource(source);
           sourceTrace?.finish(arguments: {'outcome': 'source_ready'});
         } catch (error) {
           sourceTrace?.finishError(error, stage: 'lazy_set_source');

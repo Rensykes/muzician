@@ -521,6 +521,13 @@ cross-origin`, Firestore is fetched with CORS. On iOS
 before SoLoud starts, so the session activates as playback. Recorded audio
 clips keep `audioplayers`. A Dart build hook compiles the native mixer, with
 the Xiph codecs off (`hooks.user_defines` in `pubspec.yaml`).
+Audio clips are stored by `AudioRepository` (`lib/store/audio_repository.dart`):
+one file per clip natively, and in memory on the web, where `dart:io` and
+`path_provider` do not exist, so web clips last for the browser session and a
+reload leaves their blocks silent. The web file picker returns bytes (`withData`)
+and a `blob:` URL as `path`; **Import audio file** reads the bytes
+(`importPickedAudioFile`, `importExternalBytes`) and the clip sink plays
+in-memory clips with a `BytesSource`.
 Preparation is best effort (a failure falls back to lazy synthesis)
 and Stop during it aborts through `_version`. The drum audition loop prepares its
 lanes the same way. Override the sink in tests so they need no audio.

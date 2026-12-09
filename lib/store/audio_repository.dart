@@ -1,13 +1,18 @@
-/// Filesystem-backed repository for audio clip files.
+/// Repository for audio clip bytes.
 ///
-/// All disk I/O for audio clips lives here.  Other layers refer to assets by
-/// id; this class is the only place that converts an id into a real `File`.
+/// All storage for audio clips lives here.  Other layers refer to assets by
+/// id; this class is the only place that converts an id into stored bytes.
+/// Native platforms keep one file per clip under the app documents directory.
+/// The web has no filesystem (`dart:io` and `path_provider` do not work
+/// there), so clips live in memory for the browser session; reloading the page
+/// drops them while the project still lists their assets.
 library;
 
 import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -16,6 +21,14 @@ import 'package:uuid/uuid.dart';
 import '../models/arrangement_content.dart';
 import '../schema/rules/audio_rules.dart';
 import '../utils/wav_writer.dart';
+
+/// MIME type for a stored clip [format] (`wav`, `mp3`, `m4a`).
+String audioMimeType(String format) => switch (format) {
+  'wav' => 'audio/wav',
+  'mp3' => 'audio/mpeg',
+  'm4a' => 'audio/mp4',
+  _ => 'application/octet-stream',
+};
 
 class ReconcileResult {
   final List<String> deletedAssetIds;
@@ -28,13 +41,42 @@ class AudioRepository {
   final Uuid _uuid;
   Directory? _rootCache;
 
-  AudioRepository._({Directory? root, String? subdir, Uuid? uuid})
-    : _rootOverride = root,
-      _subdir = subdir ?? 'writer_audio',
-      _uuid = uuid ?? const Uuid();
+  /// Clip bytes keyed by `<assetId>.<format>`; null on the file backend.
+  final Map<String, Uint8List>? _memory;
 
+  AudioRepository._({
+    Directory? root,
+    String? subdir,
+    Uuid? uuid,
+    bool inMemory = false,
+  }) : _rootOverride = root,
+       _subdir = subdir ?? 'writer_audio',
+       _uuid = uuid ?? const Uuid(),
+       _memory = inMemory ? <String, Uint8List>{} : null;
+
+  /// File backend on native platforms, in-memory backend on the web.
   factory AudioRepository.production({String? subdir}) =>
-      AudioRepository._(subdir: subdir);
+      AudioRepository._(subdir: subdir, inMemory: kIsWeb);
+
+  /// Session-only backend with no filesystem; used on the web and in tests.
+  factory AudioRepository.inMemory({String? subdir}) =>
+      AudioRepository._(subdir: subdir, inMemory: true);
+
+  /// True when clips are held in memory instead of files, so players must be
+  /// fed bytes ([readAssetBytes]) rather than a path ([resolvePath]).
+  bool get isInMemory => _memory != null;
+
+  static String _key(String assetId, String format) => '$assetId.$format';
+
+  Future<void> _write(String assetId, String format, Uint8List bytes) async {
+    final memory = _memory;
+    if (memory != null) {
+      memory[_key(assetId, format)] = Uint8List.fromList(bytes);
+      return;
+    }
+    final file = await resolvePath(assetId, format);
+    await file.writeAsBytes(bytes, flush: true);
+  }
 
   /// Test factory: bypasses `path_provider` by pinning the root directory.
   factory AudioRepository.testWith({
@@ -58,7 +100,11 @@ class AudioRepository {
     return dir;
   }
 
+  /// File location of a clip. Unsupported on the in-memory backend.
   Future<File> resolvePath(String assetId, String format) async {
+    if (isInMemory) {
+      throw UnsupportedError('In-memory audio has no file path');
+    }
     final root = await _root();
     return File(p.join(root.path, '$assetId.$format'));
   }
@@ -68,8 +114,7 @@ class AudioRepository {
     final samples = extractInt16Samples(wavBytes);
     final peaks = computePeaksFromInt16(samples);
     final id = _uuid.v4();
-    final file = await resolvePath(id, 'wav');
-    await file.writeAsBytes(wavBytes, flush: true);
+    await _write(id, 'wav', wavBytes);
 
     return AudioAsset(
       id: id,
@@ -89,21 +134,44 @@ class AudioRepository {
   /// via [explicitDurationMs] (probed through `audioplayers`), and peaks are
   /// left empty in v1 (waveform renders as a flat band until a later spec
   /// adds decompressed peak computation).
+  ///
+  /// Reads [sourcePath] through `dart:io`, so it is native-only; the web picks
+  /// bytes and uses [importExternalBytes].
   Future<AudioAsset> importExternalFile({
     required String sourcePath,
     required String sourceLabel,
     required int? explicitDurationMs,
   }) async {
     final ext = p.extension(sourcePath).replaceFirst('.', '').toLowerCase();
-    if (!const {'wav', 'mp3', 'm4a'}.contains(ext)) {
-      throw UnsupportedError('Unsupported audio extension: $ext');
-    }
+    _checkExtension(ext);
+    final bytes = await File(sourcePath).readAsBytes();
+    return importExternalBytes(
+      bytes: bytes,
+      sourceLabel: sourceLabel,
+      explicitDurationMs: explicitDurationMs,
+      extension: ext,
+    );
+  }
 
+  /// Stores already-read audio bytes (the web file picker returns bytes, not a
+  /// readable path). The format comes from [extension], or from the extension
+  /// of [sourceLabel] (the picked file name) when it is omitted.
+  Future<AudioAsset> importExternalBytes({
+    required Uint8List bytes,
+    required String sourceLabel,
+    required int? explicitDurationMs,
+    String? extension,
+  }) async {
+    final ext = (extension ?? p.extension(sourceLabel))
+        .replaceFirst('.', '')
+        .toLowerCase();
+    _checkExtension(ext);
+
+    // A fresh, zero-offset copy: picker bytes can be a view at an odd offset,
+    // which `asInt16List` in [extractInt16Samples] rejects.
+    final data = Uint8List.fromList(bytes);
     final id = _uuid.v4();
-    final dest = await resolvePath(id, ext);
-    final source = File(sourcePath);
-    final bytes = await source.readAsBytes();
-    await dest.writeAsBytes(bytes, flush: true);
+    await _write(id, ext, data);
 
     int durationMs;
     int sampleRate;
@@ -111,11 +179,11 @@ class AudioRepository {
     List<int> peaks;
 
     if (ext == 'wav') {
-      final header = parseWavHeader(bytes);
+      final header = parseWavHeader(data);
       durationMs = header.durationMs;
       sampleRate = header.sampleRate;
       channels = header.channels;
-      final samples = extractInt16Samples(bytes);
+      final samples = extractInt16Samples(data);
       peaks = computePeaksFromInt16(samples);
     } else {
       durationMs = explicitDurationMs ?? 0;
@@ -135,9 +203,22 @@ class AudioRepository {
     );
   }
 
+  static void _checkExtension(String ext) {
+    if (!const {'wav', 'mp3', 'm4a'}.contains(ext)) {
+      throw UnsupportedError('Unsupported audio extension: $ext');
+    }
+  }
+
   Future<void> delete(String assetId) async {
-    final root = await _root();
     const candidates = <String>['wav', 'mp3', 'm4a'];
+    final memory = _memory;
+    if (memory != null) {
+      for (final fmt in candidates) {
+        memory.remove(_key(assetId, fmt));
+      }
+      return;
+    }
+    final root = await _root();
     for (final fmt in candidates) {
       final file = File(p.join(root.path, '$assetId.$fmt'));
       if (file.existsSync()) {
@@ -153,6 +234,18 @@ class AudioRepository {
   Future<ReconcileResult> reconcileOrphans({
     required Set<String> referencedAssetIds,
   }) async {
+    final memory = _memory;
+    if (memory != null) {
+      final deleted = <String>[];
+      for (final key in memory.keys.toList()) {
+        final base = p.basenameWithoutExtension(key);
+        if (!referencedAssetIds.contains(base)) {
+          memory.remove(key);
+          deleted.add(base);
+        }
+      }
+      return ReconcileResult(deleted);
+    }
     final root = await _root();
     final files = root.listSync().whereType<File>();
     final deleted = <String>[];
@@ -171,15 +264,16 @@ class AudioRepository {
   }
 
   Future<Int16List> readInt16Samples(String assetId, String format) async {
-    final file = await resolvePath(assetId, format);
-    if (!file.existsSync()) return Int16List(0);
-    final bytes = await file.readAsBytes();
+    final bytes = await readAssetBytes(assetId, format);
+    if (bytes == null) return Int16List(0);
     return extractInt16Samples(bytes);
   }
 
   /// Reads the exact original bytes for mixdown preflight or bundle export.
   /// Returns null when the referenced source file is missing.
   Future<Uint8List?> readAssetBytes(String assetId, String format) async {
+    final memory = _memory;
+    if (memory != null) return memory[_key(assetId, format)];
     final file = await resolvePath(assetId, format);
     if (!file.existsSync()) return null;
     return file.readAsBytes();
