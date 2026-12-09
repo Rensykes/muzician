@@ -3,7 +3,7 @@ library;
 
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -28,7 +28,6 @@ import '../../store/settings_store.dart';
 import '../../ui/core/coach_overlay.dart';
 import '../../ui/glass_snackbar.dart';
 import '../../utils/note_utils.dart';
-import 'package:awesome_snackbar_content/awesome_snackbar_content.dart';
 import 'songwriter_block_preview.dart';
 import 'songwriter_coach_steps.dart';
 import 'songwriter_playhead.dart';

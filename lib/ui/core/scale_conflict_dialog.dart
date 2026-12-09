@@ -1,7 +1,7 @@
 /// Shared "notes outside the key" conflict dialog used by scale pickers.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'muzician_dialog.dart';
 
 class ScaleConflictDialog extends StatelessWidget {

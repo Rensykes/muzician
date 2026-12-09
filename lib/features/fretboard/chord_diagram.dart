@@ -1,7 +1,7 @@
 /// ChordDiagram – compact CustomPainter chord diagram showing 6 strings × 4 frets.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../models/fretboard.dart';
 import '../../theme/studio_theme.dart';
 

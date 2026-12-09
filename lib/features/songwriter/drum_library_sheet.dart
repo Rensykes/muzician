@@ -1,7 +1,7 @@
 /// Picker for the built-in drum [drumPresets] library, grouped by category.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../schema/rules/drum_presets.dart';
 import '../../theme/studio_theme.dart';

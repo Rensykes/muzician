@@ -1,5 +1,4 @@
-import 'package:awesome_snackbar_content/awesome_snackbar_content.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:muzician/features/_mockup_shell.dart';
@@ -188,6 +187,32 @@ void main() {
     },
   );
 
+  testWidgets('original-theme notification shows its card and action', (
+    tester,
+  ) async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(container: container, child: const _Root()),
+    );
+    var actions = 0;
+    showGlassSnackbar(
+      tester.element(find.text('Open sheet')),
+      title: 'Careful',
+      message: 'Something needs a look.',
+      contentType: ContentType.warning,
+      actionLabel: 'Review',
+      onAction: () => actions++,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Careful'), findsOneWidget);
+    expect(find.text('Something needs a look.'), findsOneWidget);
+    await tester.tap(find.text('Review'));
+    await tester.pumpAndSettle();
+    expect(actions, 1);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('Studio notification stays live and its action remains usable', (
     tester,
   ) async {
@@ -206,7 +231,6 @@ void main() {
       onAction: () => actions++,
     );
     await tester.pumpAndSettle();
-    expect(find.byType(AwesomeSnackbarContent), findsNothing);
     await container
         .read(settingsProvider.notifier)
         .setThemeVariant(AppThemeVariant.studioMuzician);
@@ -278,9 +302,8 @@ void main() {
             child: MaterialApp(
               theme: StudioTheme.data(AppThemeVariant.studioMuzician),
               builder: (context, child) => MediaQuery(
-                data: MediaQuery.of(
-                  context,
-                ).copyWith(textScaler: const TextScaler.linear(1.5)),
+                data: MediaQuery.of(context)
+                    .copyWith(textScaler: const TextScaler.linear(1.5)),
                 child: child!,
               ),
               home: Scaffold(body: settingsScreen),

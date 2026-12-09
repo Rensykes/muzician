@@ -3,7 +3,7 @@
 /// chord, without leaving the Writer.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../models/fretboard.dart';
 import '../../models/harmony_lane_instrument.dart';

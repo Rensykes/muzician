@@ -7,7 +7,7 @@
 /// and "don't ask again" rows that previously diverged across the codebase.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../theme/studio_theme.dart';
 
 /// Visual weight for a [MuzicianDialogButton].

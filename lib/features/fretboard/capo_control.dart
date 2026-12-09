@@ -1,7 +1,7 @@
 /// Physical capo position, with full-size controls and scrollable fret choices.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../store/fretboard_store.dart';
 import '../../theme/studio_theme.dart';

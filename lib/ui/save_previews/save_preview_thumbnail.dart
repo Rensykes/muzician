@@ -5,7 +5,7 @@
 /// can be reused freely inside lists without rebuild concerns.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../models/save_system.dart';
 import '../../theme/studio_theme.dart';
 

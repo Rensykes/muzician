@@ -2,7 +2,7 @@
 /// through real on-screen elements one step at a time.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../theme/studio_theme.dart';
 

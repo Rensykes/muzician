@@ -4,7 +4,7 @@
 /// stop / BPM / BAR / time-signature readouts stay visually consistent.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import '../models/piano_roll.dart' show TimeSignature;
 import '../theme/studio_theme.dart';
