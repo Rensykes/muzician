@@ -22,7 +22,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
-- Notifications use the same compact card, with its action inside, on every theme; the original theme loses its coloured banner.
+- The app builds on Flutter's standalone `material_ui` package, since Material is deprecated in the framework itself; screens, dialogs and notifications look the same.
 - Web: the Writer's sound is mixed on its own audio thread, so a busy screen no longer makes it crackle.
 - Web: on the hosted app the Writer's notes sound about 28 ms sooner (a shorter audio buffer, 512 frames, now that the mixer is off the main thread); a page served without the COOP/COEP headers keeps the longer one.
 - Writer: on the web too, chords, strums, notes, drums, the click and previews play on the low-latency engine (WebAssembly), from the first tap or click on the page.
