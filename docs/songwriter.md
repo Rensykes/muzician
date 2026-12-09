@@ -513,8 +513,11 @@ Firebase Hosting serves COOP `same-origin` and COEP `require-corp`
 (`firebase.json`), so the page is cross-origin isolated and SoLoud loads its
 AudioWorklet build, which mixes off the main thread. Without the headers (a
 plain static server, `flutter run -d chrome`) it falls back to a
-ScriptProcessorNode on the main thread. The web keeps a 2048-frame period
-(512 natively). Cross-origin resources must allow embedding: gstatic
+ScriptProcessorNode on the main thread. The mixer period follows that choice
+(`SoloudVoiceEngine.bufferFramesFor`, `webMixerRunsOffMainThread`): 512 frames
+natively and on an isolated web page (a note ~28 ms sooner than at 2048, in
+Chrome, with no dropout under main-thread load), 2048 frames on the web
+without the headers. Cross-origin resources must allow embedding: gstatic
 (CanvasKit, the Firebase SDK) sends `Cross-Origin-Resource-Policy:
 cross-origin`, Firestore is fetched with CORS. On iOS
 `NotePlayer.init` applies the playback audio context (as the clip sink does)
