@@ -513,14 +513,24 @@ Firebase Hosting serves COOP `same-origin` and COEP `require-corp`
 (`firebase.json`), so the page is cross-origin isolated and SoLoud loads its
 AudioWorklet build, which mixes off the main thread. Without the headers (a
 plain static server, `flutter run -d chrome`) it falls back to a
-ScriptProcessorNode on the main thread. The web keeps a 2048-frame period
-(512 natively). Cross-origin resources must allow embedding: gstatic
+ScriptProcessorNode on the main thread. The mixer period follows that choice
+(`SoloudVoiceEngine.bufferFramesFor`, `webMixerRunsOffMainThread`): 512 frames
+natively and on an isolated web page (a note ~28 ms sooner than at 2048, in
+Chrome, with no dropout under main-thread load), 2048 frames on the web
+without the headers. Cross-origin resources must allow embedding: gstatic
 (CanvasKit, the Firebase SDK) sends `Cross-Origin-Resource-Policy:
 cross-origin`, Firestore is fetched with CORS. On iOS
 `NotePlayer.init` applies the playback audio context (as the clip sink does)
 before SoLoud starts, so the session activates as playback. Recorded audio
 clips keep `audioplayers`. A Dart build hook compiles the native mixer, with
 the Xiph codecs off (`hooks.user_defines` in `pubspec.yaml`).
+Audio clips are stored by `AudioRepository` (`lib/store/audio_repository.dart`):
+one file per clip natively, and in memory on the web, where `dart:io` and
+`path_provider` do not exist, so web clips last for the browser session and a
+reload leaves their blocks silent. The web file picker returns bytes (`withData`)
+and a `blob:` URL as `path`; **Import audio file** reads the bytes
+(`importPickedAudioFile`, `importExternalBytes`) and the clip sink plays
+in-memory clips with a `BytesSource`.
 Preparation is best effort (a failure falls back to lazy synthesis)
 and Stop during it aborts through `_version`. The drum audition loop prepares its
 lanes the same way. Override the sink in tests so they need no audio.

@@ -13,6 +13,8 @@ import 'dart:collection';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_soloud/flutter_soloud.dart';
 
+import 'web_mixer_thread.dart';
+
 /// One voice started by a [VoiceEngine]; pass it back to stop it early.
 typedef VoiceHandle = Object;
 
@@ -59,11 +61,28 @@ class SoloudVoiceEngine implements VoiceEngine {
   /// Mixer period in frames: ~12 ms at 44.1 kHz.
   static const bufferFrames = 512;
 
-  /// On a page that is not cross-origin isolated (no COOP/COEP headers) the
-  /// web mixer runs in a ScriptProcessorNode on the page's main thread, which
-  /// also runs Flutter: SoLoud's default ~46 ms period leaves room for a busy
-  /// frame without dropouts.
+  /// Mixer period on a web page whose mixer runs in an AudioWorklet (cross-origin
+  /// isolated: COOP/COEP headers, as Firebase Hosting sends them): the same as
+  /// natively. Measured in Chrome on this page, 512 frames play a note ~28 ms
+  /// sooner than 2048 (~40 ms against ~67 ms from the call to the sound), with
+  /// no dropout under main-thread load; 128-256 frames gain only ~4 ms more.
+  static const webWorkletBufferFrames = 512;
+
+  /// On a page that is not cross-origin isolated (no COOP/COEP headers; a
+  /// plain static server, `flutter run -d chrome`) the web mixer runs in a
+  /// ScriptProcessorNode on the page's main thread, which also runs Flutter:
+  /// SoLoud's default ~46 ms period leaves room for a busy frame without
+  /// dropouts.
   static const webBufferFrames = 2048;
+
+  /// The mixer period for a platform: [bufferFrames] natively, and on the web
+  /// [webWorkletBufferFrames] when the mixer is off the main thread, else
+  /// [webBufferFrames].
+  @visibleForTesting
+  static int bufferFramesFor({required bool web, required bool offMainThread}) {
+    if (!web) return bufferFrames;
+    return offMainThread ? webWorkletBufferFrames : webBufferFrames;
+  }
 
   final SoLoud _soloud;
   final LinkedHashMap<Object, AudioSource> _sources = LinkedHashMap();
@@ -76,7 +95,12 @@ class SoloudVoiceEngine implements VoiceEngine {
     try {
       final soloud = SoLoud.instance;
       if (!soloud.isInitialized) {
-        await soloud.init(bufferSize: kIsWeb ? webBufferFrames : bufferFrames);
+        await soloud.init(
+          bufferSize: bufferFramesFor(
+            web: kIsWeb,
+            offMainThread: webMixerRunsOffMainThread,
+          ),
+        );
       }
       soloud.setMaxActiveVoiceCount(maxActiveVoices);
       return SoloudVoiceEngine._(soloud);

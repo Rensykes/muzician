@@ -23,6 +23,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Changed
 
 - Web: the Writer's sound is mixed on its own audio thread, so a busy screen no longer makes it crackle.
+- Web: on the hosted app the Writer's notes sound about 28 ms sooner (a shorter audio buffer, 512 frames, now that the mixer is off the main thread); a page served without the COOP/COEP headers keeps the longer one.
 - Writer: on the web too, chords, strums, notes, drums, the click and previews play on the low-latency engine (WebAssembly), from the first tap or click on the page.
 - Writer: a bar with several chords reads like a lead sheet — each chord as wide as it lasts, with its numeral, over a strip of beat marks — and stacks the chords with their start beats when the cell is narrow; the chord that sounds lights up during playback.
 - Writer: the bar sheet of a split bar lists its chords with start beat, length and numeral, each with a **Fretboard** and a **Piano** button, instead of one line per chord and instrument.
@@ -33,6 +34,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- Web: **Import audio file** in a Writer audio lane now imports and plays WAV, MP3 and M4A clips instead of failing; imported clips last for the browser session and are silent after a reload.
 - Menus and sheets opened from the Writer (a bar's menu, the chord sheet, audio, projects, feedback) show the press highlight on their items again; the sheet's colour hid it.
 - Writer: playback on iPhone no longer lags behind the music or falls silent after a while: synthesised chords, strums, notes, drums, the click and previews play on a low-latency engine with their sounds in memory, instead of one native media player per note.
 - Writer: **Change chord** on an imported bar holding a single chord now plays the new chord instead of the file's.
