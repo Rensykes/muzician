@@ -172,12 +172,12 @@ void main() {
 
     await tapImportAndWaitFor(
       tester,
-      find.byKey(const Key('writerMidiImportSummary')),
+      find.byKey(const Key('writerImportSummary')),
     );
 
     expect(picker.lastAllowedExtensions, containsAll(['json', 'mid', 'midi']));
     expect(find.text('Imported “My demo song”'), findsOneWidget);
-    final summary = find.byKey(const Key('writerMidiImportSummary'));
+    final summary = find.byKey(const Key('writerImportSummary'));
     String textOf(Finder f) => tester
         .widgetList<Text>(find.descendant(of: f, matching: find.byType(Text)))
         .map((t) => t.data)
@@ -219,9 +219,9 @@ void main() {
     expect(writer.melodyPatterns.single.notes, hasLength(3));
     expect(writer.drumPatterns, hasLength(1));
 
-    await tester.tap(find.byKey(const Key('writerMidiImportSummaryOk')));
+    await tester.tap(find.byKey(const Key('writerImportSummaryOk')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('writerMidiImportSummary')), findsNothing);
+    expect(find.byKey(const Key('writerImportSummary')), findsNothing);
   });
 
   testWidgets('a corrupt .mid is refused and the project stays untouched', (

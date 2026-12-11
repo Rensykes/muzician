@@ -25,6 +25,8 @@ dependencies:
   sensors_plus: ^7.1.1
   flutter_soloud: ^5.5.2
   material_ui: ^1.13.0
+  archive: ^4.0.7
+  xml: ^6.5.0
   dart_midi_pro: ^1.0.4+2
 
 dev_dependencies:

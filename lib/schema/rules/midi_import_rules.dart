@@ -137,60 +137,7 @@ class MidiImportReport {
         'the nearest step; swing, triplets and fine timing are flattened.',
       );
     }
-    if (notes.notesSplitAtSections > 0) {
-      lines.add(
-        '${notes.notesSplitAtSections} held '
-        '${notes.notesSplitAtSections == 1 ? 'note was' : 'notes were'} '
-        'split where a section ends, so it sounds again at the next section.',
-      );
-    }
-    if (notes.drumNotesDropped > 0) {
-      lines.add(
-        '${notes.drumNotesDropped} drum '
-        '${notes.drumNotesDropped == 1 ? 'note has' : 'notes have'} no '
-        'Writer drum lane (ride, rim, cowbell…) and '
-        '${notes.drumNotesDropped == 1 ? 'was' : 'were'} dropped.',
-      );
-    }
-    if (notes.outOfRangeNotesDropped > 0) {
-      lines.add(
-        '${notes.outOfRangeNotesDropped} '
-        '${notes.outOfRangeNotesDropped == 1 ? 'note was' : 'notes were'} '
-        'outside the Roll range (A0–C8) and dropped.',
-      );
-    }
-    if (notes.repeatedNotesMerged > 0) {
-      lines.add(
-        '${notes.repeatedNotesMerged} '
-        '${notes.repeatedNotesMerged == 1 ? 'note or drum hit' : 'notes or drum hits'} '
-        'fell on the same step as another of the same pitch or drum lane '
-        '(kick is both 35 and 36) and '
-        '${notes.repeatedNotesMerged == 1 ? 'was' : 'were'} merged into it.',
-      );
-    }
-    if (notes.notesShortened > 0) {
-      lines.add(
-        '${notes.notesShortened} '
-        '${notes.notesShortened == 1 ? 'note was' : 'notes were'} cut short: '
-        'a pitch can only sound once at a time, so a note ends where the same '
-        'pitch starts again'
-        '${notes.barsTruncated > 0 ? ', or at the end of the imported song' : ''}.',
-      );
-    }
-    if (notes.markersIgnored > 0) {
-      lines.add(
-        '${notes.markersIgnored} '
-        '${notes.markersIgnored == 1 ? 'marker was' : 'markers were'} '
-        'ignored: a project has at most $writerImportMaxSections sections.',
-      );
-    }
-    if (notes.barsTruncated > 0) {
-      lines.add(
-        'The song was cut to $writerImportMaxBars bars; '
-        '${notes.barsTruncated} bars at the end '
-        '(${notes.notesPastLimitDropped} notes) were not imported.',
-      );
-    }
+    lines.addAll(notes.lossLines);
     lines.add(
       'No chords were detected: a MIDI file holds notes, not chords, so the '
       'project has no Harmony lane.',
@@ -293,8 +240,8 @@ MidiImport importMidiFile(List<int> bytes, {String name = 'Imported MIDI'}) {
     throw const MidiImportException('This MIDI file contains no notes.');
   }
 
-  final meter = _meter(raw.timeSignatures);
-  final tempo = _averageTempo(raw.tempos, raw.lastTick);
+  final meter = resolveWriterMeter(raw.timeSignatures);
+  final tempo = averageWriterTempo(raw.tempos, raw.lastTick);
   final keys = stableSorted(raw.keySignatures, (a, b) => a.$1.compareTo(b.$1));
   final key = keys.isEmpty ? null : keys.first.$2;
   final keyChanges = keys.where((k) => k.$2 != key).length;
@@ -335,7 +282,7 @@ MidiImport importMidiFile(List<int> bytes, {String name = 'Imported MIDI'}) {
         ImportedNoteTrack(
           label: group.label,
           notes: notes,
-          sound: _soundForProgram(group.program),
+          sound: writerSoundForGmProgram(group.program),
           volume: group.volume,
           pan: group.pan,
         ),
@@ -413,20 +360,6 @@ class _Group {
   String label = '';
 }
 
-class _RawKey {
-  const _RawKey(this.root, this.scale);
-
-  @override
-  bool operator ==(Object other) =>
-      other is _RawKey && other.root == root && other.scale == scale;
-
-  @override
-  int get hashCode => Object.hash(root, scale);
-
-  final int root;
-  final String scale;
-}
-
 class _RawMarker {
   const _RawMarker(this.tick, this.name);
 
@@ -439,7 +372,7 @@ class _RawFile {
   final tempos = <(int tick, int microsPerQuarter)>[];
   final timeSignatures = <(int tick, int numerator, int denominator)>[];
   final markers = <_RawMarker>[];
-  final keySignatures = <(int tick, _RawKey key)>[];
+  final keySignatures = <(int tick, WriterKey key)>[];
   int lastTick = 0;
 
   /// Every note of every group, for counting.
@@ -507,7 +440,7 @@ _RawFile _readEvents(MidiFile file) {
         case TimeSignatureEvent():
           raw.timeSignatures.add((tick, event.numerator, event.denominator));
         case KeySignatureEvent():
-          final key = _keyFor(event.key, event.scale);
+          final key = writerKeyFromSignature(event.key, event.scale);
           if (key != null) raw.keySignatures.add((tick, key));
         case MarkerEvent():
           raw.markers.add(_RawMarker(tick, event.text));
@@ -554,7 +487,7 @@ _RawFile _readEvents(MidiFile file) {
         group.label = 'Drums';
       } else {
         final base = fallback ?? 'Track ${t + 1}';
-        group.label = _clipLabel(
+        group.label = clipWriterLabel(
           pitched > 1 ? '$base · ${_gmFamily(group.program)}' : base,
         );
       }
@@ -562,21 +495,6 @@ _RawFile _readEvents(MidiFile file) {
     }
   }
   return raw;
-}
-
-String _clipLabel(String value) {
-  final collapsed = value.replaceAll(RegExp(r'\s+'), ' ').trim();
-  return collapsed.length <= 40 ? collapsed : collapsed.substring(0, 40).trim();
-}
-
-/// MIDI key signature (sharps −7…7, 0 major / 1 minor) → root pitch class and
-/// scale name; null for a value outside that range.
-_RawKey? _keyFor(int sharps, int scale) {
-  if (sharps < -7 || sharps > 7 || (scale != 0 && scale != 1)) return null;
-  final major = ((sharps * 7) % 12 + 12) % 12;
-  return scale == 0
-      ? _RawKey(major, 'major')
-      : _RawKey((major + 9) % 12, 'minor');
 }
 
 const _gmFamilies = [
@@ -599,110 +517,3 @@ const _gmFamilies = [
 ];
 
 String _gmFamily(int program) => _gmFamilies[(program ~/ 8).clamp(0, 15)];
-
-/// General MIDI program → Writer melody sound.
-MelodyLaneSound _soundForProgram(int program) {
-  if (program >= 29 && program <= 30) return MelodyLaneSound.distortedGuitar;
-  if (program >= 24 && program <= 28 || program == 31) {
-    return MelodyLaneSound.cleanGuitar;
-  }
-  return MelodyLaneSound.piano;
-}
-
-// ── Meter and tempo ──────────────────────────────────────────────────────────
-
-class _Meter {
-  const _Meter(
-    this.beats,
-    this.unit,
-    this.changesDropped,
-    this.fallback,
-    this.rewrite,
-  );
-
-  final int beats;
-  final int unit;
-  final int changesDropped;
-  final String? fallback;
-  final String? rewrite;
-}
-
-/// The project meter from the file's first time signature in time (not in
-/// track order); later events that change it are counted as dropped. x/2 is
-/// written in quarters and even x/16 in eighths, so the grid stays 4 steps per
-/// quarter, and the rewrite is reported.
-_Meter _meter(List<(int tick, int numerator, int denominator)> unsorted) {
-  if (unsorted.isEmpty) return const _Meter(4, 4, 0, null, null);
-  final events = stableSorted(unsorted, (a, b) => a.$1.compareTo(b.$1));
-  final first = events.first;
-  var changes = 0;
-  for (final event in events.skip(1)) {
-    if (event.$2 != first.$2 || event.$3 != first.$3) changes++;
-  }
-  var beats = first.$2;
-  var unit = first.$3;
-  String? rewrite;
-  if (unit == 2) {
-    beats *= 2;
-    unit = 4;
-    rewrite =
-        'The file\'s ${first.$2}/2 is counted in quarter notes: the project '
-        'is in $beats/4, with the same bar length.';
-  } else if (unit == 16 && beats.isEven) {
-    beats ~/= 2;
-    unit = 8;
-    rewrite =
-        'The file\'s ${first.$2}/16 is counted in eighth notes: the project '
-        'is in $beats/8, with the same bar length.';
-  }
-  final supported =
-      (unit == 4 || unit == 8 || unit == 16) && beats >= 1 && beats <= 32;
-  if (!supported) {
-    return _Meter(
-      4,
-      4,
-      changes,
-      'The time signature ${first.$2}/${first.$3} is not supported by the '
-      'Writer; the project is in 4/4.',
-      null,
-    );
-  }
-  return _Meter(beats, unit, changes, null, rewrite);
-}
-
-class _Tempo {
-  const _Tempo(this.bpm, this.changes, this.clamped);
-
-  final int bpm;
-  final int changes;
-  final bool clamped;
-}
-
-/// The song's average tempo: total quarter notes over total time, weighting
-/// every tempo by how long it lasts, up to [lastTick].
-_Tempo _averageTempo(
-  List<(int tick, int microsPerQuarter)> events,
-  int lastTick,
-) {
-  if (events.isEmpty) return const _Tempo(120, 0, false);
-  final ordered = stableSorted(events, (a, b) => a.$1.compareTo(b.$1));
-  var changes = 0;
-  for (var i = 1; i < ordered.length; i++) {
-    if (ordered[i].$2 != ordered[i - 1].$2) changes++;
-  }
-  var weighted = 0.0;
-  var current = 500000; // the MIDI default, 120 BPM, until the first event
-  var at = 0;
-  for (final event in ordered) {
-    final tick = math.min(event.$1, lastTick);
-    if (tick > at) {
-      weighted += current * (tick - at);
-      at = tick;
-    }
-    current = event.$2;
-  }
-  if (lastTick > at) weighted += current * (lastTick - at);
-  final microsPerQuarter = lastTick == 0 ? current : weighted / lastTick;
-  final bpm = (60000000 / microsPerQuarter).round();
-  return _Tempo(bpm.clamp(20, 300), changes, bpm < 20 || bpm > 300);
-}
