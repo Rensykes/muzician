@@ -149,6 +149,7 @@ class WriterNoteTracksReport {
     this.repeatsKept = 0,
     this.repeatsNotKept = 0,
     this.repeatsClamped = 0,
+    this.repeatPlays = const [],
     this.barsImported = 1,
     this.barsTruncated = 0,
     this.sectionCount = 1,
@@ -194,6 +195,10 @@ class WriterNoteTracksReport {
   /// Kept repeats whose count was above [writerImportMaxRepeat] and was limited
   /// to it.
   final int repeatsClamped;
+
+  /// The final repeat count of each section that has one (after the limit),
+  /// as `(section label, plays)` in section order.
+  final List<(String label, int plays)> repeatPlays;
   final int barsImported;
 
   /// Bars of the song cut off by [writerImportMaxBars].
@@ -614,6 +619,11 @@ WriterNoteTracksImport buildWriterProjectFromNoteTracks({
       repeatsKept: repeatOfSection.length,
       repeatsNotKept: repeats.length - repeatOfSection.length,
       repeatsClamped: repeatsClamped,
+      repeatPlays: [
+        for (final section in sections)
+          if (section.repeat > 1)
+            (section.label ?? 'Part ${section.order + 1}', section.repeat),
+      ],
       barsImported: totalBars,
       barsTruncated: math.max(0, sourceBars - totalBars),
       sectionCount: sections.length,

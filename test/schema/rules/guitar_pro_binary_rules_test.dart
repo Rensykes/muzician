@@ -363,6 +363,16 @@ void main() {
           [1, 2, 3],
         );
         expect(imported.report.notes.repeatsKept, 2);
+        expect(imported.report.notes.repeatPlays, [
+          ('Part 2', 2),
+          ('Part 3', 3),
+        ]);
+        expect(
+          imported.report.carried,
+          anyElement(
+            contains('“Part 2” plays 2 times, “Part 3” plays 3 times'),
+          ),
+        );
       });
 
       test('bars of an alternate ending are counted', () {
@@ -535,21 +545,106 @@ void main() {
       expect(() => _import(bytes), throwsA(isA<GuitarProImportException>()));
     });
 
-    test('random bytes after a valid header never escape as another error', () {
-      final seeds = [7, 31, 1234, 99991];
-      for (final seed in seeds) {
-        var state = seed;
-        final bytes = Uint8List.fromList(good);
-        for (var i = 40; i < bytes.length; i++) {
-          state = (state * 1103515245 + 12345) & 0x7FFFFFFF;
-          if (state % 9 == 0) bytes[i] = (state >> 8) & 0xFF;
+    test(
+      'random byte damage never escapes as another error, in any version',
+      () {
+        for (final version in _versions) {
+          final base = guitarProBinary(
+            version: version,
+            tracks: const [
+              _guitar,
+              BinTrack('Bass', tuning: [43, 38, 33, 28]),
+            ],
+            bars: [
+              for (var m = 0; m < 3; m++)
+                BinBar([
+                  [
+                    [
+                      const BinBeat([BinNote(1, 3)], chord: true, duration: 1),
+                      const BinBeat(
+                        [BinNote(2, 5, bend: true)],
+                        duration: 1,
+                        tempo: 130,
+                      ),
+                      const BinBeat([BinNote(3, 0, grace: true)], duration: 1),
+                    ],
+                  ],
+                  [
+                    [
+                      const BinBeat([BinNote(4, 2)], text: 'x', stroke: true),
+                    ],
+                  ],
+                ]),
+            ],
+          );
+          for (var seed = 1; seed <= 40; seed++) {
+            var state = seed * 7919 + version.length;
+            final bytes = Uint8List.fromList(base);
+            // Damage every 7th to 20th byte after the version line.
+            final every = 7 + seed % 14;
+            for (var i = 31; i < bytes.length; i++) {
+              state = (state * 1103515245 + 12345) & 0x7FFFFFFF;
+              if (state % every == 0) bytes[i] = (state >> 8) & 0xFF;
+            }
+            try {
+              _import(bytes);
+            } on GuitarProImportException {
+              // refused: fine
+            }
+          }
         }
-        try {
-          _import(bytes);
-        } on GuitarProImportException {
-          // refused: fine
-        }
-      }
+      },
+    );
+
+    test('a file over 32 MB is refused by the size cap before it is read', () {
+      final big = Uint8List(32 * 1024 * 1024 + 1);
+      big.setAll(0, good);
+      expect(() => _import(big), _refusedWith('over 32 MB'));
     });
+
+    test('a bar with more than 4096 beats in a voice is refused', () {
+      Uint8List bar(int beats) => guitarProBinary(
+        version: '3.00',
+        tracks: const [_guitar],
+        bars: [
+          BinBar.of([
+            const BinBeat([BinNote(1, 0)], duration: 4),
+            for (var i = 1; i < beats; i++) const BinBeat.rest(duration: 4),
+          ]),
+        ],
+      );
+      expect(_import(bar(4096)).report.notesTotal, 1);
+      expect(() => _import(bar(4097)), _refusedWith('damaged'));
+    });
+
+    test(
+      'more notes than the cap are refused; the cap is a count, not bytes',
+      () {
+        Uint8List song(int notes) => guitarProBinary(
+          version: '5.10',
+          tracks: const [_guitar],
+          bars: [
+            BinBar.of([
+              for (var i = 0; i < notes; i++)
+                const BinBeat([BinNote(1, 0)], duration: 4),
+            ]),
+          ],
+        );
+        expect(
+          () => importGuitarProFile(song(11), maxNotes: 10),
+          _refusedWith('too many notes'),
+        );
+        expect(
+          importGuitarProFile(song(10), maxNotes: 10).report.notesTotal,
+          10,
+        );
+        expect(
+          () => readGuitarProBinary(song(11), maxNotes: 10),
+          _refusedWith('too many notes'),
+        );
+        // The default cap is 1,000,000: a thousand notes are nowhere near it.
+        expect(_import(song(1000)).report.notesTotal, 1000);
+      },
+    );
   });
 }

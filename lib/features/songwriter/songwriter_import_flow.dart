@@ -45,7 +45,7 @@ const writerImportExtensions = [
   'midi',
   'gp',
   'gpx',
-  // Guitar Pro 3/4/5: picked only so the refusal can explain what to do.
+  // Guitar Pro 3/4/5 (binary): imported like `.gp` / `.gpx`.
   'gp3',
   'gp4',
   'gp5',

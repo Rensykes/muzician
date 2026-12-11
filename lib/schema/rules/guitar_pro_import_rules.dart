@@ -67,7 +67,10 @@ import 'muzician_exchange_import_rules.dart' show muzicianExchangeTuning;
 import 'writer_note_tracks_import_rules.dart';
 
 export 'guitar_pro_container_rules.dart'
-    show GuitarProImportException, guitarProImportMaxBytes;
+    show
+        GuitarProImportException,
+        guitarProImportMaxBytes,
+        guitarProMaxRawNotes;
 
 /// What the conversion kept, changed and dropped.
 class GuitarProImportReport {
@@ -258,7 +261,8 @@ class GuitarProImportReport {
     if (notes.repeatsKept > 0) {
       lines.add(
         '${notes.repeatsKept} ${plural(notes.repeatsKept, 'repeat became', 'repeats became')} '
-        'a section repeat count.',
+        'a section repeat count: '
+        '${[for (final (label, plays) in notes.repeatPlays) '“$label” plays $plays times'].join(', ')}.',
       );
     }
     return lines;
@@ -369,8 +373,8 @@ class GuitarProImportReport {
     );
     lines.add(
       'Bends, slides, hammer-ons, harmonics, vibrato, dead notes, dynamics, '
-      'lyrics, and the mixer and effects are not imported; voices are merged '
-      'into one lane.',
+      'chord diagrams, lyrics, and the mixer and effects are not imported; '
+      'voices are merged into one lane.',
     );
     return lines;
   }
@@ -411,10 +415,14 @@ class GuitarProImport {
 GuitarProImport importGuitarProFile(
   List<int> bytes, {
   String name = 'Imported Guitar Pro',
+  int maxNotes = guitarProMaxRawNotes,
 }) {
   if (isGuitarProBinary(bytes)) {
     checkGuitarProFileSize(bytes);
-    return mapGuitarProScore(readGuitarProBinary(bytes), name);
+    return mapGuitarProScore(
+      readGuitarProBinary(bytes, maxNotes: maxNotes),
+      name,
+    );
   }
   final scoreBytes = readGuitarProScore(bytes);
   final XmlDocument document;
@@ -432,7 +440,7 @@ GuitarProImport importGuitarProFile(
     );
   }
   final score = _Score.read(root);
-  return mapGuitarProScore(_walk(score), name);
+  return mapGuitarProScore(_walk(score, maxNotes), name);
 }
 
 // ── Reading the score ────────────────────────────────────────────────────────
@@ -714,9 +722,10 @@ const _gp6Percussion = <(int, int), int>{
 // ── Mapping ──────────────────────────────────────────────────────────────────
 
 /// Walks every track's bars of an XML score into raw notes.
-GuitarProScore _walk(_Score score) {
+GuitarProScore _walk(_Score score, int maxNotes) {
   final bars = score.bars;
   var graceNotes = 0;
+  var noteCount = 0;
   var lastBarWithNotes = -1;
   final rawByTrack = <List<GuitarProRawNote>>[];
   for (final track in score.tracks) {
@@ -745,6 +754,7 @@ GuitarProScore _walk(_Score score) {
             for (final noteId in noteIds) {
               final note = score.noteById[noteId];
               if (note == null) continue;
+              if (++noteCount > maxNotes) throw guitarProTooManyNotes();
               if (grace) {
                 graceNotes++;
                 continue;

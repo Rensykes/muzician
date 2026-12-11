@@ -746,6 +746,12 @@ void main() {
       expect(imported.report.notes.repeatsKept, 1);
       expect(imported.report.notes.repeatsNotKept, 0);
       expect(imported.report.carried, anyElement(contains('1 repeat became')));
+      // The final count is spelled out per section.
+      expect(
+        imported.report.carried,
+        anyElement(contains('“Part 2” plays 3 times')),
+      );
+      expect(imported.report.notes.repeatPlays, [('Part 2', 3)]);
     });
 
     test('a huge repeat count is limited and said so', () {
@@ -1049,5 +1055,55 @@ void main() {
           report.unmappedPercussionHits +
           report.notes.notesPastLimitDropped,
     );
+  });
+
+  group('the note cap', () {
+    String fourNotes() => gpif(
+      masterBars: _bars(1),
+      tracks: [
+        FxTrack('Lead', [
+          FxBar.of([
+            _q(FxNote.pitch(60)),
+            _q(FxNote.pitch(62)),
+            _q(FxNote.pitch(64)),
+            _q(FxNote.pitch(65)),
+          ]),
+        ]),
+      ],
+    );
+
+    test('a score over the cap is refused, one at the cap is read', () {
+      expect(
+        () => importGuitarProFile(gpZip(fourNotes()), maxNotes: 3),
+        throwsA(
+          isA<GuitarProImportException>().having(
+            (e) => e.message,
+            'message',
+            contains('too many notes'),
+          ),
+        ),
+      );
+      expect(
+        importGuitarProFile(gpZip(fourNotes()), maxNotes: 4).report.notesTotal,
+        4,
+      );
+    });
+
+    test('the default cap is far above any real score', () {
+      expect(guitarProMaxRawNotes, 1000000);
+      expect(_import(fourNotes()).report.notesTotal, 4);
+    });
+  });
+
+  test('the closing line of losses names chord diagrams', () {
+    final xml = gpif(
+      masterBars: _bars(1),
+      tracks: [
+        FxTrack('Lead', [
+          FxBar.of([_q(FxNote.pitch(60))]),
+        ]),
+      ],
+    );
+    expect(_import(xml).report.losses.last, contains('chord diagrams'));
   });
 }

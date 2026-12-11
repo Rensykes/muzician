@@ -298,8 +298,11 @@ and adds what a tab has and MIDI does not: **the string and fret of each note**.
   for Guitar Pro 6/7/8 the import reads a repeat's count as the total number of
   plays (2 = twice), checked only on files made for the tests, so verify a
   repeated passage after importing one. Guitar Pro 3/4/5 files store the count
-  differently per version (repeats after the first in 3 and 4, total plays in 5);
-  the three versions of the same one-repeat test bar agree on twice.
+  differently per version; the import reads it as repeats after the first in 3
+  and 4 and as total plays in 5, an assumption **not confirmed against Guitar
+  Pro's own play count** (only that the same one-repeat test bar, saved in the
+  three versions, comes out as twice). The dialog lists each repeat's final count
+  (for example “Verse” plays 2 times), so check it against the tab.
 - **The dialog** lists what came across with a difference (the Fretboard tuning
   change, notes kept by pitch only, ties, repeats) apart from **Not carried over**
   (the losses). The Fretboard tuning is a global setting: the import sets it to

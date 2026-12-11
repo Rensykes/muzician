@@ -242,7 +242,7 @@ MIDI, damaged or truncated, SMPTE-timed, format 2, or without importable notes
 is refused in a dialog that says the current project is unchanged.
 
 The picker filters by `json`, `mid`, `midi`, `gp`, `gpx`, `gp3`, `gp4` and
-`gp5`. Whether that lets a `.mid`, `.gp` or `.gpx` be
+`gp5`. Whether that lets a `.mid`, `.gp`, `.gpx`, `.gp3`, `.gp4` or `.gp5` be
 chosen on iOS and Android has **not been verified on a device** (no iOS SDK on
 the development machine). `isMidiImportFile` also recognises an `MThd` header
 when a name says nothing, but that is only a programmatic fallback (and for
@@ -303,10 +303,13 @@ a file that is truncated or has implausible counts (bars over 16 384, tracks
 over 64, a note on a string the track does not have), one with no notes. Each
 is a dialog that says **Your current project is unchanged.**
 
-**Repeats.** The close byte is the number of repeats after the first play in
-versions 3 and 4 (1 = twice) and the total plays in version 5 (2 = twice); the
-same test score saved by Guitar Pro in the three versions stores 1, 1 and 2 for
-the same one-repeat bar. Alternate-ending bars are counted (the flag), not
+**Repeats.** The close byte is read as the number of repeats after the first
+play in versions 3 and 4 (1 = twice) and as the total plays in version 5
+(2 = twice). **This is an assumption, not confirmed against Guitar Pro's own
+play count:** the only evidence is that the same one-repeat test score saved in
+the three versions stores 1, 1 and 2. The dialog shows the final count of each
+repeat kept ("“Verse” plays 2 times"), so a wrong reading is visible; the shared
+step limits any count to 32. Alternate-ending bars are counted (the flag), not
 modelled.
 
 **Notes.** A note's pitch is its `Midi` property (GP7/8), `Octave`·12 + `Tone`

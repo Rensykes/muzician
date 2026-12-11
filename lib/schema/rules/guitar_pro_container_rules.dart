@@ -36,6 +36,20 @@ const guitarProImportMaxBytes = 32 * 1024 * 1024;
 /// its size is refused as soon as it passes the cap.
 const guitarProScoreMaxBytes = 32 * 1024 * 1024;
 
+/// Most notes one file may hold (counted as read, before anything is merged). The real scores seen
+/// have a few thousand (`Demo v5.gp5`: 1925; an 11-track, 96-bar GP 8 song:
+/// about 8000) and a 100-track, 1000-bar score would still stay under 200,000;
+/// 1,000,000 leaves a wide margin. It bounds what a hostile file of the
+/// largest allowed size could make the reader allocate (tens of millions of
+/// note records) on the UI isolate: past it the file is refused, not read.
+const guitarProMaxRawNotes = 1000000;
+
+/// The refusal for a score with more than [guitarProMaxRawNotes] notes.
+GuitarProImportException guitarProTooManyNotes() =>
+    const GuitarProImportException(
+      'This Guitar Pro score has too many notes to import (over 1,000,000).',
+    );
+
 /// Thrown when a file cannot be imported. [message] is written for the user.
 class GuitarProImportException implements Exception {
   const GuitarProImportException(this.message);

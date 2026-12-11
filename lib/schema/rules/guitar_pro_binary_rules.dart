@@ -37,7 +37,8 @@ library;
 import 'dart:convert' show latin1;
 import 'dart:typed_data';
 
-import 'guitar_pro_container_rules.dart' show GuitarProImportException;
+import 'guitar_pro_container_rules.dart'
+    show GuitarProImportException, guitarProMaxRawNotes, guitarProTooManyNotes;
 import 'guitar_pro_score_rules.dart';
 import 'writer_note_tracks_import_rules.dart'
     show clipWriterLabel, writerKeyFromSignature;
@@ -209,7 +210,10 @@ class _BarHeader {
 /// Reads [bytes], a binary Guitar Pro 3, 4 or 5 file, into a
 /// [GuitarProScore]. Throws [GuitarProImportException] for another version or
 /// a damaged file.
-GuitarProScore readGuitarProBinary(List<int> bytes) {
+GuitarProScore readGuitarProBinary(
+  List<int> bytes, {
+  int maxNotes = guitarProMaxRawNotes,
+}) {
   final c = _Cursor(bytes is Uint8List ? bytes : Uint8List.fromList(bytes));
   final v = _readVersion(c);
 
@@ -417,6 +421,7 @@ GuitarProScore readGuitarProBinary(List<int> bytes) {
     for (var t = 0; t < tracks.length; t++) <(int, int), int>{},
   ];
   var graceNotes = 0;
+  var noteCount = 0;
   var lastBarWithNotes = -1;
   for (var m = 0; m < bars.length; m++) {
     for (var t = 0; t < tracks.length; t++) {
@@ -447,6 +452,7 @@ GuitarProScore readGuitarProBinary(List<int> bytes) {
               voice: voice,
               lastFret: lastFret[t],
             );
+            if (++noteCount > maxNotes) throw guitarProTooManyNotes();
             notes[t].add(raw);
             if (note.grace) graceNotes++;
             if (lastBarWithNotes < m) lastBarWithNotes = m;
