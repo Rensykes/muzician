@@ -29,9 +29,12 @@ import 'package:archive/archive.dart';
 /// Largest file the import reads, in bytes.
 const guitarProImportMaxBytes = 32 * 1024 * 1024;
 
-/// Largest score the import unpacks, in bytes. Real scores are under 10 MB of
-/// XML; the cap keeps a hostile length field from exhausting memory.
-const guitarProScoreMaxBytes = 128 * 1024 * 1024;
+/// Largest score the import unpacks, in bytes. A real score is about 1 MB of
+/// XML (the largest seen: 850 KB for 11 tracks and 96 bars), so 32 MB leaves a
+/// wide margin. The cap is applied to the bytes actually unpacked, not only to
+/// the length a header claims: a zip entry or a `BCFZ` stream that lies about
+/// its size is refused as soon as it passes the cap.
+const guitarProScoreMaxBytes = 32 * 1024 * 1024;
 
 /// Thrown when a file cannot be imported. [message] is written for the user.
 class GuitarProImportException implements Exception {
@@ -48,7 +51,10 @@ class GuitarProImportException implements Exception {
 /// Throws [GuitarProImportException] when the file is empty, too large, a
 /// binary Guitar Pro 3/4/5 file (not supported), not a Guitar Pro file, or
 /// damaged.
-Uint8List readGuitarProScore(List<int> bytes) {
+Uint8List readGuitarProScore(
+  List<int> bytes, {
+  int maxScoreBytes = guitarProScoreMaxBytes,
+}) {
   if (bytes.isEmpty) {
     throw const GuitarProImportException('This file is empty.');
   }
@@ -59,13 +65,13 @@ Uint8List readGuitarProScore(List<int> bytes) {
     );
   }
   if (_startsWith(bytes, const [0x50, 0x4B, 0x03, 0x04])) {
-    return _readZipScore(bytes);
+    return _readZipScore(bytes, maxScoreBytes);
   }
   if (_startsWith(bytes, 'BCFZ'.codeUnits)) {
-    return _readBcfsScore(_unpackBcfz(bytes));
+    return _readBcfsScore(_unpackBcfz(bytes, maxScoreBytes), maxScoreBytes);
   }
   if (_startsWith(bytes, 'BCFS'.codeUnits)) {
-    return _readBcfsScore(Uint8List.fromList(bytes));
+    return _readBcfsScore(Uint8List.fromList(bytes), maxScoreBytes);
   }
   if (bytes.length > 20 &&
       String.fromCharCodes(bytes.sublist(1, 19)) == 'FICHIER GUITAR PRO') {
@@ -92,7 +98,48 @@ GuitarProImportException _damaged() => const GuitarProImportException(
   'This Guitar Pro file is damaged or truncated and cannot be read.',
 );
 
-Uint8List _readZipScore(List<int> bytes) {
+GuitarProImportException _tooLarge() => const GuitarProImportException(
+  'This Guitar Pro score is too large to import.',
+);
+
+/// A memory output that refuses to grow past [cap] bytes, so unpacking a zip
+/// entry whose header understates its real size stops at the cap instead of
+/// filling memory.
+class _CappedOutput extends OutputMemoryStream {
+  _CappedOutput(this.cap) : super(size: OutputMemoryStream.defaultBufferSize);
+
+  final int cap;
+
+  void _room(int more) {
+    if (length + more > cap) throw _tooLarge();
+  }
+
+  @override
+  void writeByte(int value) {
+    _room(1);
+    super.writeByte(value);
+  }
+
+  @override
+  void writeBytes(List<int> bytes, {int? length}) {
+    _room(length ?? bytes.length);
+    super.writeBytes(bytes, length: length);
+  }
+
+  @override
+  void writeStream(InputStream stream) {
+    _room(stream.length);
+    super.writeStream(stream);
+  }
+
+  @override
+  void writeBackReference(int distance, int count) {
+    _room(count);
+    super.writeBackReference(distance, count);
+  }
+}
+
+Uint8List _readZipScore(List<int> bytes, int maxScoreBytes) {
   final Archive archive;
   try {
     archive = ZipDecoder().decodeBytes(bytes);
@@ -112,13 +159,12 @@ Uint8List _readZipScore(List<int> bytes) {
       'This zip file is not a Guitar Pro file: it has no Content/score.gpif.',
     );
   }
-  if (entry.size > guitarProScoreMaxBytes) {
-    throw const GuitarProImportException(
-      'This Guitar Pro score is too large to import.',
-    );
-  }
+  if (entry.size > maxScoreBytes) throw _tooLarge();
   try {
-    return entry.readBytes() ?? (throw _damaged());
+    // The header's size is only a claim: unpack into an output with a cap.
+    final output = _CappedOutput(maxScoreBytes);
+    entry.decompress(output);
+    return Uint8List.fromList(output.getBytes());
   } on GuitarProImportException {
     rethrow;
   } catch (_) {
@@ -127,16 +173,12 @@ Uint8List _readZipScore(List<int> bytes) {
 }
 
 /// Unpacks the `BCFZ` stream of a `.gpx` file into its `BCFS` image.
-Uint8List _unpackBcfz(List<int> bytes) {
+Uint8List _unpackBcfz(List<int> bytes, int maxScoreBytes) {
   if (bytes.length < 9) throw _damaged();
   final expected =
       bytes[4] | (bytes[5] << 8) | (bytes[6] << 16) | (bytes[7] << 24);
   if (expected <= 0) throw _damaged();
-  if (expected > guitarProScoreMaxBytes) {
-    throw const GuitarProImportException(
-      'This Guitar Pro score is too large to import.',
-    );
-  }
+  if (expected > maxScoreBytes) throw _tooLarge();
   final out = Uint8List(expected);
   var length = 0;
   var bit = 8 * 8; // bit position in [bytes], after the 8-byte header
@@ -189,7 +231,7 @@ Uint8List _unpackBcfz(List<int> bytes) {
 const _sector = 0x1000;
 
 /// The bytes of `score.gpif` in a `BCFS` [image].
-Uint8List _readBcfsScore(Uint8List image) {
+Uint8List _readBcfsScore(Uint8List image, int maxScoreBytes) {
   if (image.length < 4 + _sector ||
       String.fromCharCodes(image.sublist(0, 4)) != 'BCFS') {
     throw _damaged();
@@ -205,7 +247,8 @@ Uint8List _readBcfsScore(Uint8List image) {
     }
     if (String.fromCharCodes(nameBytes) != 'score.gpif') continue;
     final size = data.getInt32(at + 0x8C, Endian.little);
-    if (size <= 0 || size > guitarProScoreMaxBytes) throw _damaged();
+    if (size <= 0) throw _damaged();
+    if (size > maxScoreBytes) throw _tooLarge();
     final out = Uint8List(size);
     var written = 0;
     for (var p = at + 0x94; p + 4 <= at + _sector && written < size; p += 4) {

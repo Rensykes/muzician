@@ -180,12 +180,28 @@ void main() {
     );
     expect(
       shown,
-      contains('The Fretboard was set to D Standard'),
+      contains('The Fretboard tuning was changed from EADGBE to D Standard'),
       reason: 'the dialog says it changed the Fretboard',
     );
+    expect(shown, contains('Restore EADGBE'));
+    // What is kept is listed apart from what is lost.
+    final carried = shown.indexOf('How it came across:');
+    final lost = shown.indexOf('Not carried over:');
+    expect(carried, greaterThan(-1));
+    expect(lost, greaterThan(carried));
+    expect(
+      shown.indexOf('3 notes have no string and fret'),
+      inExclusiveRange(carried, lost),
+      reason: 'notes kept by pitch are not a loss',
+    );
+    expect(shown.indexOf('tempo 1 time'), greaterThan(lost));
+    expect(find.byKey(const Key('writerImportRestoreTuning')), findsOneWidget);
     expect(shown, contains('3 notes have no string and fret in the file'));
     expect(shown, contains('exact pitch'));
-    expect(shown, contains('tempo 1 time'));
+    expect(
+      shown,
+      contains('The file starts at 120 BPM and changes tempo 1 time'),
+    );
     expect(shown, contains('No chords were detected'));
 
     // The Fretboard follows the file's guitar tuning: D standard.
@@ -231,6 +247,41 @@ void main() {
     expect(find.byKey(const Key('writerImportSummary')), findsNothing);
   });
 
+  testWidgets('Restore puts the previous Fretboard tuning back', (
+    tester,
+  ) async {
+    final container = await pumpWriter(
+      tester,
+      _Picker('tab.gpx', gpxFile(_song())),
+    );
+    container.read(fretboardProvider.notifier).setTuning(TuningName.dropD);
+
+    await tapImportAndWaitFor(
+      tester,
+      find.byKey(const Key('writerImportSummary')),
+    );
+    expect(
+      container.read(fretboardProvider).currentTuning,
+      TuningName.dStandard,
+    );
+    expect(find.text('Restore Drop D'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('writerImportRestoreTuning')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('writerImportSummary')), findsNothing);
+    expect(container.read(fretboardProvider).currentTuning, TuningName.dropD);
+    // The project keeps its strings and frets: only the Fretboard setting moved.
+    final writer = container.read(songwriterProvider);
+    final rhythm = writer.melodyPatterns.firstWhere((p) => p.name == 'Rhythm');
+    expect(
+      writer
+          .melodyPerformancesByPatternId[rhythm.id]!
+          .fretboardPositionsByNoteId,
+      hasLength(5),
+    );
+  });
+
   testWidgets('a .gp file is read by its extension too', (tester) async {
     final gp7 = gpif(
       masterBars: const [FxMasterBar()],
@@ -255,6 +306,9 @@ void main() {
     );
 
     expect(find.text('Imported “x”'), findsOneWidget);
+    // The tuning did not change, so there is nothing to restore or announce.
+    expect(find.byKey(const Key('writerImportRestoreTuning')), findsNothing);
+    expect(find.textContaining('tuning was changed'), findsNothing);
     expect(container.read(songwriterProvider).melodyPatterns, hasLength(1));
     expect(
       container.read(fretboardProvider).currentTuning,

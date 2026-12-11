@@ -97,6 +97,52 @@ void main() {
       );
     });
 
+    test('a zip entry that understates its size is stopped at the cap', () {
+      // 2 MB of XML whitespace packs to a few KB; both headers (central
+      // directory and local) are patched to claim 100 bytes. What counts is
+      // what is really unpacked.
+      final zip = Uint8List.fromList(gpZip('<GPIF>${' ' * 2000000}</GPIF>'));
+      final view = ByteData.sublistView(zip);
+      var patched = 0;
+      for (var i = 0; i + 30 < zip.length; i++) {
+        if (zip[i] != 0x50 || zip[i + 1] != 0x4B) continue;
+        if (zip[i + 2] == 0x01 && zip[i + 3] == 0x02) {
+          view.setUint32(i + 24, 100, Endian.little);
+          patched++;
+        } else if (zip[i + 2] == 0x03 && zip[i + 3] == 0x04) {
+          view.setUint32(i + 22, 100, Endian.little);
+          patched++;
+        }
+      }
+      expect(patched, 4, reason: 'two entries, a local and a central header');
+      const cap = 100 * 1024;
+      expect(
+        () => readGuitarProScore(zip, maxScoreBytes: cap),
+        refusedWith('too large'),
+      );
+      // The same file under a cap that fits is read in full.
+      expect(
+        readGuitarProScore(zip, maxScoreBytes: 3000000).length,
+        2000000 + '<GPIF></GPIF>'.length,
+      );
+    });
+
+    test('a zip entry whose real size is over the cap is refused', () {
+      final zip = gpZip('<GPIF>${' ' * 300000}</GPIF>');
+      expect(
+        () => readGuitarProScore(zip, maxScoreBytes: 100 * 1024),
+        refusedWith('too large'),
+      );
+    });
+
+    test('a BCFS entry over the cap is refused', () {
+      final gpx = gpxFile('<GPIF>${'<a/>' * 40000}</GPIF>');
+      expect(
+        () => readGuitarProScore(gpx, maxScoreBytes: 50 * 1024),
+        refusedWith('too large'),
+      );
+    });
+
     test('a .gpx that announces an absurd length', () {
       final gpx = Uint8List.fromList(gpxFile(xml));
       ByteData.sublistView(gpx).setInt32(4, 0x7FFFFFF0, Endian.little);

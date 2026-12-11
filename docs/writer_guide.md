@@ -282,7 +282,7 @@ and adds what a tab has and MIDI does not: **the string and fret of each note**.
   tunings, each note keeps its string and fret and the lane plays on the
   **Fretboard** with them. Fret positions are valid for the tuning the Fretboard is
   set to, so the import **sets the Fretboard to the file's guitar tuning** and says
-  so in the dialog; if two guitars use different tunings, the dialog names each
+  so in the dialog (**Restore** puts the previous tuning back); if two guitars use different tunings, the dialog names each
   one and you switch the Fretboard tuning to see the other. A capo is added to the
   frets.
 - **Notes without a position.** A note that has no string and fret in the file
@@ -292,8 +292,18 @@ and adds what a tab has and MIDI does not: **the string and fret of each note**.
   never turned into "string 0, fret 0". The dialog counts them and names the
   tracks; you can place one in the performance editor.
 - **Repeats.** A repeat of up to 32 bars that forms one section becomes that
-  section's repeat count; a longer one, or one split by a rehearsal mark, plays
-  once, and the dialog says so. Alternate endings (1st/2nd time) are not modelled.
+  section's repeat count (at most 32; a larger count is limited and the dialog
+  says so); a longer one, or one split by a rehearsal mark, plays once, and the
+  dialog says so. Alternate endings (1st/2nd time) are not modelled. **Caution:**
+  the import reads a repeat's count as the total number of plays (2 = twice), but
+  that was only checked on files made for the tests — the sample Guitar Pro files
+  have no repeat — so verify a repeated passage after importing one.
+- **The dialog** lists what came across with a difference (the Fretboard tuning
+  change, notes kept by pitch only, ties, repeats) apart from **Not carried over**
+  (the losses). The Fretboard tuning is a global setting: the import sets it to
+  the file's guitar tuning and the dialog offers **Restore** to put the previous
+  one back. The import runs on the main thread, which is instant for real scores
+  but could briefly freeze the app on a very large file (the limit is 32 MB).
 - **What is lost** is counted in the dialog: tempo, time-signature and key
   changes (a bar in another meter keeps its place; notes past the project's bar
   are dropped), tuplets and fine timing (rounded to 4 steps per beat), grace

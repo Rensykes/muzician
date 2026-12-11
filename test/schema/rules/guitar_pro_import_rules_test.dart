@@ -3,6 +3,8 @@ import 'package:muzician/models/fretboard.dart';
 import 'package:muzician/models/harmony_lane_instrument.dart';
 import 'package:muzician/models/songwriter.dart';
 import 'package:muzician/schema/rules/guitar_pro_import_rules.dart';
+import 'package:muzician/schema/rules/writer_note_tracks_import_rules.dart'
+    show writerImportMaxRepeat;
 
 import '../../support/guitar_pro_fixtures.dart';
 
@@ -248,11 +250,18 @@ void main() {
       expect(report.pitchOnlyTracks, ['Voice', 'Guitar']);
       expect(report.notesWithoutPitch, 0);
       expect(
-        report.losses.first,
-        allOf(
-          contains('5 notes have no string and fret'),
-          contains('exact pitch'),
+        report.carried,
+        anyElement(
+          allOf(
+            contains('5 notes have no string and fret'),
+            contains('exact pitch'),
+          ),
         ),
+      );
+      expect(
+        report.losses,
+        isNot(anyElement(contains('no string and fret'))),
+        reason: 'notes kept by pitch are not a loss',
       );
     });
 
@@ -321,7 +330,7 @@ void main() {
       expect(imported.report.unpositionedTracks, ['Seven', 'Odd']);
       expect(imported.report.pitchOnlyNotes, 0);
       expect(
-        imported.report.losses,
+        imported.report.carried,
         anyElement(contains('not a six-string guitar in a Fretboard tuning')),
       );
     });
@@ -524,8 +533,15 @@ void main() {
       expect(imported.report.tempoChanges, 1);
       expect(
         imported.report.losses,
-        anyElement(contains('changes tempo 1 time')),
+        anyElement(
+          allOf(
+            contains('starts at 120 BPM and changes tempo 1 time'),
+            contains('between 60 and 120 BPM'),
+            contains('time-weighted average, 80 BPM'),
+          ),
+        ),
       );
+      expect(imported.report.tempoStartBpm, 120);
     });
 
     test('a tempo counted in another beat is used as is and said so', () {
@@ -729,7 +745,50 @@ void main() {
       expect([for (final s in sections) s.repeat], [1, 3, 1]);
       expect(imported.report.notes.repeatsKept, 1);
       expect(imported.report.notes.repeatsNotKept, 0);
-      expect(imported.report.losses, anyElement(contains('1 repeat became')));
+      expect(imported.report.carried, anyElement(contains('1 repeat became')));
+    });
+
+    test('a huge repeat count is limited and said so', () {
+      final xml = gpif(
+        masterBars: const [
+          FxMasterBar(repeatStart: true),
+          FxMasterBar(repeatEnd: true, repeatCount: 2000000000),
+        ],
+        tracks: [
+          FxTrack('Lead', [
+            FxBar.of([_q(const FxNote.pitch(60))]),
+            FxBar.of([_q(const FxNote.pitch(62))]),
+          ]),
+        ],
+      );
+      final imported = _import(xml);
+      expect(imported.project.sections.single.repeat, writerImportMaxRepeat);
+      expect(writerImportMaxRepeat, 32);
+      expect(imported.report.notes.repeatsKept, 1);
+      expect(imported.report.notes.repeatsClamped, 1);
+      expect(
+        imported.report.losses,
+        anyElement(contains('above 32 and was limited to 32')),
+      );
+    });
+
+    test('a repeat count within the limit is not reported as limited', () {
+      final xml = gpif(
+        masterBars: const [
+          FxMasterBar(repeatStart: true),
+          FxMasterBar(repeatEnd: true, repeatCount: 32),
+        ],
+        tracks: [
+          FxTrack('Lead', [
+            FxBar.of([_q(const FxNote.pitch(60))]),
+            FxBar.of([_q(const FxNote.pitch(62))]),
+          ]),
+        ],
+      );
+      final imported = _import(xml);
+      expect(imported.project.sections.single.repeat, 32);
+      expect(imported.report.notes.repeatsClamped, 0);
+      expect(imported.report.losses, isNot(anyElement(contains('limited to'))));
     });
 
     test('a repeat longer than a section is counted, not kept', () {
@@ -894,6 +953,50 @@ void main() {
           gpZip('<GPIF><MasterBars><MasterBar/></MasterBars></GPIF>'),
         ),
         refusedWith('no tracks'),
+      );
+    });
+  });
+
+  group('a score with a DOCTYPE and entities', () {
+    String withDoctype(String doctype, String reference) {
+      final xml = gpif(
+        masterBars: _bars(1),
+        tracks: [
+          FxTrack('Lead', [
+            FxBar.of([_q(const FxNote.pitch(60))]),
+          ]),
+        ],
+      );
+      return xml
+          .replaceFirst('<GPIF>', '$doctype<GPIF>')
+          .replaceFirst('<Name>Lead</Name>', '<Name>Lead$reference</Name>');
+    }
+
+    test('an external entity is left as the text it is: no file is read', () {
+      // package:xml resolves only the five built-in entities and numeric
+      // references; a DOCTYPE entity, external or not, stays literal text (and
+      // there is no way for it to open a file or a URL). Pinned here so a
+      // package upgrade that changes this fails the test.
+      final xml = withDoctype(
+        '<!DOCTYPE GPIF [<!ENTITY xxe SYSTEM "file:///etc/passwd">]>',
+        '&xxe;',
+      );
+      final imported = _import(xml);
+      expect(imported.project.sections.single.lanes.single.label, 'Lead&xxe;');
+    });
+
+    test('an entity expansion bomb is not expanded', () {
+      const lol =
+          '<!ENTITY a "aaaaaaaaaa">'
+          '<!ENTITY b "&a;&a;&a;&a;&a;&a;&a;&a;&a;&a;">'
+          '<!ENTITY c "&b;&b;&b;&b;&b;&b;&b;&b;&b;&b;">'
+          '<!ENTITY d "&c;&c;&c;&c;&c;&c;&c;&c;&c;&c;">';
+      final xml = withDoctype('<!DOCTYPE GPIF [$lol]>', '&d;&d;');
+      final imported = _import(xml);
+      expect(
+        imported.project.sections.single.lanes.single.label,
+        'Lead&d;&d;',
+        reason: 'the entity is not expanded',
       );
     });
   });

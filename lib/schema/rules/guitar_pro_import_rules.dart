@@ -38,6 +38,12 @@
 /// * **Merged:** voices (all of a bar's voices go on the lane); a tie joins the
 ///   note it continues.
 ///
+/// Assumptions that real files here could not confirm, exercised by generated
+/// fixtures only: the meaning of a repeat's `count` (total plays); that a GP 7/8
+/// `Midi` property already includes the capo (every real note here has capo 0,
+/// so a capo'd file was never seen; on GP 6 the capo is added to the fret); and
+/// the tempo unit (only 2, the quarter note, appears in the real files).
+///
 /// String and fret: a note keeps its [FretboardNotePosition] when its track is
 /// a guitar (General MIDI program 24–31, or no program) whose tuning is a
 /// Fretboard preset. A note with no string and fret in the file (a GP 6 voice,
@@ -68,6 +74,9 @@ class GuitarProImportReport {
     required this.tracks,
     this.tempoChanges = 0,
     this.tempoClamped = false,
+    this.tempoStartBpm = 0,
+    this.tempoMinBpm = 0,
+    this.tempoMaxBpm = 0,
     this.tempoUnitsNotQuarter = 0,
     this.timeSignatureChangesDropped = 0,
     this.timeSignatureFallback,
@@ -101,6 +110,11 @@ class GuitarProImportReport {
 
   /// The averaged tempo was outside the app's 20–300 BPM range.
   final bool tempoClamped;
+
+  /// The file's first tempo, and its lowest and highest, in BPM.
+  final int tempoStartBpm;
+  final int tempoMinBpm;
+  final int tempoMaxBpm;
 
   /// Tempo marks counted in a beat other than the quarter note: their number
   /// was used as quarter-note BPM, unconverted.
@@ -192,10 +206,26 @@ class GuitarProImportReport {
         '$bars over $sections.$fretboard';
   }
 
-  /// Plain-language list of what was lost or changed; never empty.
-  List<String> get losses {
-    String plural(int n, String one, String many) => n == 1 ? one : many;
+  static String _plural(int n, String one, String many) => n == 1 ? one : many;
+
+  /// Plain-language lines for what came across, with a difference worth
+  /// knowing: notes kept by pitch only, the lanes' Fretboard tunings, joined
+  /// ties and repeats that became a section's repeat count. These are not
+  /// losses, so the summary lists them apart from [losses].
+  List<String> get carried {
+    final plural = _plural;
     final lines = <String>[];
+    if (fretboardTunings.isNotEmpty) {
+      final parts = [
+        for (final (label, tuning) in fretboardTunings)
+          '“$label” in ${tunings[tuning]!.displayName}',
+      ];
+      lines.add(
+        'String and fret are kept for ${parts.join(', ')}. They show while '
+        'the Fretboard is on that tuning; with two tunings, switch the '
+        'Fretboard to see the other one.',
+      );
+    }
     if (pitchOnlyNotes > 0) {
       lines.add(
         '$pitchOnlyNotes ${plural(pitchOnlyNotes, 'note has', 'notes have')} '
@@ -216,17 +246,26 @@ class GuitarProImportReport {
         'only.',
       );
     }
-    if (fretboardTunings.isNotEmpty) {
-      final parts = [
-        for (final (label, tuning) in fretboardTunings)
-          '“$label” in ${tunings[tuning]!.displayName}',
-      ];
+    if (tiesMerged > 0) {
       lines.add(
-        'String and fret are stored for ${parts.join(', ')}. The Fretboard '
-        'shows them while it is set to that tuning; if two tracks differ, '
-        'switch the tuning to see the other one.',
+        '$tiesMerged tied ${plural(tiesMerged, 'note was', 'notes were')} '
+        'joined to the note before ${plural(tiesMerged, 'it', 'them')} '
+        '(one longer note).',
       );
     }
+    if (notes.repeatsKept > 0) {
+      lines.add(
+        '${notes.repeatsKept} ${plural(notes.repeatsKept, 'repeat became', 'repeats became')} '
+        'a section repeat count.',
+      );
+    }
+    return lines;
+  }
+
+  /// Plain-language list of what was lost or limited; never empty.
+  List<String> get losses {
+    final plural = _plural;
+    final lines = <String>[];
     if (notesWithoutPitch > 0) {
       lines.add(
         '$notesWithoutPitch ${plural(notesWithoutPitch, 'note had', 'notes had')} '
@@ -243,10 +282,14 @@ class GuitarProImportReport {
       );
     }
     if (tempoChanges > 0) {
+      final range = tempoMinBpm != tempoMaxBpm
+          ? ' (between $tempoMinBpm and $tempoMaxBpm BPM)'
+          : '';
       lines.add(
-        'The file changes tempo $tempoChanges '
-        '${tempoChanges == 1 ? 'time' : 'times'}; the Writer has one tempo, '
-        'so the project uses the average, $tempoBpm BPM'
+        'The file starts at $tempoStartBpm BPM and changes tempo '
+        '$tempoChanges ${tempoChanges == 1 ? 'time' : 'times'}$range; the '
+        'Writer has one tempo, so the project uses the time-weighted average, '
+        '$tempoBpm BPM'
         '${tempoClamped ? ' (limited to the app range of 20–300 BPM)' : ''}.',
       );
     } else if (tempoClamped) {
@@ -296,24 +339,18 @@ class GuitarProImportReport {
         '${plural(graceNotesDropped, 'note was', 'notes were')} left out.',
       );
     }
-    if (tiesMerged > 0) {
-      lines.add(
-        '$tiesMerged tied ${plural(tiesMerged, 'note was', 'notes were')} '
-        'joined to the note before ${plural(tiesMerged, 'it', 'them')} '
-        '(one longer note).',
-      );
-    }
-    if (notes.repeatsKept > 0) {
-      lines.add(
-        '${notes.repeatsKept} ${plural(notes.repeatsKept, 'repeat became', 'repeats became')} '
-        'a section repeat count.',
-      );
-    }
     if (notes.repeatsNotKept > 0) {
       lines.add(
         '${notes.repeatsNotKept} ${plural(notes.repeatsNotKept, 'repeat', 'repeats')} '
         'could not be kept (longer than a section, split by a section mark, or '
         'past the section limit): the passage plays once.',
+      );
+    }
+    if (notes.repeatsClamped > 0) {
+      lines.add(
+        '${notes.repeatsClamped} repeat ${plural(notes.repeatsClamped, 'count was', 'counts were')} '
+        'above $writerImportMaxRepeat and ${plural(notes.repeatsClamped, 'was', 'were')} '
+        'limited to $writerImportMaxRepeat.',
       );
     }
     if (alternateEndingBars > 0) {
@@ -871,6 +908,11 @@ GuitarProImport _map(_Score score, String name) {
     tempoEvents.add((tempo.tick, (60000000 / tempo.bpm).round()));
   }
   final tempo = averageWriterTempo(tempoEvents, endTick);
+  final orderedTempos = stableSorted(
+    score.tempos,
+    (a, b) => a.tick.compareTo(b.tick),
+  );
+  final tempoValues = [for (final t in orderedTempos) t.bpm.round()];
   final config = SongwriterConfig(
     tempo: tempo.bpm,
     beatsPerBar: meter.beats,
@@ -1063,6 +1105,11 @@ GuitarProImport _map(_Score score, String name) {
   }
 
   // ── Repeats, markers, then the shared builder ───────────────────────────
+  // ASSUMPTION, checked on generated fixtures only (neither real file has a
+  // repeat): a `Repeat` element's `count` is the total number of plays (2 =
+  // played twice), and a close with no usable count means twice. If real files
+  // say otherwise the count is off by one. The shared step limits it to
+  // [writerImportMaxRepeat].
   final repeats = <ImportedRepeat>[];
   int? openRepeat;
   for (var i = 0; i < bars.length; i++) {
@@ -1116,6 +1163,13 @@ GuitarProImport _map(_Score score, String name) {
           : project.sections.first.lanes.length,
       tempoChanges: tempo.changes,
       tempoClamped: tempo.clamped,
+      tempoStartBpm: tempoValues.isEmpty ? tempo.bpm : tempoValues.first,
+      tempoMinBpm: tempoValues.isEmpty
+          ? tempo.bpm
+          : tempoValues.reduce(math.min),
+      tempoMaxBpm: tempoValues.isEmpty
+          ? tempo.bpm
+          : tempoValues.reduce(math.max),
       tempoUnitsNotQuarter: tempoUnitsNotQuarter,
       timeSignatureChangesDropped: meter.changesDropped,
       timeSignatureFallback: meter.fallback,

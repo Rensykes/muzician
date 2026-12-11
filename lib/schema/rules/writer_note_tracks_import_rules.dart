@@ -40,6 +40,11 @@ const writerImportHighestPitch = 108;
 /// Longest song an import brings in: 8 sections of [melodyMaxBars] bars.
 const writerImportMaxBars = melodyMaxBars * 8;
 
+/// Largest repeat count an import gives a section: the Writer's section view
+/// shows at most 32 repeats, and playback unrolls them. A file asking for more
+/// (a corrupt or hostile count) is limited to this and the report says so.
+const writerImportMaxRepeat = 32;
+
 /// Most sections an import creates. Markers past it are ignored, so a file
 /// with a marker on every bar cannot bury the project in one-bar sections.
 const writerImportMaxSections = 32;
@@ -143,6 +148,7 @@ class WriterNoteTracksReport {
     this.fretboardNotesImported = 0,
     this.repeatsKept = 0,
     this.repeatsNotKept = 0,
+    this.repeatsClamped = 0,
     this.barsImported = 1,
     this.barsTruncated = 0,
     this.sectionCount = 1,
@@ -184,6 +190,10 @@ class WriterNoteTracksReport {
   /// (longer than a section, split by a marker, or past the section limit).
   final int repeatsKept;
   final int repeatsNotKept;
+
+  /// Kept repeats whose count was above [writerImportMaxRepeat] and was limited
+  /// to it.
+  final int repeatsClamped;
   final int barsImported;
 
   /// Bars of the song cut off by [writerImportMaxBars].
@@ -428,13 +438,17 @@ WriterNoteTracksImport buildWriterProjectFromNoteTracks({
   }
   // A repeat is kept when it is exactly one section of the plan.
   final repeatOfSection = <int, int>{};
+  var repeatsClamped = 0;
   for (final repeat in candidateRepeats) {
     final index = plan.indexWhere(
       (part) =>
           part.startBar == repeat.startBar &&
           part.startBar + part.bars == repeat.endBar,
     );
-    if (index >= 0) repeatOfSection.putIfAbsent(index, () => repeat.count);
+    if (index >= 0 && !repeatOfSection.containsKey(index)) {
+      if (repeat.count > writerImportMaxRepeat) repeatsClamped++;
+      repeatOfSection[index] = math.min(repeat.count, writerImportMaxRepeat);
+    }
   }
 
   // ── Build the sections ──────────────────────────────────────────────────
@@ -599,6 +613,7 @@ WriterNoteTracksImport buildWriterProjectFromNoteTracks({
       fretboardNotesImported: fretboardNotes,
       repeatsKept: repeatOfSection.length,
       repeatsNotKept: repeats.length - repeatOfSection.length,
+      repeatsClamped: repeatsClamped,
       barsImported: totalBars,
       barsTruncated: math.max(0, sourceBars - totalBars),
       sectionCount: sections.length,

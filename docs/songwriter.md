@@ -242,7 +242,7 @@ MIDI, damaged or truncated, SMPTE-timed, format 2, or without importable notes
 is refused in a dialog that says the current project is unchanged.
 
 The picker filters by `json`, `mid`, `midi`, `gp`, `gpx` (and `gp3`/`gp4`/`gp5`,
-for a refusal). Whether that lets a `.mid` or `.gp` be
+for a refusal). Whether that lets a `.mid`, `.gp` or `.gpx` be
 chosen on iOS and Android has **not been verified on a device** (no iOS SDK on
 the development machine). `isMidiImportFile` also recognises an `MThd` header
 when a name says nothing, but that is only a programmatic fallback (and for
@@ -266,7 +266,17 @@ the same.
 not a zip: it is a `BCFZ` bit-compressed stream wrapping a `BCFS` file system
 (4096-byte sectors) that holds `score.gpif`; both layouts are described in the
 header of `guitar_pro_container_rules.dart`. The score is GPIF XML in both. The
-unpacked size is capped (128 MB) and the file at 32 MB. Binary GP3/GP4/GP5
+file is capped at 32 MB and the unpacked score at 32 MB (the largest real score
+seen is 850 KB). The cap is applied to the bytes actually unpacked, not to the
+size a header claims: a zip entry is inflated into an output that refuses to
+grow past the cap (a header that understates its size cannot defeat it), and a
+`BCFZ` length or a `BCFS` entry size over the cap is refused up front. The XML
+is parsed with `package:xml`, which resolves only the five built-in entities:
+a DOCTYPE entity (external or not) stays literal text, so there is no file or
+URL access and no entity expansion (pinned by tests). **Known limit:** the import
+runs synchronously on the UI isolate; a score near the cap blocks the UI while it
+unpacks and parses (a real one takes about 0.1–0.2 s). Moving it to an isolate is
+a possible follow-up. Binary GP3/GP4/GP5
 files (`FICHIER GUITAR PRO` header) are not read: the picker offers
 `.gp3`/`.gp4`/`.gp5` only so the refusal can say what to do (save as `.gp`, or
 export MIDI). Follow-up: #53.
@@ -316,11 +326,31 @@ place, and notes starting past the end of the project's bar are dropped
 (counted). A rehearsal mark (`Section` text, or its letter) names a section.
 A repeat open/close whose bars are exactly one section (the importer starts a
 section at each end of a repeat of up to 32 bars) becomes `SongSection.repeat`
-= the repeat's play count; a longer repeat, or one split by a mark, plays once
-(counted); alternate endings (1st/2nd time) are not modelled: their bars are
-counted and all play in order. The repeat count and the GP6 drum table are
-built from the format and one real file pair; repeats are covered by generated
-fixtures only (neither real file has one).
+= the repeat's play count, **limited to 32** (the section view's maximum; playback
+unrolls repeats, so a corrupt count must not run away; a limited count is
+reported); a longer repeat, or one split by a mark, plays once (counted);
+alternate endings (1st/2nd time) are not modelled: their bars are counted and
+all play in order.
+
+**Assumptions not confirmed on real files** (generated fixtures only): that a
+`Repeat` element's `count` is the total number of plays (2 = twice; a close with
+no usable count is read as twice) — neither real file has a repeat, so a wrong
+reading would be off by one; that a GP7/8 `Midi` property already includes the
+capo (every real note here has capo 0; on GP6 the capo is added to the fret), so
+the capo is tested with fixtures only and a real capo'd file has not been seen;
+that tempo unit 2 is the quarter note (the only unit in the real files; another
+unit is used as is and said). The GP6 drum table comes from one real file pair.
+
+**The dialog** has three parts: the headline; **How it came across** (not
+losses: the Fretboard tuning change, notes kept by pitch only, ties joined,
+repeats that became a repeat count); **Not carried over** (the losses). The
+tempo line gives the file's first tempo, its range and the average the project
+uses. The Fretboard tuning is a global setting: after creating the project the
+import sets it to the guitars' tuning, says so in the dialog and offers
+**Restore <previous tuning>** (strings and frets stay in the project and show
+whenever the Fretboard is on that tuning).
+
+The dialog at a 360 px-wide viewport (a generated fixture): `docs/screenshots/issue-49/gp-import-summary-360.png` and `…-scrolled.png`.
 
 **Lost, listed in the dialog:** tempo, meter and key changes, tuplets and fine
 timing (rounded), grace notes, notes past the project's bar, drum sounds with
