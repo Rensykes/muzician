@@ -215,6 +215,58 @@ mapping), `lib/utils/json_schema_validator.dart` (schema subset),
 library seed in `SongwriterNotifier.createSaveProject`, and
 `_showSaveInInstrument` in `lib/main.dart`.
 
+### Import a MIDI file
+
+Writer's main-menu **Import** also opens a Standard MIDI file (`.mid` or
+`.midi`) and creates a new project from it, like the exchange file above: no
+project needs to be open, and a file that is empty, not MIDI, damaged or
+truncated, timed in SMPTE frames, in MIDI format 2, or without a note the Writer
+can hold is refused in a dialog that says **Your current project is
+unchanged.**
+
+This is "get the notes into the Writer", not a round trip: a MIDI file holds
+more than the Writer can keep.
+
+- **Config.** The tempo, the first time signature and the key signature become
+  the project's. A file with several tempos gets their average (kept between 20
+  and 300 BPM); later time-signature and key changes are ignored. A 3/2 file is
+  counted in quarter notes (6/4) and an even x/16 in eighths, with the same bar
+  length; a time signature the Writer cannot write falls back to 4/4.
+- **Lanes.** Every track with notes becomes a Melody lane named after the track
+  (a track using several channels gets one lane per channel, named after its
+  instrument). Guitar programs pick the clean or distorted guitar sound, every
+  other program the piano. The channel volume (CC7) and pan (CC10) set the
+  lane's volume and pan; a volume of 0 set before the channel plays is ignored,
+  so the lane does not import muted. Channel 10 becomes one Drum lane: kick
+  (35, 36), snare (37, 38, 40), clap (39), closed hat (42, 44), open hat (46),
+  low tom (41, 43, 45), high tom (47, 48, 50) and crash (49, 57).
+- **Sections.** Sections are at most 32 bars: a longer song is cut into parts
+  ("Part 1", "Part 2"…), and a marker in the file starts a section named after
+  it (at most 32 sections; extra markers are ignored). A note held across the
+  cut is split in two, so it sounds again at the next section. A song stops at
+  256 bars.
+- **What is lost** is listed in a dialog after the import, with counts: tempo
+  changes, notes moved to the grid (4 steps per beat, so swing, triplets and
+  32nds are rounded), notes cut short where the same pitch starts again, notes
+  or drum hits merged on the same step, drum sounds with no Writer drum lane
+  (ride, rim, cowbell…), notes outside the Roll range (A0–C8), later meter and
+  key changes, and the end of a song past 256 bars. Velocity, pitch bend,
+  aftertouch and controllers other than volume and pan are never imported, and
+  **no chords are detected**: a MIDI file holds notes, not chords, so the
+  project has no Harmony lane.
+- **Picking the file.** The picker offers `json`, `mid` and `midi`. That filter
+  has not been verified on a device: on iOS and Android a `.mid` may appear
+  greyed out. The app also recognises a MIDI file by its `MThd` header when it
+  is handed bytes without a telling name, but that is only a fallback for the
+  code path and for pickers that ignore the filter, not a way for you to import
+  a file the filter hides.
+
+**Code:** `lib/schema/rules/midi_import_rules.dart` (reading and mapping),
+`lib/schema/rules/writer_note_tracks_import_rules.dart` (sections, lanes and
+limits, shared with other note-based importers) and
+`lib/features/songwriter/songwriter_import_flow.dart` (file picker, summary and
+error dialogs).
+
 ---
 
 ## 1. Writer playback
