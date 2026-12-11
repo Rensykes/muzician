@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- Fretboard and Piano: on a phone held in landscape the board takes the full width (about 11 frets or 17 keys at 764 px instead of 6 and 10) and the inspector (Notes / Voicings / Setup) moves into a side panel opened from the header, so selection, inspector tab and board scroll survive rotation. Portrait, tablet and desktop layouts are unchanged.
 - Writer: **Play along** follows the Harmony lane you pick in its **Lane** menu when the project has more than one; a section without that lane follows its primary one.
 - Writer: **Split bar** divides a bar by beats (in 4/4: 2+2, 3+1, 1+3, 2+1+1, 1+2+1, 1+1+2, 1+1+1+1) — an empty bar, a chord of one or more bars, or an imported bar — then asks for each part's chord in turn; parts that repeat the chord before them are held, not struck again. **Change** sets one part's chord, **Change split** regroups the bar and **Merge bar** turns it back into one chord, each with undo; a time-signature change keeps every part on its beat.
 - Writer: **Play along** shows the chord being played and the next one, with the beats left before the change, on each section's Harmony instrument while the Writer plays, in a panel under the header or full screen. Practice options for the session: a one-bar count-in, 50–100 % tempo, a section loop and muting the chord lanes; none of them changes the project.

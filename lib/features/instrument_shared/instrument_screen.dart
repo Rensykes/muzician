@@ -3,6 +3,7 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../theme/muzician_theme.dart';
 import '../../theme/studio_theme.dart';
 import '../../models/fretboard.dart';
@@ -356,6 +357,9 @@ class _StudioInstrumentWorkspaceState
     extends ConsumerState<_StudioInstrumentWorkspace> {
   int _tab = 1;
   bool _expanded = true;
+
+  /// Board-first landscape only: whether the side inspector is shown.
+  bool _sideOpen = false;
   final _canvasStateKey = GlobalKey();
   final _inspectorStateKey = GlobalKey();
   final _selectionStateKey = GlobalKey();
@@ -686,12 +690,12 @@ class _StudioInstrumentWorkspaceState
         bottom: false,
         child: LayoutBuilder(
           builder: (context, constraints) {
+            final tier = instrumentLayoutTier(constraints.biggest);
+            final boardFirst = tier == InstrumentLayoutTier.boardFirstLandscape;
             final shortLandscape =
                 constraints.maxWidth > constraints.maxHeight &&
                 constraints.maxHeight < 500;
-            final wide =
-                constraints.maxWidth >= 700 ||
-                (shortLandscape && constraints.maxWidth >= 600);
+            final wide = tier != InstrumentLayoutTier.compact;
             final textScale = MediaQuery.textScalerOf(context).scale(14);
             final inspector = KeyedSubtree(
               key: _inspectorStateKey,
@@ -704,15 +708,17 @@ class _StudioInstrumentWorkspaceState
                   return Align(
                     alignment: Alignment.topCenter,
                     child: SizedBox(
-                      height: _expanded
+                      height: _expanded || boardFirst
                           ? panelConstraints.maxHeight
                           : collapsedHeight.clamp(
                               0,
                               panelConstraints.maxHeight,
                             ),
                       child: buildInspector(
-                        shortLandscape: shortLandscape,
-                        tightHeight: !wide && constraints.maxHeight < 600,
+                        shortLandscape: shortLandscape && !boardFirst,
+                        tightHeight:
+                            boardFirst ||
+                            (!wide && constraints.maxHeight < 600),
                       ),
                     ),
                   );
@@ -742,6 +748,66 @@ class _StudioInstrumentWorkspaceState
                             alignment: Alignment.topCenter,
                             child: buildDock(),
                           ),
+                  ),
+                ],
+              );
+            }
+            if (boardFirst) {
+              // Board-first landscape: the instrument gets the full width and
+              // the inspector is a collapsible side panel. The inspector stays
+              // mounted (Offstage) while closed so its tab, scroll positions
+              // and picker state survive, as do the canvas/selection keys.
+              final panelWidth = constraints.maxWidth >= 1000 ? 360.0 : 316.0;
+              return Column(
+                key: const Key('studioInstrumentLandscapeLayout'),
+                children: [
+                  CompactAppBar(
+                    title: s.title,
+                    chipLabel: s.appBarChipLabel,
+                    actions: [
+                      if (s.projectContext != null) s.projectContext!,
+                      ...s.appBarActions,
+                      IconButton(
+                        key: const Key('instrumentLandscapeInspectorToggle'),
+                        tooltip: _sideOpen
+                            ? 'Hide inspector'
+                            : 'Show inspector',
+                        onPressed: () => setState(() {
+                          _sideOpen = !_sideOpen;
+                          if (_sideOpen) _expanded = true;
+                        }),
+                        icon: Icon(
+                          _sideOpen
+                              ? Icons.close_fullscreen_rounded
+                              : Icons.view_sidebar_outlined,
+                          size: 22,
+                          color: _sideOpen ? p.sky : p.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                  Expanded(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: SingleChildScrollView(
+                            key: const Key('studioInstrumentContentScroll'),
+                            primary: false,
+                            child: buildContent(buildCanvas(1)),
+                          ),
+                        ),
+                        if (_sideOpen)
+                          SizedBox(width: panelWidth, child: inspector)
+                        else
+                          Offstage(
+                            child: SizedBox(
+                              width: panelWidth,
+                              child: inspector,
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
                 ],
               );
