@@ -241,18 +241,18 @@ the dialog says so, and no Harmony lane is created. A file that is empty, not
 MIDI, damaged or truncated, SMPTE-timed, format 2, or without importable notes
 is refused in a dialog that says the current project is unchanged.
 
-The picker filters by `json`, `mid`, `midi`, `gp`, `gpx` (and `gp3`/`gp4`/`gp5`,
-for a refusal). Whether that lets a `.mid`, `.gp` or `.gpx` be
+The picker filters by `json`, `mid`, `midi`, `gp`, `gpx`, `gp3`, `gp4` and
+`gp5`. Whether that lets a `.mid`, `.gp` or `.gpx` be
 chosen on iOS and Android has **not been verified on a device** (no iOS SDK on
 the development machine). `isMidiImportFile` also recognises an `MThd` header
 when a name says nothing, but that is only a programmatic fallback (and for
 pickers that ignore the filter), not a user path past the filter. Switching the
 picker to `FileType.any` with a content check is a possible follow-up.
 
-### Import a Guitar Pro file (`.gp` / `.gpx`)
+### Import a Guitar Pro file (`.gp` / `.gpx` / `.gp3`–`.gp5`)
 
 **Import** also opens a Guitar Pro 6, 7 or 8 file (`.gpx` = GP6, `.gp` =
-GP7/GP8) as a new project (`importGuitarProFile` in
+GP7/GP8) or a binary Guitar Pro 3, 4 or 5 file (see below) as a new project (`importGuitarProFile` in
 `guitar_pro_import_rules.dart`; the containers are unpacked in
 `guitar_pro_container_rules.dart`; the flow picks by extension in
 `songwriter_import_flow.dart`). The reader is written in-house from the formats
@@ -276,10 +276,38 @@ a DOCTYPE entity (external or not) stays literal text, so there is no file or
 URL access and no entity expansion (pinned by tests). **Known limit:** the import
 runs synchronously on the UI isolate; a score near the cap blocks the UI while it
 unpacks and parses (a real one takes about 0.1–0.2 s). Moving it to an isolate is
-a possible follow-up. Binary GP3/GP4/GP5
-files (`FICHIER GUITAR PRO` header) are not read: the picker offers
-`.gp3`/`.gp4`/`.gp5` only so the refusal can say what to do (save as `.gp`, or
-export MIDI). Follow-up: #53.
+a possible follow-up.
+
+**Binary Guitar Pro 3, 4 and 5** (`.gp3`, `.gp4`, `.gp5`; header `FICHIER GUITAR
+PRO v3.00` / `v4.00` / `v4.06` / `v5.00` / `v5.10`) have no XML: they are a byte
+stream of versioned structures, read by `readGuitarProBinary` in
+`guitar_pro_binary_rules.dart` (layout in its header comment), written from the
+bytes observed in real files and checked against another reader's output on the
+same files as a behavioural oracle only (no code, comments or structure taken
+from `dart_gp_tab_reader` or any LGPL/GPL reader). Both readers fill the same
+intermediate score (`guitar_pro_score_rules.dart`: tracks, bars, tempo marks,
+raw notes with string/fret) and one mapper, `mapGuitarProScore`, builds the
+project and the report, so the dialog, the Fretboard tuning and its **Restore**
+are the same for every version. Differences from the XML formats: a version-3
+chord diagram, the mixer-change layout and the track block differ per version
+and are skipped by size; the strings of a file are listed highest first and are
+converted to the shared lowest-first order; a version-5 bar has two voices
+(merged on the lane); a tempo set by a mixer change on a beat is a tempo mark;
+a percussion track's fret is the General MIDI drum note. A tied note takes the
+fret of the note before it on that string, as the file stores none. Every beat
+length is kept as an exact fraction of a tick, so tuplets add up without drift
+before the grid rounding.
+
+**Refused:** a version line outside the five above (names the version found),
+a file that is truncated or has implausible counts (bars over 16 384, tracks
+over 64, a note on a string the track does not have), one with no notes. Each
+is a dialog that says **Your current project is unchanged.**
+
+**Repeats.** The close byte is the number of repeats after the first play in
+versions 3 and 4 (1 = twice) and the total plays in version 5 (2 = twice); the
+same test score saved by Guitar Pro in the three versions stores 1, 1 and 2 for
+the same one-repeat bar. Alternate-ending bars are counted (the flag), not
+modelled.
 
 **Notes.** A note's pitch is its `Midi` property (GP7/8), `Octave`·12 + `Tone`
 (GP6 notes with no string), or the track's tuning + `Fret` + capo; the three
@@ -365,7 +393,22 @@ not read.
 and position for position, on 11 lanes and 96 bars; the 982 percussion notes of
 the GP6 file against 1106 in the GP8 one are 124 tambourine hits that exist only
 in the `.gp`. Tests build their own `.gp`/`.gpx` files in code
-(`test/support/guitar_pro_fixtures.dart`).
+(`test/support/guitar_pro_fixtures.dart`) and their own binary `.gp3`/`.gp4`/`.gp5`
+files byte by byte (`test/support/guitar_pro_binary_fixtures.dart`).
+
+**Checked on real binary files** (outside the repo; third-party test scores are
+not committed): 41 files in versions 3.00, 4.06, 5.00 and 5.10 (the sample
+`Demo v5.gp5`, 5 tracks, 49 bars, plus per-feature scores for chords, effects,
+ties, repeats, alternate endings, voices, tempo and key changes) read to the
+same bars, time signatures, repeat counts, tuning, capo, instrument, and every
+note's bar, start, string, fret and duration as the oracle (durations and starts
+within 1 tick on tuplets); `Demo v5.gp5` imports 1925 notes (761 + 126 + 9 + 389
+on four guitar/bass tracks and 638 drum hits, 2 grace notes), of which 1239 pitched
+notes after 46 ties are joined, 849 with a Fretboard position in Standard tuning,
+638 drum hits, 6 sections and 1 repeat kept, tempo 165 → 160 average with 2 changes.
+No real `.gp4` with version 4.00, nor a `.gp3` with a version-3 mixer change or
+bend, was available: those layouts follow the real 4.06 and 3.00 files and the
+fixtures only.
 
 **Add chord** creates one Harmony block and one linked `HarmonyChordSnapshot`
 in that section's Harmony folder. The snapshot keeps the Writer chord and its

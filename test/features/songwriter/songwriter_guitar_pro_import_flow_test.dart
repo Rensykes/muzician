@@ -15,6 +15,7 @@ import 'package:muzician/store/songwriter_store.dart';
 import 'package:muzician/store/writer_save_sync_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../support/guitar_pro_binary_fixtures.dart';
 import '../../support/guitar_pro_fixtures.dart';
 
 class _MemoryStorage implements WriterSaveSyncStorage {
@@ -316,33 +317,118 @@ void main() {
     );
   });
 
-  testWidgets('a Guitar Pro 5 file is refused with what to do instead', (
+  testWidgets('a Guitar Pro 5 file is imported with its strings and frets', (
     tester,
   ) async {
-    final gp5 = Uint8List.fromList([
-      24,
-      ...'FICHIER GUITAR PRO v5.00'.codeUnits,
-      ...List.filled(60, 0),
-    ]);
-    final container = await pumpWriter(tester, _Picker('old.gp5', gp5));
-    final before = container.read(saveSystemProvider);
+    // D standard, highest string first as the binary file lists it.
+    const dStd = [62, 57, 53, 48, 43, 38];
+    final gp5 = guitarProBinary(
+      version: '5.10',
+      tempo: 90,
+      songKey: 2,
+      tracks: const [BinTrack('Rhythm', tuning: dStd, program: 29)],
+      bars: [
+        BinBar.of([
+          const BinBeat([BinNote(6, 0)]),
+          const BinBeat([BinNote(5, 2)]),
+          const BinBeat([BinNote(1, 3)], tempo: 120),
+          const BinBeat([BinNote(1, 0)]),
+        ]),
+        BinBar.of([
+          const BinBeat([BinNote(4, 4)]),
+        ]),
+      ],
+    );
+    final container = await pumpWriter(tester, _Picker('My old tab.gp5', gp5));
+    container.read(fretboardProvider.notifier).setTuning(TuningName.dropD);
 
-    await tapImportAndWaitFor(tester, find.text('Could not import this file'));
+    await tapImportAndWaitFor(
+      tester,
+      find.byKey(const Key('writerImportSummary')),
+    );
 
-    expect(find.textContaining('Guitar Pro 3, 4 or 5'), findsOneWidget);
-    expect(find.textContaining('save it as .gp'), findsOneWidget);
-    expect(find.text('Your current project is unchanged.'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('writerImportErrorOk')));
-    await tester.pumpAndSettle();
-    final after = container.read(saveSystemProvider);
-    expect(after.selectedProjectId, before.selectedProjectId);
-    expect(after.folders.length, before.folders.length);
-    expect(container.read(songwriterProvider).sections, isEmpty);
+    expect(find.text('Imported “My old tab”'), findsOneWidget);
+    expect(find.byKey(const Key('writerImportRestoreTuning')), findsOneWidget);
     expect(
       container.read(fretboardProvider).currentTuning,
-      TuningName.standard,
+      TuningName.dStandard,
     );
+    final writer = container.read(songwriterProvider);
+    final rhythm = writer.melodyPatterns.firstWhere((p) => p.name == 'Rhythm');
+    final performance = writer.melodyPerformancesByPatternId[rhythm.id]!;
+    expect(performance.instrument, HarmonyLaneInstrument.fretboard);
+    final positions = {
+      for (final note in rhythm.notes)
+        note.startTick: performance.fretboardPositionsByNoteId[note.id]!,
+    };
+    expect(
+      [for (final p in positions.values) (p.stringIndex, p.fret)],
+      [(5, 0), (4, 2), (0, 3), (0, 0), (3, 4)],
+    );
+    final saveState = container.read(saveSystemProvider);
+    final folder = saveState.folders.singleWhere(
+      (f) => f.id == saveState.selectedProjectId,
+    );
+    expect(folder.name, 'My old tab');
+    expect(folder.projectConfig?.keyRootPc, 2);
+
+    await tester.tap(find.byKey(const Key('writerImportRestoreTuning')));
+    await tester.pumpAndSettle();
+    expect(container.read(fretboardProvider).currentTuning, TuningName.dropD);
   });
+
+  for (final (name, bytes, message) in [
+    (
+      'cut.gp4',
+      truncated(
+        guitarProBinary(
+          version: '4.06',
+          tracks: const [BinTrack('Lead')],
+          bars: [
+            BinBar.of([
+              const BinBeat([BinNote(1, 0)]),
+            ]),
+          ],
+        ),
+        300,
+      ),
+      'damaged or truncated',
+    ),
+    (
+      'future.gp5',
+      Uint8List.fromList([
+        24,
+        ...'FICHIER GUITAR PRO v5.30'.codeUnits,
+        ...List.filled(66, 0),
+      ]),
+      'version the Writer cannot read',
+    ),
+  ]) {
+    testWidgets('a binary Guitar Pro file that cannot be read ($name)', (
+      tester,
+    ) async {
+      final container = await pumpWriter(tester, _Picker(name, bytes));
+      final before = container.read(saveSystemProvider);
+
+      await tapImportAndWaitFor(
+        tester,
+        find.text('Could not import this file'),
+      );
+
+      expect(find.textContaining(message), findsOneWidget);
+      expect(find.text('Your current project is unchanged.'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('writerImportErrorOk')));
+      await tester.pumpAndSettle();
+      final after = container.read(saveSystemProvider);
+      expect(after.selectedProjectId, before.selectedProjectId);
+      expect(after.folders.length, before.folders.length);
+      expect(container.read(songwriterProvider).sections, isEmpty);
+      expect(
+        container.read(fretboardProvider).currentTuning,
+        TuningName.standard,
+      );
+    });
+  }
 
   testWidgets('a damaged .gpx is refused and the project stays untouched', (
     tester,

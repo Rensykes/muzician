@@ -49,21 +49,13 @@ class GuitarProImportException implements Exception {
 /// The bytes of `score.gpif` inside the Guitar Pro 6/7/8 file [bytes].
 ///
 /// Throws [GuitarProImportException] when the file is empty, too large, a
-/// binary Guitar Pro 3/4/5 file (not supported), not a Guitar Pro file, or
+/// binary Guitar Pro 3/4/5 file (read elsewhere), not a Guitar Pro file, or
 /// damaged.
 Uint8List readGuitarProScore(
   List<int> bytes, {
   int maxScoreBytes = guitarProScoreMaxBytes,
 }) {
-  if (bytes.isEmpty) {
-    throw const GuitarProImportException('This file is empty.');
-  }
-  if (bytes.length > guitarProImportMaxBytes) {
-    throw const GuitarProImportException(
-      'This file is too large to be a Guitar Pro file the Writer can import '
-      '(over 32 MB).',
-    );
-  }
+  checkGuitarProFileSize(bytes);
   if (_startsWith(bytes, const [0x50, 0x4B, 0x03, 0x04])) {
     return _readZipScore(bytes, maxScoreBytes);
   }
@@ -75,15 +67,30 @@ Uint8List readGuitarProScore(
   }
   if (bytes.length > 20 &&
       String.fromCharCodes(bytes.sublist(1, 19)) == 'FICHIER GUITAR PRO') {
+    // The binary formats are read by `readGuitarProBinary` (through
+    // `importGuitarProFile`), not unpacked into an XML score.
     throw const GuitarProImportException(
-      'This is a Guitar Pro 3, 4 or 5 file (.gp3, .gp4, .gp5), which the '
-      'Writer cannot import yet. Open it in Guitar Pro and save it as .gp '
-      '(Guitar Pro 7/8), or export it as MIDI.',
+      'This is a binary Guitar Pro 3, 4 or 5 file (.gp3, .gp4, .gp5), which '
+      'has no score.gpif inside; it is read by importGuitarProFile.',
     );
   }
   throw const GuitarProImportException(
     'This is not a Guitar Pro 6, 7 or 8 file (.gp or .gpx).',
   );
+}
+
+/// Throws [GuitarProImportException] when [bytes] is empty or over
+/// [guitarProImportMaxBytes].
+void checkGuitarProFileSize(List<int> bytes) {
+  if (bytes.isEmpty) {
+    throw const GuitarProImportException('This file is empty.');
+  }
+  if (bytes.length > guitarProImportMaxBytes) {
+    throw const GuitarProImportException(
+      'This file is too large to be a Guitar Pro file the Writer can import '
+      '(over 32 MB).',
+    );
+  }
 }
 
 bool _startsWith(List<int> bytes, List<int> prefix) {
