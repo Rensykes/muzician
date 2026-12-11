@@ -153,6 +153,14 @@ void main() {
             guitar: guitar,
             theme: theme,
           );
+          // Board-first landscape keeps the inspector in a collapsible side
+          // panel, closed by default.
+          if (size == const Size(844, 390)) {
+            await tester.tap(
+              find.byKey(const Key('instrumentLandscapeInspectorToggle')),
+            );
+            await tester.pumpAndSettle();
+          }
 
           final canvas = find.byKey(const Key('studioInstrumentCanvas'));
           final before = tester.getRect(canvas);

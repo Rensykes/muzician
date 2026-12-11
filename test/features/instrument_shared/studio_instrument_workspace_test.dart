@@ -89,6 +89,8 @@ Future<void> _pump(
   ValueNotifier<AppThemeVariant>? variant,
   VoidCallback? onSave,
   VoidCallback? onScale,
+  bool openLandscapeInspector = true,
+  EdgeInsets padding = EdgeInsets.zero,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -109,6 +111,8 @@ Future<void> _pump(
             home: MediaQuery(
               data: MediaQueryData(
                 size: size,
+                padding: padding,
+                viewPadding: padding,
                 textScaler: TextScaler.linear(textScale),
               ),
               child: Scaffold(body: screen),
@@ -119,6 +123,15 @@ Future<void> _pump(
     ),
   );
   await tester.pumpAndSettle();
+  // Board-first landscape keeps the inspector in a collapsible side panel,
+  // closed by default; most tests exercise the inspector, so open it.
+  if (openLandscapeInspector &&
+      instrumentLayoutTier(size) == InstrumentLayoutTier.boardFirstLandscape) {
+    await tester.tap(
+      find.byKey(const Key('instrumentLandscapeInspectorToggle')),
+    );
+    await tester.pumpAndSettle();
+  }
 }
 
 Future<void> _tap(WidgetTester tester, Key key) async {
@@ -146,8 +159,8 @@ void main() {
           addTearDown(container.dispose);
           await _pump(tester, container, size: size, guitar: guitar);
           expect(find.text(guitar ? 'Fretboard' : 'Piano'), findsOneWidget);
-          // Mirrors the production tier: wide && !shortLandscape && body >= 640.
-          final dock = size.width >= 700 && size.height >= 640;
+          final tier = instrumentLayoutTier(size);
+          final dock = tier == InstrumentLayoutTier.dock;
           final baseHeight = guitar ? 212.0 : 226.0;
           expect(
             tester
@@ -206,16 +219,24 @@ void main() {
             await tester.pumpAndSettle();
             expect(container.read(fretboardProvider).capo, 1);
           }
-          await _tap(tester, const Key('instrumentInspectorToggle'));
-          expect(
-            find.byType(guitar ? CapoControl : PianoRangeSelector),
-            findsNothing,
-          );
-          await _tap(tester, const Key('instrumentInspectorToggle'));
-          expect(
-            find.byType(guitar ? CapoControl : PianoRangeSelector),
-            findsOneWidget,
-          );
+          if (tier == InstrumentLayoutTier.boardFirstLandscape) {
+            // The header toggle owns open/close; no second collapse control.
+            expect(
+              find.byKey(const Key('instrumentInspectorToggle')),
+              findsNothing,
+            );
+          } else {
+            await _tap(tester, const Key('instrumentInspectorToggle'));
+            expect(
+              find.byType(guitar ? CapoControl : PianoRangeSelector),
+              findsNothing,
+            );
+            await _tap(tester, const Key('instrumentInspectorToggle'));
+            expect(
+              find.byType(guitar ? CapoControl : PianoRangeSelector),
+              findsOneWidget,
+            );
+          }
           await _tap(tester, const Key('instrumentInspectorNotes'));
           expect(
             find.text(
@@ -228,6 +249,404 @@ void main() {
       );
     }
   }
+
+  group('board-first landscape layout', () {
+    double boardViewportWidth(WidgetTester tester) => tester
+        .getSize(
+          find
+              .descendant(
+                of: find.byKey(const Key('studioInstrumentCanvas')),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        )
+        .width;
+
+    Finder boardScrollable() => find
+        .descendant(
+          of: find.byKey(const Key('studioInstrumentCanvas')),
+          matching: find.byType(Scrollable),
+        )
+        .first;
+
+    const landscapePhones = [
+      Size(764, 390),
+      Size(844, 390),
+      Size(874, 402),
+      Size(932, 430),
+    ];
+
+    test('tier function: both sides of every threshold', () {
+      InstrumentLayoutTier t(double w, double h) =>
+          instrumentLayoutTier(Size(w, h));
+      expect(t(390, 844), InstrumentLayoutTier.compact);
+      expect(t(320, 844), InstrumentLayoutTier.compact);
+      // short landscape: height < 500 and wider than tall, width >= 600
+      expect(t(599, 390), InstrumentLayoutTier.compact);
+      expect(t(600, 390), InstrumentLayoutTier.boardFirstLandscape);
+      expect(t(932, 499), InstrumentLayoutTier.boardFirstLandscape);
+      expect(t(932, 500), InstrumentLayoutTier.wideRow);
+      // wide row vs dock at body height 640
+      expect(t(760, 639), InstrumentLayoutTier.wideRow);
+      expect(t(760, 640), InstrumentLayoutTier.dock);
+      expect(t(1024, 768), InstrumentLayoutTier.dock);
+      // wide threshold at 700 in non-short windows
+      expect(t(699, 600), InstrumentLayoutTier.compact);
+      expect(t(700, 600), InstrumentLayoutTier.wideRow);
+    });
+
+    for (final guitar in [true, false]) {
+      final name = guitar ? 'Fretboard' : 'Piano';
+      for (final size in landscapePhones) {
+        testWidgets(
+          '$name at $size: board is >= 1.5x wider than with the old permanent '
+          'inspector, canvas not clipped, no overflow at text scale 1.6',
+          (tester) async {
+            final container = ProviderContainer();
+            addTearDown(container.dispose);
+            await _pump(
+              tester,
+              container,
+              size: size,
+              guitar: guitar,
+              textScale: 1.6,
+              openLandscapeInspector: false,
+              padding: size == const Size(874, 402)
+                  ? const EdgeInsets.fromLTRB(62, 0, 62, 20.5)
+                  : EdgeInsets.zero,
+            );
+            expect(
+              find.byKey(const Key('studioInstrumentLandscapeLayout')),
+              findsOneWidget,
+            );
+            final closed = boardViewportWidth(tester);
+            // Opening the side panel reproduces the previous layout (content
+            // column + permanent 316/360 px inspector).
+            await tester.tap(
+              find.byKey(const Key('instrumentLandscapeInspectorToggle')),
+            );
+            await tester.pumpAndSettle();
+            final open = boardViewportWidth(tester);
+            // ignore: avoid_print
+            print(
+              'MEASURE $name $size viewport closed=${closed.toStringAsFixed(1)} '
+              'open(old)=${open.toStringAsFixed(1)} '
+              'ratio=${(closed / open).toStringAsFixed(2)}',
+            );
+            expect(closed / open, greaterThanOrEqualTo(1.5));
+            // Canvas stays inside the screen horizontally.
+            final canvas = tester.getRect(
+              find.byKey(const Key('studioInstrumentCanvas')),
+            );
+            expect(canvas.left, greaterThanOrEqualTo(0));
+            expect(canvas.right, lessThanOrEqualTo(size.width));
+            expect(tester.takeException(), isNull);
+          },
+        );
+      }
+
+      testWidgets('$name 764x390: more board than portrait 390x844', (
+        tester,
+      ) async {
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+        await _pump(
+          tester,
+          container,
+          size: const Size(390, 844),
+          guitar: guitar,
+        );
+        final portrait = boardViewportWidth(tester);
+        await _pump(
+          tester,
+          container,
+          size: const Size(764, 390),
+          guitar: guitar,
+          openLandscapeInspector: false,
+        );
+        final landscape = boardViewportWidth(tester);
+        // ignore: avoid_print
+        print(
+          'MEASURE $name portrait=${portrait.toStringAsFixed(1)} '
+          'landscape(764x390)=${landscape.toStringAsFixed(1)}',
+        );
+        expect(landscape, greaterThan(portrait * 1.5));
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('$name inspector reachable at 764x390 via the side panel', (
+        tester,
+      ) async {
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+        await _pump(
+          tester,
+          container,
+          size: const Size(764, 390),
+          guitar: guitar,
+          openLandscapeInspector: false,
+        );
+        expect(find.byKey(const Key('instrumentInspector')), findsNothing);
+        await tester.tap(
+          find.byKey(const Key('instrumentLandscapeInspectorToggle')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('instrumentInspector')), findsOneWidget);
+        expect(
+          tester.getRect(find.byKey(const Key('instrumentInspector'))).right,
+          lessThanOrEqualTo(764),
+        );
+        await _tap(tester, const Key('instrumentInspectorSetup'));
+        expect(
+          find.byType(guitar ? CapoControl : PianoRangeSelector),
+          findsOneWidget,
+        );
+        await tester.tap(
+          find.byKey(const Key('instrumentLandscapeInspectorToggle')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('instrumentInspector')), findsNothing);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets(
+      'fretboard taps in landscape stay in unscaled coordinates, also scrolled',
+      (tester) async {
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+        await _pump(
+          tester,
+          container,
+          size: const Size(764, 390),
+          guitar: true,
+          openLandscapeInspector: false,
+        );
+        final painter = find.byWidgetPredicate(
+          (w) =>
+              w is CustomPaint &&
+              w.painter.runtimeType.toString() == '_FretboardPainter',
+        );
+        final origin = tester.getTopLeft(painter);
+        await tester.tapAt(origin + const Offset(58, 36));
+        await tester.pumpAndSettle();
+        await tester.tapAt(origin + const Offset(58, 176));
+        await tester.pumpAndSettle();
+        expect(
+          container
+              .read(fretboardProvider)
+              .selectedCells
+              .map((c) => c.stringIndex)
+              .toSet(),
+          {0, 5},
+        );
+        // Scroll the neck and tap the same screen point: another fret.
+        final before = container.read(fretboardProvider).selectedCells.length;
+        tester.state<ScrollableState>(boardScrollable()).position.jumpTo(330);
+        await tester.pumpAndSettle();
+        final scrolledOrigin = tester.getTopLeft(painter);
+        expect(scrolledOrigin.dx, lessThan(origin.dx));
+        await tester.tapAt(origin + const Offset(58, 36));
+        await tester.pumpAndSettle();
+        // Scrolled by 330 px the tapped painter-local x is 58 + 330 = 388,
+        // which is exactly the centre of fret 5 (32 + 52 + 7 + 4 * 66 + 33).
+        final cells = container.read(fretboardProvider).selectedCells;
+        expect(cells.length, before + 1);
+        final hit = cells.last;
+        expect((hit.stringIndex, hit.fret), (0, 5));
+        // The two unscrolled taps landed on the open column (fret 0).
+        expect(cells.take(before).map((c) => c.fret).toSet(), {0});
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets('piano key tap in landscape selects the pressed key', (
+      tester,
+    ) async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      await _pump(
+        tester,
+        container,
+        size: const Size(764, 390),
+        guitar: false,
+        openLandscapeInspector: false,
+      );
+      final key = find.byWidgetPredicate(
+        (w) => w is Semantics && w.properties.label == 'C2, MIDI 36',
+      );
+      expect(key, findsWidgets);
+      await tester.tapAt(tester.getCenter(key.first) + const Offset(0, 30));
+      await tester.pumpAndSettle();
+      final keys = container.read(pianoProvider).selectedKeys;
+      expect(keys.length, 1);
+      expect(keys.single.midiNote, 36);
+      expect(keys.single.noteName, 'C');
+      expect(tester.takeException(), isNull);
+    });
+
+    for (final guitar in [true, false]) {
+      testWidgets(
+        '${guitar ? 'Fretboard' : 'Piano'} landscape panel has one collapse '
+        'control and never shows an empty 316px column',
+        (tester) async {
+          final container = ProviderContainer();
+          addTearDown(container.dispose);
+          const size = Size(764, 390);
+          // Collapse the inspector in portrait, then rotate: the landscape
+          // panel must still open with its content, not as an empty column.
+          await _pump(
+            tester,
+            container,
+            size: const Size(390, 844),
+            guitar: guitar,
+          );
+          await _tap(tester, const Key('instrumentInspectorToggle'));
+          tester.view.physicalSize = size;
+          await tester.pumpAndSettle();
+
+          // Closed: no side column at all, the canvas spans the width.
+          expect(find.byKey(const Key('instrumentInspector')), findsNothing);
+          final canvas = find.byKey(const Key('studioInstrumentCanvas'));
+          expect(tester.getRect(canvas).width, size.width);
+
+          await tester.tap(
+            find.byKey(const Key('instrumentLandscapeInspectorToggle')),
+          );
+          await tester.pumpAndSettle();
+          // Open: no inner chevron, tabs + panel content + footer are shown.
+          expect(
+            find.byKey(const Key('instrumentInspectorToggle')),
+            findsNothing,
+          );
+          final panel = tester.getRect(
+            find.byKey(const Key('instrumentInspector')),
+          );
+          expect(panel.width, 316);
+          expect(
+            find.byKey(const Key('instrumentInspectorVoicingsScroll')),
+            findsOneWidget,
+          );
+          expect(find.byKey(const Key('instrumentScale')), findsOneWidget);
+          expect(find.byKey(const Key('instrumentLibrary')), findsOneWidget);
+          final voicings = tester.getRect(
+            find.byKey(const Key('instrumentInspectorVoicingsScroll')),
+          );
+          expect(voicings.height, greaterThan(100));
+
+          // The label is visible and the icon is the same in both states.
+          expect(
+            find.descendant(
+              of: find.byKey(const Key('instrumentLandscapeInspectorToggle')),
+              matching: find.text('Inspector'),
+            ),
+            findsOneWidget,
+          );
+          await tester.tap(
+            find.byKey(const Key('instrumentLandscapeInspectorToggle')),
+          );
+          await tester.pumpAndSettle();
+          expect(find.byKey(const Key('instrumentInspector')), findsNothing);
+          expect(tester.getRect(canvas).width, size.width);
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+
+    for (final guitar in [true, false]) {
+      testWidgets('${guitar ? 'Fretboard' : 'Piano'} rotation keeps selection, '
+          'inspector tab and board scroll', (tester) async {
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+        if (guitar) {
+          container.read(fretboardProvider.notifier)
+            ..setInputMode(FretboardInputMode.chord)
+            ..toggleCell(0, 8, 'C');
+        } else {
+          container.read(pianoProvider.notifier).loadExactMidis([60, 64]);
+        }
+        await _pump(
+          tester,
+          container,
+          size: const Size(390, 844),
+          guitar: guitar,
+        );
+        await _tap(tester, const Key('instrumentInspectorSetup'));
+        tester.state<ScrollableState>(boardScrollable()).position.jumpTo(200);
+        await tester.pumpAndSettle();
+        final selected = container.read(
+          guitar ? fretboardBinding.selectedNotes : pianoBinding.selectedNotes,
+        );
+        final setupPanel = tester.state(
+          find.byType(guitar ? CapoControl : PianoRangeSelector),
+        );
+
+        // Rotate to landscape (inspector closed) and back.
+        tester.view.physicalSize = const Size(764, 390);
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('studioInstrumentLandscapeLayout')),
+          findsOneWidget,
+        );
+        expect(
+          tester.state<ScrollableState>(boardScrollable()).position.pixels,
+          200,
+        );
+        expect(
+          container.read(
+            guitar
+                ? fretboardBinding.selectedNotes
+                : pianoBinding.selectedNotes,
+          ),
+          selected,
+        );
+        await tester.tap(
+          find.byKey(const Key('instrumentLandscapeInspectorToggle')),
+        );
+        await tester.pumpAndSettle();
+        // Setup tab (and its state) survived the tier switch.
+        expect(
+          tester.state(find.byType(guitar ? CapoControl : PianoRangeSelector)),
+          same(setupPanel),
+        );
+
+        expect(find.byKey(const Key('instrumentInspector')), findsOneWidget);
+
+        tester.view.physicalSize = const Size(390, 844);
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('studioInstrumentCompactLayout')),
+          findsOneWidget,
+        );
+        expect(
+          tester.state<ScrollableState>(boardScrollable()).position.pixels,
+          200,
+        );
+        expect(
+          tester.state(find.byType(guitar ? CapoControl : PianoRangeSelector)),
+          same(setupPanel),
+        );
+
+        // Back to landscape: the side panel is still open (_sideOpen kept).
+        tester.view.physicalSize = const Size(764, 390);
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('studioInstrumentLandscapeLayout')),
+          findsOneWidget,
+        );
+        expect(find.byKey(const Key('instrumentInspector')), findsOneWidget);
+        expect(
+          tester.state(find.byType(guitar ? CapoControl : PianoRangeSelector)),
+          same(setupPanel),
+        );
+        expect(
+          tester.state<ScrollableState>(boardScrollable()).position.pixels,
+          200,
+        );
+        expect(tester.takeException(), isNull);
+      });
+    }
+  });
 
   testWidgets(
     'narrow large text keeps long project, full title and piano controls reachable',
