@@ -495,7 +495,11 @@ class _StudioInstrumentWorkspaceState
     Widget buildInspector({
       required bool shortLandscape,
       required bool tightHeight,
+      bool collapsible = true,
     }) {
+      // Without the in-panel collapse control (board-first landscape, where
+      // the header toggle closes the whole panel) the content is always shown.
+      final expanded = _expanded || !collapsible;
       return Container(
         key: const Key('instrumentInspector'),
         margin: tightHeight
@@ -523,10 +527,10 @@ class _StudioInstrumentWorkspaceState
                       decoration: BoxDecoration(
                         border: Border(
                           bottom: BorderSide(
-                            color: _expanded && _tab == index
+                            color: expanded && _tab == index
                                 ? p.sky
                                 : p.glassBorder,
-                            width: _expanded && _tab == index ? 2 : 1,
+                            width: expanded && _tab == index ? 2 : 1,
                           ),
                         ),
                       ),
@@ -552,22 +556,23 @@ class _StudioInstrumentWorkspaceState
                       ),
                     ),
                   ),
-                IconButton(
-                  key: const Key('instrumentInspectorToggle'),
-                  tooltip: _expanded
-                      ? 'Collapse inspector'
-                      : 'Expand inspector',
-                  onPressed: () => setState(() => _expanded = !_expanded),
-                  icon: Icon(
-                    _expanded ? Icons.expand_less : Icons.expand_more,
-                    size: 18,
+                if (collapsible)
+                  IconButton(
+                    key: const Key('instrumentInspectorToggle'),
+                    tooltip: _expanded
+                        ? 'Collapse inspector'
+                        : 'Expand inspector',
+                    onPressed: () => setState(() => _expanded = !_expanded),
+                    icon: Icon(
+                      _expanded ? Icons.expand_less : Icons.expand_more,
+                      size: 18,
+                    ),
                   ),
-                ),
               ],
             ),
             Expanded(
               child: Offstage(
-                offstage: !_expanded,
+                offstage: !expanded,
                 child: IndexedStack(
                   index: _tab,
                   children: [
@@ -719,15 +724,14 @@ class _StudioInstrumentWorkspaceState
                         tightHeight:
                             boardFirst ||
                             (!wide && constraints.maxHeight < 600),
+                        collapsible: !boardFirst,
                       ),
                     ),
                   );
                 },
               ),
             );
-            final dock =
-                wide && !shortLandscape && constraints.maxHeight >= 640;
-            if (dock) {
+            if (tier == InstrumentLayoutTier.dock) {
               final scale = dockCanvasScale(constraints.maxHeight);
               final threeColumns = constraints.maxWidth >= 1100;
               return Column(
@@ -767,21 +771,32 @@ class _StudioInstrumentWorkspaceState
                     actions: [
                       if (s.projectContext != null) s.projectContext!,
                       ...s.appBarActions,
-                      IconButton(
-                        key: const Key('instrumentLandscapeInspectorToggle'),
-                        tooltip: _sideOpen
+                      Tooltip(
+                        message: _sideOpen
                             ? 'Hide inspector'
                             : 'Show inspector',
-                        onPressed: () => setState(() {
-                          _sideOpen = !_sideOpen;
-                          if (_sideOpen) _expanded = true;
-                        }),
-                        icon: Icon(
-                          _sideOpen
-                              ? Icons.close_fullscreen_rounded
-                              : Icons.view_sidebar_outlined,
-                          size: 22,
-                          color: _sideOpen ? p.sky : p.textSecondary,
+                        child: TextButton.icon(
+                          key: const Key('instrumentLandscapeInspectorToggle'),
+                          style: TextButton.styleFrom(
+                            foregroundColor: _sideOpen
+                                ? p.sky
+                                : p.textSecondary,
+                            minimumSize: const Size(44, 44),
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                          ),
+                          onPressed: () => setState(() {
+                            _sideOpen = !_sideOpen;
+                            if (_sideOpen) _expanded = true;
+                          }),
+                          icon: const Icon(
+                            Icons.view_sidebar_outlined,
+                            size: 22,
+                          ),
+                          label: const Text(
+                            'Inspector',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
                       ),
                     ],

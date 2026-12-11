@@ -8,7 +8,7 @@ previews use `CustomPainter`. The default range is 61 keys, C2–C7.
 ## Workspace
 
 Project context has its own row above the full Piano title. The **?** action
-opens shared help. A compact **Full/Solo** menu above the keyboard explains
+opens shared help. A compact **Full/Solo** menu above the keyboard, in every layout including short landscape, explains
 both display modes. Setup contains the current range, and the footer shortcut
 shows its full range label in a tooltip.
 
@@ -25,10 +25,15 @@ when a committed chord contains notes outside the project key.
 The inline inspector defaults to **Voicings**. Notes / Voicings / Setup tabs
 and the Scale / Library footer remain reachable while its content scrolls.
 Collapsing and reopening preserves the selection and each mounted panel's state.
-Compact portrait keeps the playable surface above a bounded inspector; short
-landscape and shorter wide layouts put the inspector beside the instrument, while
+Compact portrait keeps the playable surface above a bounded inspector; wide
+layouts under 640px body height put the inspector beside the instrument, while
 wide layouts with at least 640px body height dock it below a full-width scaled
-canvas (three columns at 1100px or wider). Scrolling
+canvas (three columns at 1100px or wider). In short landscape (a phone held
+sideways: wider than tall, under 500px high, at least 600px wide) the board
+takes the full width and the inspector is a side panel, closed by default, that
+the **Inspector** button in the header opens and closes; the panel has no second
+collapse control, and its tab, scroll positions and the board scroll survive
+rotation. Scrolling
 the inspector does not scroll the instrument out of view. Very short portrait layouts use a single-row header and tighter inspector margins to retain usable controls at enlarged text sizes.
 
 | Tab | Controls |
