@@ -1,7 +1,7 @@
 /// Shared step of the Writer file imports: tracks of notes on the Writer tick
 /// grid → a [SongwriterProjectSnapshot].
 ///
-/// Pure and UI-free. A format reader (Standard MIDI today, Guitar Pro later)
+/// Pure and UI-free. A format reader (Standard MIDI, Guitar Pro 6/7/8)
 /// quantizes its notes onto the Writer grid ([SongwriterConfig.ticksPerBeat]
 /// ticks per beat) and hands them over as [ImportedNoteTrack]s; this builder
 /// then:
@@ -14,6 +14,11 @@
 /// * turns each pitched track into a Melody lane whose [NotePattern] holds the
 ///   section's notes, and all drum tracks into one Drum lane whose
 ///   [DrumPattern] maps General MIDI drum notes onto the 8 Writer drum lanes;
+/// * files a note's fretboard position, when the reader knows it, in its
+///   lane's [WriterMelodyPerformance] (a note without one is simply absent
+///   from the map);
+/// * turns a repeated passage that is exactly one section into that section's
+///   [SongSection.repeat];
 /// * enforces the model's limits and counts what it had to drop: pitches
 ///   outside the Roll range, notes past [writerImportMaxBars], GM drum notes
 ///   with no Writer lane, repeated notes on the same pitch and tick.
@@ -22,6 +27,7 @@ library;
 import 'dart:math' as math;
 
 import '../../models/arrangement_content.dart';
+import '../../models/harmony_lane_instrument.dart';
 import '../../models/songwriter.dart';
 import 'save_system_rules.dart' show generateId;
 import 'songwriter_rules.dart'
@@ -33,6 +39,11 @@ const writerImportHighestPitch = 108;
 
 /// Longest song an import brings in: 8 sections of [melodyMaxBars] bars.
 const writerImportMaxBars = melodyMaxBars * 8;
+
+/// Largest repeat count an import gives a section: the Writer's section view
+/// shows at most 32 repeats, and playback unrolls them. A file asking for more
+/// (a corrupt or hostile count) is limited to this and the report says so.
+const writerImportMaxRepeat = 32;
 
 /// Most sections an import creates. Markers past it are ignored, so a file
 /// with a marker on every bar cannot bury the project in one-bar sections.
@@ -54,19 +65,30 @@ List<T> stableSorted<T>(Iterable<T> items, int Function(T a, T b) compare) {
 
 /// One note on the Writer tick grid. [startTick] and [durationTicks] are in
 /// ticks from the first bar of the song; for a drum track [midi] is the
-/// General MIDI drum note number.
+/// General MIDI drum note number. [position] is where the note sits on a
+/// fretted instrument when the source file says so (Guitar Pro); the builder
+/// files it in the lane's [WriterMelodyPerformance].
 class ImportedNote {
   const ImportedNote({
     required this.midi,
     required this.startTick,
     required this.durationTicks,
+    this.position,
   });
 
   final int midi;
   final int startTick;
   final int durationTicks;
+  final FretboardNotePosition? position;
 
   int get endTick => startTick + durationTicks;
+
+  ImportedNote withDuration(int ticks, {int? start}) => ImportedNote(
+    midi: midi,
+    startTick: start ?? startTick,
+    durationTicks: ticks,
+    position: position,
+  );
 }
 
 /// One lane's worth of notes: a pitched track or the drum channel.
@@ -86,6 +108,21 @@ class ImportedNoteTrack {
   final MelodyLaneSound sound;
   final double volume;
   final double pan;
+}
+
+/// A repeated passage: bars [startBar] up to (not including) [endBar], played
+/// [count] times in all. It becomes [SongSection.repeat] when the passage is
+/// exactly one section.
+class ImportedRepeat {
+  const ImportedRepeat({
+    required this.startBar,
+    required this.endBar,
+    required this.count,
+  });
+
+  final int startBar;
+  final int endBar;
+  final int count;
 }
 
 /// A named point of the song (a MIDI marker), in grid ticks.
@@ -108,6 +145,10 @@ class WriterNoteTracksReport {
     this.markersIgnored = 0,
     this.notesSplitAtSections = 0,
     this.notesPastLimitDropped = 0,
+    this.fretboardNotesImported = 0,
+    this.repeatsKept = 0,
+    this.repeatsNotKept = 0,
+    this.repeatsClamped = 0,
     this.barsImported = 1,
     this.barsTruncated = 0,
     this.sectionCount = 1,
@@ -141,11 +182,83 @@ class WriterNoteTracksReport {
 
   /// Notes (and drum hits) that start after [writerImportMaxBars].
   final int notesPastLimitDropped;
+
+  /// Pitched notes of the project that carry a string and fret, after splits.
+  final int fretboardNotesImported;
+
+  /// Repeats that became a section's repeat count, and those that could not
+  /// (longer than a section, split by a marker, or past the section limit).
+  final int repeatsKept;
+  final int repeatsNotKept;
+
+  /// Kept repeats whose count was above [writerImportMaxRepeat] and was limited
+  /// to it.
+  final int repeatsClamped;
   final int barsImported;
 
   /// Bars of the song cut off by [writerImportMaxBars].
   final int barsTruncated;
   final int sectionCount;
+
+  /// Plain-language lines for what the shared step dropped, split or cut.
+  List<String> get lossLines {
+    final lines = <String>[];
+    if (notesSplitAtSections > 0) {
+      lines.add(
+        '$notesSplitAtSections held '
+        '${notesSplitAtSections == 1 ? 'note was' : 'notes were'} '
+        'split where a section ends, so it sounds again at the next section.',
+      );
+    }
+    if (drumNotesDropped > 0) {
+      lines.add(
+        '$drumNotesDropped drum '
+        '${drumNotesDropped == 1 ? 'note has' : 'notes have'} no '
+        'Writer drum lane (ride, rim, cowbell…) and '
+        '${drumNotesDropped == 1 ? 'was' : 'were'} dropped.',
+      );
+    }
+    if (outOfRangeNotesDropped > 0) {
+      lines.add(
+        '$outOfRangeNotesDropped '
+        '${outOfRangeNotesDropped == 1 ? 'note was' : 'notes were'} '
+        'outside the Roll range (A0–C8) and dropped.',
+      );
+    }
+    if (repeatedNotesMerged > 0) {
+      lines.add(
+        '$repeatedNotesMerged '
+        '${repeatedNotesMerged == 1 ? 'note or drum hit' : 'notes or drum hits'} '
+        'fell on the same step as another of the same pitch or drum lane '
+        '(kick is both 35 and 36) and '
+        '${repeatedNotesMerged == 1 ? 'was' : 'were'} merged into it.',
+      );
+    }
+    if (notesShortened > 0) {
+      lines.add(
+        '$notesShortened '
+        '${notesShortened == 1 ? 'note was' : 'notes were'} cut short: '
+        'a pitch can only sound once at a time, so a note ends where the same '
+        'pitch starts again'
+        '${barsTruncated > 0 ? ', or at the end of the imported song' : ''}.',
+      );
+    }
+    if (markersIgnored > 0) {
+      lines.add(
+        '$markersIgnored '
+        '${markersIgnored == 1 ? 'marker was' : 'markers were'} '
+        'ignored: a project has at most $writerImportMaxSections sections.',
+      );
+    }
+    if (barsTruncated > 0) {
+      lines.add(
+        'The song was cut to $writerImportMaxBars bars; '
+        '$barsTruncated bars at the end '
+        '($notesPastLimitDropped notes) were not imported.',
+      );
+    }
+    return lines;
+  }
 }
 
 /// The built project and what it cost.
@@ -180,6 +293,7 @@ WriterNoteTracksImport buildWriterProjectFromNoteTracks({
   required SongwriterConfig config,
   required List<ImportedNoteTrack> tracks,
   List<ImportedMarker> markers = const [],
+  List<ImportedRepeat> repeats = const [],
   String singleSectionLabel = 'Imported',
 }) {
   final measureTicks = config.measureTicks;
@@ -215,11 +329,7 @@ WriterNoteTracksImport buildWriterProjectFromNoteTracks({
       if (note.endTick > limitTicks && !track.isDrum) shortened++;
       kept.add(
         note.endTick > limitTicks
-            ? ImportedNote(
-                midi: note.midi,
-                startTick: note.startTick,
-                durationTicks: limitTicks - note.startTick,
-              )
+            ? note.withDuration(limitTicks - note.startTick)
             : note,
       );
     }
@@ -278,16 +388,39 @@ WriterNoteTracksImport buildWriterProjectFromNoteTracks({
       () => text.length > 40 ? text.substring(0, 40).trim() : text,
     );
   }
-  // Markers split the song in time order while the section count stays within
-  // [writerImportMaxSections]; the rest are ignored (the first marker of bar 0
-  // only names the first section and splits nothing).
+  // A repeated passage that fits one section is bounded by a section at each
+  // end, so its repeat count can be that section's repeat.
+  final candidateRepeats = <ImportedRepeat>[
+    for (final repeat in repeats)
+      if (repeat.count >= 2 &&
+          repeat.startBar >= 0 &&
+          repeat.startBar < totalBars &&
+          math.min(repeat.endBar, totalBars) > repeat.startBar &&
+          math.min(repeat.endBar, totalBars) - repeat.startBar <= melodyMaxBars)
+        ImportedRepeat(
+          startBar: repeat.startBar,
+          endBar: math.min(repeat.endBar, totalBars),
+          count: repeat.count,
+        ),
+  ];
+  final boundaryBars = <int>{
+    ...markerAtBar.keys,
+    for (final repeat in candidateRepeats) ...[
+      repeat.startBar,
+      if (repeat.endBar < totalBars) repeat.endBar,
+    ],
+  };
+  // Markers and repeat boundaries split the song in time order while the
+  // section count stays within [writerImportMaxSections]; the rest are ignored
+  // (the first marker of bar 0 only names the first section and splits
+  // nothing).
   final segmentStarts = <int>[0];
   var markersIgnored = 0;
-  for (final bar in (markerAtBar.keys.toList()..sort())) {
+  for (final bar in (boundaryBars.toList()..sort())) {
     if (bar == 0) continue;
     final next = [...segmentStarts, bar];
     if (_sectionCount(next, totalBars) > writerImportMaxSections) {
-      markersIgnored++;
+      if (markerAtBar.containsKey(bar)) markersIgnored++;
     } else {
       segmentStarts.add(bar);
     }
@@ -301,6 +434,20 @@ WriterNoteTracksImport buildWriterProjectFromNoteTracks({
       final bars = math.min(melodyMaxBars, end - bar);
       plan.add(_SectionPlan(bar, bars, markerName, part));
       bar += bars;
+    }
+  }
+  // A repeat is kept when it is exactly one section of the plan.
+  final repeatOfSection = <int, int>{};
+  var repeatsClamped = 0;
+  for (final repeat in candidateRepeats) {
+    final index = plan.indexWhere(
+      (part) =>
+          part.startBar == repeat.startBar &&
+          part.startBar + part.bars == repeat.endBar,
+    );
+    if (index >= 0 && !repeatOfSection.containsKey(index)) {
+      if (repeat.count > writerImportMaxRepeat) repeatsClamped++;
+      repeatOfSection[index] = math.min(repeat.count, writerImportMaxRepeat);
     }
   }
 
@@ -320,6 +467,8 @@ WriterNoteTracksImport buildWriterProjectFromNoteTracks({
   final sections = <SongSection>[];
   final drumPatterns = <DrumPattern>[];
   final melodyPatterns = <NotePattern>[];
+  final melodyPerformances = <String, WriterMelodyPerformance>{};
+  var fretboardNotes = 0;
 
   for (var s = 0; s < plan.length; s++) {
     final part = plan[s];
@@ -330,25 +479,36 @@ WriterNoteTracksImport buildWriterProjectFromNoteTracks({
 
     for (final track in melodyTracks) {
       final notes = <NotePatternNote>[];
+      final positions = <String, FretboardNotePosition>{};
       for (final note in track.notes) {
         if (note.startTick >= endTick || note.endTick <= startTick) continue;
         if (note.endTick > endTick) splits++;
         final start = math.max(note.startTick, startTick) - startTick;
         final end = math.min(note.endTick, endTick) - startTick;
+        final id = generateId();
         notes.add(
           NotePatternNote(
-            id: generateId(),
+            id: id,
             midiNote: note.midi,
             startTick: start,
             durationTicks: end - start,
           ),
         );
+        final position = note.position;
+        if (position != null) positions[id] = position;
       }
       final blocks = <SongBlock>[];
       if (notes.isNotEmpty) {
         notesImported += notes.length;
         final pattern = _melodyPattern(track.label, notes, measureTicks);
         melodyPatterns.add(pattern);
+        if (positions.isNotEmpty) {
+          fretboardNotes += positions.length;
+          melodyPerformances[pattern.id] = WriterMelodyPerformance(
+            instrument: HarmonyLaneInstrument.fretboard,
+            fretboardPositionsByNoteId: positions,
+          );
+        }
         blocks.add(
           makePatternBlock(
             patternId: pattern.id,
@@ -424,6 +584,7 @@ WriterNoteTracksImport buildWriterProjectFromNoteTracks({
         label: label,
         lengthBars: part.bars,
         order: s,
+        repeat: repeatOfSection[s] ?? 1,
         lanes: lanes,
       ),
     );
@@ -437,6 +598,7 @@ WriterNoteTracksImport buildWriterProjectFromNoteTracks({
       sections: sections,
       drumPatterns: drumPatterns,
       melodyPatterns: melodyPatterns,
+      melodyPerformancesByPatternId: melodyPerformances,
     ),
     report: WriterNoteTracksReport(
       notesImported: notesImported,
@@ -448,6 +610,10 @@ WriterNoteTracksImport buildWriterProjectFromNoteTracks({
       markersIgnored: markersIgnored,
       notesSplitAtSections: splits,
       notesPastLimitDropped: droppedPastLimit,
+      fretboardNotesImported: fretboardNotes,
+      repeatsKept: repeatOfSection.length,
+      repeatsNotKept: repeats.length - repeatOfSection.length,
+      repeatsClamped: repeatsClamped,
       barsImported: totalBars,
       barsTruncated: math.max(0, sourceBars - totalBars),
       sectionCount: sections.length,
@@ -512,11 +678,7 @@ List<ImportedNote> _noOverlapOnSamePitch(
       }
       if (note.startTick < last.endTick) {
         onShorten();
-        result[lastIndex] = ImportedNote(
-          midi: last.midi,
-          startTick: last.startTick,
-          durationTicks: note.startTick - last.startTick,
-        );
+        result[lastIndex] = last.withDuration(note.startTick - last.startTick);
       }
     }
     lastIndexByPitch[note.midi] = result.length;
@@ -559,4 +721,145 @@ NotePattern _melodyPattern(
   return pattern.copyWith(
     lengthTicks: melodyBarCount(pattern, measureTicks) * measureTicks,
   );
+}
+
+// ── Meter, tempo, key, sound ─────────────────────────────────────────────────
+
+class WriterMeter {
+  const WriterMeter(
+    this.beats,
+    this.unit,
+    this.changesDropped,
+    this.fallback,
+    this.rewrite,
+  );
+
+  final int beats;
+  final int unit;
+  final int changesDropped;
+  final String? fallback;
+  final String? rewrite;
+}
+
+/// The project meter from the file's first time signature in time (not in
+/// track order); later events that change it are counted as dropped. x/2 is
+/// written in quarters and even x/16 in eighths, so the grid stays 4 steps per
+/// quarter, and the rewrite is reported.
+WriterMeter resolveWriterMeter(
+  List<(int tick, int numerator, int denominator)> unsorted,
+) {
+  if (unsorted.isEmpty) return const WriterMeter(4, 4, 0, null, null);
+  final events = stableSorted(unsorted, (a, b) => a.$1.compareTo(b.$1));
+  final first = events.first;
+  var changes = 0;
+  for (final event in events.skip(1)) {
+    if (event.$2 != first.$2 || event.$3 != first.$3) changes++;
+  }
+  var beats = first.$2;
+  var unit = first.$3;
+  String? rewrite;
+  if (unit == 2) {
+    beats *= 2;
+    unit = 4;
+    rewrite =
+        'The file\'s ${first.$2}/2 is counted in quarter notes: the project '
+        'is in $beats/4, with the same bar length.';
+  } else if (unit == 16 && beats.isEven) {
+    beats ~/= 2;
+    unit = 8;
+    rewrite =
+        'The file\'s ${first.$2}/16 is counted in eighth notes: the project '
+        'is in $beats/8, with the same bar length.';
+  }
+  final supported =
+      (unit == 4 || unit == 8 || unit == 16) && beats >= 1 && beats <= 32;
+  if (!supported) {
+    return WriterMeter(
+      4,
+      4,
+      changes,
+      'The time signature ${first.$2}/${first.$3} is not supported by the '
+      'Writer; the project is in 4/4.',
+      null,
+    );
+  }
+  return WriterMeter(beats, unit, changes, null, rewrite);
+}
+
+class WriterTempo {
+  const WriterTempo(this.bpm, this.changes, this.clamped);
+
+  final int bpm;
+  final int changes;
+  final bool clamped;
+}
+
+/// The song's average tempo: total quarter notes over total time, weighting
+/// every tempo by how long it lasts, up to [lastTick].
+WriterTempo averageWriterTempo(
+  List<(int tick, int microsPerQuarter)> events,
+  int lastTick,
+) {
+  if (events.isEmpty) return const WriterTempo(120, 0, false);
+  final ordered = stableSorted(events, (a, b) => a.$1.compareTo(b.$1));
+  var changes = 0;
+  for (var i = 1; i < ordered.length; i++) {
+    if (ordered[i].$2 != ordered[i - 1].$2) changes++;
+  }
+  var weighted = 0.0;
+  var current = 500000; // the MIDI default, 120 BPM, until the first event
+  var at = 0;
+  for (final event in ordered) {
+    final tick = math.min(event.$1, lastTick);
+    if (tick > at) {
+      weighted += current * (tick - at);
+      at = tick;
+    }
+    current = event.$2;
+  }
+  if (lastTick > at) weighted += current * (lastTick - at);
+  final microsPerQuarter = lastTick == 0 ? current : weighted / lastTick;
+  final bpm = (60000000 / microsPerQuarter).round();
+  return WriterTempo(bpm.clamp(20, 300), changes, bpm < 20 || bpm > 300);
+}
+
+/// A key as the Writer stores it: root pitch class 0–11 and scale name.
+class WriterKey {
+  const WriterKey(this.root, this.scale);
+
+  final int root;
+  final String scale;
+
+  @override
+  bool operator ==(Object other) =>
+      other is WriterKey && other.root == root && other.scale == scale;
+
+  @override
+  int get hashCode => Object.hash(root, scale);
+}
+
+/// A key signature (sharps −7…7, negative for flats) and mode (0 major /
+/// 1 minor) → root pitch class and scale name; null for a value outside that
+/// range.
+WriterKey? writerKeyFromSignature(int sharps, int scale) {
+  if (sharps < -7 || sharps > 7 || (scale != 0 && scale != 1)) return null;
+  final major = ((sharps * 7) % 12 + 12) % 12;
+  return scale == 0
+      ? WriterKey(major, 'major')
+      : WriterKey((major + 9) % 12, 'minor');
+}
+
+/// General MIDI program → Writer melody sound.
+MelodyLaneSound writerSoundForGmProgram(int program) {
+  if (program >= 29 && program <= 30) return MelodyLaneSound.distortedGuitar;
+  if (program >= 24 && program <= 28 || program == 31) {
+    return MelodyLaneSound.cleanGuitar;
+  }
+  return MelodyLaneSound.piano;
+}
+
+/// A lane or section label: whitespace collapsed, at most 40 characters.
+String clipWriterLabel(String value) {
+  final collapsed = value.replaceAll(RegExp(r'\s+'), ' ').trim();
+  return collapsed.length <= 40 ? collapsed : collapsed.substring(0, 40).trim();
 }

@@ -241,12 +241,131 @@ the dialog says so, and no Harmony lane is created. A file that is empty, not
 MIDI, damaged or truncated, SMPTE-timed, format 2, or without importable notes
 is refused in a dialog that says the current project is unchanged.
 
-The picker filters by `json`, `mid` and `midi`. Whether that lets a `.mid` be
+The picker filters by `json`, `mid`, `midi`, `gp`, `gpx` (and `gp3`/`gp4`/`gp5`,
+for a refusal). Whether that lets a `.mid`, `.gp` or `.gpx` be
 chosen on iOS and Android has **not been verified on a device** (no iOS SDK on
 the development machine). `isMidiImportFile` also recognises an `MThd` header
 when a name says nothing, but that is only a programmatic fallback (and for
 pickers that ignore the filter), not a user path past the filter. Switching the
 picker to `FileType.any` with a content check is a possible follow-up.
+
+### Import a Guitar Pro file (`.gp` / `.gpx`)
+
+**Import** also opens a Guitar Pro 6, 7 or 8 file (`.gpx` = GP6, `.gp` =
+GP7/GP8) as a new project (`importGuitarProFile` in
+`guitar_pro_import_rules.dart`; the containers are unpacked in
+`guitar_pro_container_rules.dart`; the flow picks by extension in
+`songwriter_import_flow.dart`). The reader is written in-house from the formats
+observed in real files — no third-party GP reader is used or ported (the one
+evaluated, `dart_gp_tab_reader`, is LGPL-3.0; Muzician is MIT) — on `archive` +
+`xml`. It hands tracks of notes to the same shared step as MIDI
+(`buildWriterProjectFromNoteTracks`), so sections, limits and their counts are
+the same.
+
+**Containers.** `.gp` is a zip whose score is `Content/score.gpif`. `.gpx` is
+not a zip: it is a `BCFZ` bit-compressed stream wrapping a `BCFS` file system
+(4096-byte sectors) that holds `score.gpif`; both layouts are described in the
+header of `guitar_pro_container_rules.dart`. The score is GPIF XML in both. The
+file is capped at 32 MB and the unpacked score at 32 MB (the largest real score
+seen is 850 KB). The cap is applied to the bytes actually unpacked, not to the
+size a header claims: a zip entry is inflated into an output that refuses to
+grow past the cap (a header that understates its size cannot defeat it), and a
+`BCFZ` length or a `BCFS` entry size over the cap is refused up front. The XML
+is parsed with `package:xml`, which resolves only the five built-in entities:
+a DOCTYPE entity (external or not) stays literal text, so there is no file or
+URL access and no entity expansion (pinned by tests). **Known limit:** the import
+runs synchronously on the UI isolate; a score near the cap blocks the UI while it
+unpacks and parses (a real one takes about 0.1–0.2 s). Moving it to an isolate is
+a possible follow-up. Binary GP3/GP4/GP5
+files (`FICHIER GUITAR PRO` header) are not read: the picker offers
+`.gp3`/`.gp4`/`.gp5` only so the refusal can say what to do (save as `.gp`, or
+export MIDI). Follow-up: #53.
+
+**Notes.** A note's pitch is its `Midi` property (GP7/8), `Octave`·12 + `Tone`
+(GP6 notes with no string), or the track's tuning + `Fret` + capo; the three
+agree wherever a file states more than one (checked note for note on a GP8 file
+and the GP6 export of the same song). Durations are 960 ticks per quarter in
+the file and are rounded to the Writer grid (4 ticks per beat), with dots and
+tuplets applied first; a tie joins the note it continues, across bars too; all
+the voices of a bar go on the track's lane (the same pitch on the same step
+once). Grace notes take no time and are left out (counted).
+
+**String and fret.** A track whose sound is a guitar (General MIDI 24–31, or no
+sound named) and whose open strings are one of the six-string Fretboard
+presets keeps each note's position in `WriterMelodyPerformance
+.fretboardPositionsByNoteId` (`stringIndex` 0 = highest string = GP's last;
+`fret` = pitch − open string, the physical fret, so a capo counts), with the
+lane's instrument set to Fretboard. Positions are valid for the Fretboard's
+current tuning only (`isValidFretboardNotePosition`), so after the import the
+app sets the **Fretboard to the tuning most positioned notes use** and the
+dialog says so; two guitars in different tunings are both stored, and the
+dialog names each lane's tuning. Everything else is imported **by pitch only**
+and said in the dialog:
+
+- a note with **no string and fret in the file** (GP6 stores voice, keys,
+  strings… that way) is imported with its exact pitch and **no Fretboard
+  position** — never dropped and never turned into string 0 / fret 0;
+- a note that has a string and fret but sits on a non-guitar track, a
+  non-six-string tuning (a bass, a seven-string) or a tuning that is not a
+  preset, or a fret past 24;
+- a note with neither a pitch nor a usable string and fret is skipped (counted).
+
+**Percussion** tracks become one Drum lane through the General MIDI map shared
+with MIDI. GP7/8 give the drum as `Midi`, or the articulation's output number;
+GP6 gives an `Element`/`Variation` pair, mapped through a table observed on a
+real file (kick, snare, toms, closed/open/pedal hi-hat, crashes, ride); a hit
+on a drum outside the table is dropped and counted, as is a drum with no Writer
+lane.
+
+**Config and structure.** Tempo: the time-weighted average of the tempo
+automations (the number of changes is reported; a tempo counted in a beat other
+than the quarter note is used as is, and said). Time signature and key: the
+first ones win (x/2 and even x/16 are rewritten like MIDI; later changes are
+counted). Every file bar is one Writer bar: a bar in another meter keeps its
+place, and notes starting past the end of the project's bar are dropped
+(counted). A rehearsal mark (`Section` text, or its letter) names a section.
+A repeat open/close whose bars are exactly one section (the importer starts a
+section at each end of a repeat of up to 32 bars) becomes `SongSection.repeat`
+= the repeat's play count, **limited to 32** (the section view's maximum; playback
+unrolls repeats, so a corrupt count must not run away; a limited count is
+reported); a longer repeat, or one split by a mark, plays once (counted);
+alternate endings (1st/2nd time) are not modelled: their bars are counted and
+all play in order.
+
+**Assumptions not confirmed on real files** (generated fixtures only): that a
+`Repeat` element's `count` is the total number of plays (2 = twice; a close with
+no usable count is read as twice) — neither real file has a repeat, so a wrong
+reading would be off by one; that a GP7/8 `Midi` property already includes the
+capo (every real note here has capo 0; on GP6 the capo is added to the fret), so
+the capo is tested with fixtures only and a real capo'd file has not been seen;
+that tempo unit 2 is the quarter note (the only unit in the real files; another
+unit is used as is and said). The GP6 drum table comes from one real file pair.
+
+**The dialog** has three parts: the headline; **How it came across** (not
+losses: the Fretboard tuning change, notes kept by pitch only, ties joined,
+repeats that became a repeat count); **Not carried over** (the losses). The
+tempo line gives the file's first tempo, its range and the average the project
+uses. The Fretboard tuning is a global setting: after creating the project the
+import sets it to the guitars' tuning, says so in the dialog and offers
+**Restore <previous tuning>** (strings and frets stay in the project and show
+whenever the Fretboard is on that tuning).
+
+The dialog at a 360 px-wide viewport (a generated fixture): `docs/screenshots/issue-49/gp-import-summary-360.png` and `…-scrolled.png`.
+
+**Lost, listed in the dialog:** tempo, meter and key changes, tuplets and fine
+timing (rounded), grace notes, notes past the project's bar, drum sounds with
+no lane, plus the same counts as MIDI (out-of-range, merged, cut short, markers
+ignored, 256-bar limit). Bends, slides, hammer-ons, harmonics, vibrato, dead
+notes, dynamics, lyrics, mixer and effects (RSE) are not imported, voices are
+merged, no chords are detected (no Harmony lane), and lane volume and pan are
+not read.
+
+**Checked on real files** (outside the repo): `full-song.gp` (GP 8.1.4) and
+`full-song.gpx` (GP 6, the same song) import to the same project, note for note
+and position for position, on 11 lanes and 96 bars; the 982 percussion notes of
+the GP6 file against 1106 in the GP8 one are 124 tambourine hits that exist only
+in the `.gp`. Tests build their own `.gp`/`.gpx` files in code
+(`test/support/guitar_pro_fixtures.dart`).
 
 **Add chord** creates one Harmony block and one linked `HarmonyChordSnapshot`
 in that section's Harmony folder. The snapshot keeps the Writer chord and its

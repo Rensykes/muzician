@@ -267,6 +267,62 @@ limits, shared with other note-based importers) and
 `lib/features/songwriter/songwriter_import_flow.dart` (file picker, summary and
 error dialogs).
 
+### Import a Guitar Pro file
+
+**Import** also opens a Guitar Pro 6, 7 or 8 file: `.gpx` (Guitar Pro 6) or `.gp`
+(Guitar Pro 7 and 8). It creates a new project like the MIDI import above, with
+the same sections, limits and a dialog that lists what the Writer could not keep,
+and adds what a tab has and MIDI does not: **the string and fret of each note**.
+
+- **Lanes.** Every track with notes becomes a Melody lane named after it (guitar
+  tracks get the clean or distorted guitar sound, the rest the piano); drum tracks
+  become one Drum lane. The tempo (averaged when it changes), the first time
+  signature and key, and the rehearsal marks (they name sections) are carried over.
+- **String and fret.** On a guitar track in one of the six-string Fretboard
+  tunings, each note keeps its string and fret and the lane plays on the
+  **Fretboard** with them. Fret positions are valid for the tuning the Fretboard is
+  set to, so the import **sets the Fretboard to the file's guitar tuning** and says
+  so in the dialog (**Restore** puts the previous tuning back); if two guitars use different tunings, the dialog names each
+  one and you switch the Fretboard tuning to see the other. A capo is added to the
+  frets.
+- **Notes without a position.** A note that has no string and fret in the file
+  (Guitar Pro 6 keeps voices, keys and strings that way), a bass or seven-string
+  track, a tuning that is not a Fretboard preset, or a fret past 24 is imported
+  **with its exact pitch and no Fretboard position** — it is never dropped and
+  never turned into "string 0, fret 0". The dialog counts them and names the
+  tracks; you can place one in the performance editor.
+- **Repeats.** A repeat of up to 32 bars that forms one section becomes that
+  section's repeat count (at most 32; a larger count is limited and the dialog
+  says so); a longer one, or one split by a rehearsal mark, plays once, and the
+  dialog says so. Alternate endings (1st/2nd time) are not modelled. **Caution:**
+  the import reads a repeat's count as the total number of plays (2 = twice), but
+  that was only checked on files made for the tests — the sample Guitar Pro files
+  have no repeat — so verify a repeated passage after importing one.
+- **The dialog** lists what came across with a difference (the Fretboard tuning
+  change, notes kept by pitch only, ties, repeats) apart from **Not carried over**
+  (the losses). The Fretboard tuning is a global setting: the import sets it to
+  the file's guitar tuning and the dialog offers **Restore** to put the previous
+  one back. The import runs on the main thread, which is instant for real scores
+  but could briefly freeze the app on a very large file (the limit is 32 MB).
+- **What is lost** is counted in the dialog: tempo, time-signature and key
+  changes (a bar in another meter keeps its place; notes past the project's bar
+  are dropped), tuplets and fine timing (rounded to 4 steps per beat), grace
+  notes, drum sounds with no Writer lane, and the MIDI-style counts (merged,
+  cut-short and out-of-range notes). Bends, slides, hammer-ons, harmonics,
+  vibrato, dead notes, dynamics, lyrics, mixer and effects are not imported, the
+  voices of a bar are merged, **no chords are detected**, and lane volume and pan
+  are not read.
+- **Not supported yet:** Guitar Pro 3, 4 and 5 files (`.gp3`, `.gp4`, `.gp5`).
+  The dialog says so and tells you to save the tab as `.gp` in Guitar Pro or
+  export MIDI. A file that is empty, damaged or not Guitar Pro is refused in a
+  dialog that says **Your current project is unchanged.**
+
+**Code:** `lib/schema/rules/guitar_pro_import_rules.dart` (the score and its
+mapping), `lib/schema/rules/guitar_pro_container_rules.dart` (the `.gp` zip and
+the `.gpx` `BCFZ`/`BCFS` container), the shared step in
+`lib/schema/rules/writer_note_tracks_import_rules.dart`, and
+`lib/features/songwriter/songwriter_import_flow.dart`.
+
 ---
 
 ## 1. Writer playback
