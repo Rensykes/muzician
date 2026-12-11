@@ -198,6 +198,41 @@ shape — with its tuning and capo on the Fretboard — into the instrument tab 
 look at, without a linked edit. Imported chords are otherwise placement-only
 content, offering play, lyrics and removal rather than chord editing.
 
+### Import a MIDI file (`.mid` / `.midi`)
+
+**Import** also accepts a Standard MIDI File and opens it as a new project
+(`importMidiFile` in `midi_import_rules.dart`, reading with `dart_midi_pro`;
+the flow picks by extension in `songwriter_import_flow.dart`). The shared step
+"tracks of notes on the Writer grid → sections of at most 32 bars"
+(`buildWriterProjectFromNoteTracks` in `writer_note_tracks_import_rules.dart`)
+is reusable by other note-based importers.
+
+What is kept: the tempo, the first time signature and the key signature become
+the project config; each track (and each channel of a multi-channel track)
+with notes becomes a Melody lane named after its track name; channel 10 becomes
+one Drum lane, GM notes mapped to the 8 Writer drum lanes (35/36 kick,
+37/38/40 snare, 39 clap, 42/44 closed hat, 46 open hat, 41/43/45 low tom,
+47/48/50 high tom, 49/57 crash); the first GM program of a channel picks the
+lane sound (24–28 and 31 clean guitar, 29–30 distorted guitar, otherwise
+piano); channel volume (CC7) and pan (CC10) set the lane's volume and pan;
+markers name sections. A song longer than 32 bars is split into sections of at
+most 32 bars (a marker also starts a new section, at its nearest bar), and a
+note held across a section boundary is split in two so every note sits on the
+right bar and tick of its own section.
+
+What is lost, and listed in the summary dialog after the import: the tempo map
+(the project uses the time-weighted average, limited to 20–300 BPM) and later
+time-signature changes; resolution finer than the grid (4 steps per beat, so
+swing, triplets and 32nds are rounded: the summary counts the moved notes);
+velocity, pitch bend, aftertouch and controllers other than CC7/CC10; notes
+outside the Roll range (21–108); drum notes with no Writer lane (ride, rim,
+cowbell…); repeated notes on the same pitch and step; and everything past 256
+bars. x/2 meters are written in quarters and even x/16 meters in eighths; a
+meter with no Writer equivalent falls back to 4/4 with a notice. Chords are
+not in a MIDI file and are not detected. A file that is empty, not MIDI,
+damaged or truncated, SMPTE-timed, format 2, or without importable notes is
+refused in a dialog that leaves the current project untouched.
+
 **Add chord** creates one Harmony block and one linked `HarmonyChordSnapshot`
 in that section's Harmony folder. The snapshot keeps the Writer chord and its
 native Piano/Fretboard realization together. No separate visible Save block is
