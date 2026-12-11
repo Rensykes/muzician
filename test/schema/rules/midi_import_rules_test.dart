@@ -45,8 +45,8 @@ _At _meter(int tick, int numerator, int denominator) => _at(
     ..denominator = denominator,
 );
 
-_At _key(int sharps, int scale) => _at(
-  0,
+_At _key(int sharps, int scale, {int tick = 0}) => _at(
+  tick,
   KeySignatureEvent()
     ..key = sharps
     ..scale = scale,
@@ -72,7 +72,7 @@ _At _controller(int controller, int value, {int channel = 0}) => _at(
 );
 
 List<MidiEvent> _track(List<_At> events) {
-  final sorted = events.toList()..sort((a, b) => a.$1.compareTo(b.$1));
+  final sorted = stableSorted(events, (a, b) => a.$1.compareTo(b.$1));
   var previous = 0;
   final out = <MidiEvent>[];
   for (final (tick, event) in sorted) {
@@ -261,7 +261,10 @@ void main() {
       ]);
       expect(result.report.notesQuantized, 2);
       expect(result.report.notesTotal, 3);
-      expect(result.report.losses.join(' '), contains('2 of 3 notes'));
+      expect(
+        result.report.losses.join(' '),
+        contains('2 of the file\'s 3 notes'),
+      );
     });
 
     test('a very short note keeps one step', () {
@@ -299,6 +302,8 @@ void main() {
         (62, 8, 4),
       ]);
       expect(result.report.notes.repeatedNotesMerged, 1);
+      // The first A is cut where the second starts: one shortened note.
+      expect(result.report.notes.notesShortened, 1);
     });
   });
 
@@ -351,7 +356,7 @@ void main() {
       expect(result.project.config.beatUnit, 8);
       // Same grid as 4/4: an eighth is 2 steps, a quarter 4.
       expect(result.report.timeSignatureChangesDropped, 1);
-      expect(result.report.losses.join(' '), contains('first one'));
+      expect(result.report.losses.join(' '), contains('single time signature'));
     });
 
     test('6/8 keeps 4 steps per quarter note', () {
@@ -771,14 +776,264 @@ void main() {
     });
   });
 
-  test('the loss list always ends with what is never imported', () {
+  test('the loss list ends with the chord and controller notes', () {
     final result = importMidiFile(
       _midi([
         [..._noteSpan(0, 60, 480)],
       ]),
     );
-    expect(result.report.losses, hasLength(1));
-    expect(result.report.losses.single, contains('Velocity'));
-    expect(result.report.headline, '1 note in 1 lane, 1 bar over 1 section.');
+    expect(result.report.losses, hasLength(2));
+    expect(result.report.losses.first, contains('No chords were detected'));
+    expect(result.report.losses.first, contains('no Harmony lane'));
+    expect(result.report.losses.last, contains('Velocity'));
+    expect(
+      result.report.headline,
+      '1 of the file\'s 1 note imported, in 1 lane, 1 bar over 1 section.',
+    );
+  });
+
+  group('review fixes', () {
+    List<_At> onePerBar(int bars) => [
+      for (var bar = 0; bar < bars; bar++) ..._noteSpan(bar * 1920, 60, 480),
+    ];
+
+    test('a marker on every bar cannot make more than 32 sections', () {
+      final result = importMidiFile(
+        _midi([
+          [for (var bar = 1; bar < 60; bar++) _marker(bar * 1920, 'M$bar')],
+          onePerBar(100),
+        ]),
+      );
+      final sections = result.project.sections;
+      expect(sections.length, lessThanOrEqualTo(writerImportMaxSections));
+      expect(result.report.notes.sectionCount, sections.length);
+      expect(result.report.notes.markersIgnored, greaterThan(0));
+      expect(sections.fold<int>(0, (sum, s) => sum + s.lengthBars), 100);
+      expect(sections.every((s) => s.lengthBars <= melodyMaxBars), isTrue);
+      // The first markers are the ones kept, in time order.
+      expect(sections.first.label, 'Part 1');
+      expect(sections[1].label, 'M1');
+      expect(
+        result.report.losses.join(' '),
+        contains('${result.report.notes.markersIgnored} markers were ignored'),
+      );
+      // Every note still lands in exactly one section.
+      expect([
+        for (var i = 0; i < sections.length; i++)
+          ..._notes(result.project, i, 'Track 2'),
+      ], hasLength(100));
+    });
+
+    test('a file with few markers ignores none', () {
+      final result = importMidiFile(
+        _midi([
+          [_marker(0, 'A'), _marker(1920 * 4, 'B')],
+          onePerBar(8),
+        ]),
+      );
+      expect(result.report.notes.markersIgnored, 0);
+      expect(result.project.sections.map((s) => s.label), ['A', 'B']);
+    });
+
+    test('the meter is the first by time, not by track order', () {
+      final result = importMidiFile(
+        _midi([
+          [_meter(1920, 3, 4)], // first track, but later in time
+          [_meter(0, 6, 8), ..._noteSpan(0, 60, 480)],
+        ]),
+      );
+      expect(result.project.config.beatsPerBar, 6);
+      expect(result.project.config.beatUnit, 8);
+      expect(result.report.timeSignatureChangesDropped, 1);
+    });
+
+    test('a first time signature after tick 0 still sets the meter', () {
+      final result = importMidiFile(
+        _midi([
+          [_meter(1920, 3, 4), ..._noteSpan(0, 60, 480)],
+        ]),
+      );
+      expect(result.project.config.beatsPerBar, 3);
+      expect(result.report.timeSignatureChangesDropped, 0);
+    });
+
+    test('coinciding drum hits are merged and counted', () {
+      final result = importMidiFile(
+        _midi([
+          [
+            ..._noteSpan(0, 35, 60, channel: 9),
+            ..._noteSpan(0, 36, 60, channel: 9), // kick twice on one tick
+            ..._noteSpan(20, 36, 60, channel: 9), // same step after rounding
+            ..._noteSpan(480, 38, 60, channel: 9),
+          ],
+        ]),
+      );
+      expect(result.report.notes.repeatedNotesMerged, 2);
+      expect(result.report.notes.drumHitsImported, 2);
+      expect(result.report.notesTotal, 4);
+      expect(result.report.notesKept, 2);
+      expect(
+        result.report.losses.join(' '),
+        contains('2 notes or drum hits fell on the same step'),
+      );
+    });
+
+    test('a channel volume of 0 before the first note is ignored', () {
+      final result = importMidiFile(
+        _midi([
+          [
+            _controller(7, 0),
+            _controller(7, 64),
+            _controller(7, 127),
+            ..._noteSpan(0, 60, 480),
+          ],
+          [_controller(7, 0), ..._noteSpan(0, 62, 480, channel: 1)],
+        ]),
+      );
+      final lanes = result.project.sections.single.lanes;
+      expect(lanes[0].volume, closeTo(64 / 127, 1e-9));
+      // Only a 0: the lane keeps full volume rather than import muted.
+      expect(lanes[1].volume, 1.0);
+    });
+
+    test('ties keep the file order, so the same file gives the same notes', () {
+      // Two notes of one pitch on one tick: the first one given is kept.
+      const config = SongwriterConfig(tempo: 120, beatsPerBar: 4, beatUnit: 4);
+      for (final swapped in [false, true]) {
+        final long = ImportedNote(midi: 60, startTick: 0, durationTicks: 8);
+        final short = ImportedNote(midi: 60, startTick: 0, durationTicks: 2);
+        final built = buildWriterProjectFromNoteTracks(
+          name: 'Ties',
+          config: config,
+          tracks: [
+            ImportedNoteTrack(
+              label: 'T',
+              notes: swapped ? [short, long] : [long, short],
+            ),
+          ],
+        );
+        expect(built.report.repeatedNotesMerged, 1);
+        expect(
+          built.project.melodyPatterns.single.notes.single.durationTicks,
+          swapped ? 2 : 8,
+        );
+      }
+      expect(
+        stableSorted([
+          (1, 'a'),
+          (0, 'b'),
+          (1, 'c'),
+          (0, 'd'),
+        ], (a, b) => a.$1.compareTo(b.$1)),
+        [(0, 'b'), (0, 'd'), (1, 'a'), (1, 'c')],
+      );
+      // Two markers on one tick: the first in the file names the section.
+      final marked = importMidiFile(
+        _midi([
+          [_marker(0, 'First'), _marker(0, 'Second'), ..._noteSpan(0, 60, 480)],
+        ]),
+      );
+      expect(marked.project.sections.single.label, 'First');
+    });
+
+    test('a note running past 256 bars is shortened and counted', () {
+      final result = importMidiFile(
+        _midi([
+          [..._noteSpan(255 * 1920, 60, 3 * 1920), ...onePerBar(10)],
+        ]),
+      );
+      expect(result.report.notes.notesShortened, 1);
+      expect(result.report.notes.barsTruncated, 2);
+      expect(_notes(result.project, 7, 'Track 1').last, (60, 31 * 16, 16));
+      expect(result.report.losses.join(' '), contains('1 note was cut short'));
+      expect(result.report.losses.join(' '), contains('end of the imported'));
+    });
+
+    test('later key changes are ignored and counted', () {
+      final result = importMidiFile(
+        _midi([
+          [
+            _key(1, 0),
+            _key(2, 0, tick: 1920),
+            _key(1, 0, tick: 3840), // back to the first key: no change
+            ..._noteSpan(0, 60, 480),
+          ],
+        ]),
+      );
+      expect(result.project.config.keyRoot, 7);
+      expect(result.report.keyChangesDropped, 1);
+      expect(
+        result.report.losses.join(' '),
+        contains('1 later key-signature change was ignored'),
+      );
+    });
+
+    test('x/2 and x/16 rewrites are explained in words', () {
+      final half = importMidiFile(
+        _midi([
+          [_meter(0, 3, 2), ..._noteSpan(0, 60, 480)],
+        ]),
+      );
+      expect(
+        half.report.losses.join(' '),
+        contains(
+          'The file\'s 3/2 is counted in quarter notes: the project is in 6/4',
+        ),
+      );
+      final sixteenth = importMidiFile(
+        _midi([
+          [_meter(0, 6, 16), ..._noteSpan(0, 60, 480)],
+        ]),
+      );
+      expect(
+        sixteenth.report.losses.join(' '),
+        contains('6/16 is counted in eighth notes: the project is in 3/8'),
+      );
+    });
+
+    test('a meter change is still reported next to the 4/4 fallback', () {
+      final result = importMidiFile(
+        _midi([
+          [_meter(0, 3, 32), _meter(1920, 4, 4), ..._noteSpan(0, 60, 480)],
+        ]),
+      );
+      final text = result.report.losses.join(' ');
+      expect(text, contains('3/32 is not supported'));
+      expect(text, contains('1 later time-signature change was ignored'));
+    });
+
+    test('every note of the file is accounted for', () {
+      // One of each fate: kept, split at a section, out of range, no drum
+      // lane, repeated on a step, merged drum hits, past the 256-bar limit.
+      final result = importMidiFile(
+        _midi([
+          [
+            ..._noteSpan(31 * 1920 + 1440, 64, 960), // split at bar 32
+            ..._noteSpan(0, 10, 480), // out of range
+            ..._noteSpan(0, 60, 480),
+            ..._noteSpan(0, 60, 240), // repeated
+            ..._noteSpan(300 * 1920, 62, 480), // past the limit
+            ..._noteSpan(0, 36, 60, channel: 9),
+            ..._noteSpan(0, 35, 60, channel: 9), // merged
+            ..._noteSpan(0, 51, 60, channel: 9), // ride: no lane
+          ],
+        ]),
+      );
+      final r = result.report;
+      expect(r.notesTotal, 8);
+      expect(r.notes.notesSplitAtSections, 1);
+      expect(r.notes.outOfRangeNotesDropped, 1);
+      expect(r.notes.repeatedNotesMerged, 2);
+      expect(r.notes.drumNotesDropped, 1);
+      expect(r.notes.notesPastLimitDropped, 1);
+      expect(r.notesKept, 3);
+      expect(
+        r.notesKept,
+        r.notes.notesImported -
+            r.notes.notesSplitAtSections +
+            r.notes.drumHitsImported,
+      );
+      expect(r.headline, startsWith('3 of the file\'s 8 notes imported'));
+    });
   });
 }

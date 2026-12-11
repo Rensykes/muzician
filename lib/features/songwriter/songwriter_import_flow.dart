@@ -57,6 +57,12 @@ Future<void> showWriterImportFlow(BuildContext context, WidgetRef ref) async {
 
 /// Whether [bytes] named [fileName] is a Standard MIDI File: by extension,
 /// or by the `MThd` header when the name says nothing.
+///
+/// The header check is a fallback for callers that hand over bytes directly
+/// (and for pickers that ignore the extension filter). It is not a way for a
+/// user to import a file the picker's `json` / `mid` / `midi` filter hides:
+/// whether that filter lets a `.mid` be chosen on iOS and Android has not been
+/// verified on a device.
 bool isMidiImportFile(String fileName, Uint8List bytes) {
   final lower = fileName.toLowerCase();
   if (lower.endsWith('.mid') || lower.endsWith('.midi')) return true;
@@ -216,34 +222,74 @@ Future<void> _importMidi(
   if (!context.mounted || result?.succeeded != true) return;
   await showStudioDialog<void>(
     context: context,
-    builder: (dialogContext) => MuzicianDialog(
-      title: 'Imported “$name”',
-      content: SingleChildScrollView(
+    builder: (_) =>
+        MidiImportSummaryDialog(name: name, report: imported.report),
+  );
+}
+
+/// The dialog shown after a MIDI import: the outcome in one line, then what
+/// the Writer could not keep ([MidiImportReport.losses]).
+class MidiImportSummaryDialog extends StatefulWidget {
+  const MidiImportSummaryDialog({
+    super.key,
+    required this.name,
+    required this.report,
+  });
+
+  final String name;
+  final MidiImportReport report;
+
+  @override
+  State<MidiImportSummaryDialog> createState() =>
+      _MidiImportSummaryDialogState();
+}
+
+class _MidiImportSummaryDialogState extends State<MidiImportSummaryDialog> {
+  final _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => MuzicianDialog(
+    title: 'Imported “${widget.name}”',
+    // The list can be longer than a phone screen: the bar shows it scrolls.
+    content: Scrollbar(
+      controller: _scroll,
+      thumbVisibility: true,
+      child: SingleChildScrollView(
         key: const Key('writerMidiImportSummary'),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(imported.report.headline),
-            const SizedBox(height: 12),
-            const Text('Not carried over:'),
-            for (final line in imported.report.losses)
-              Padding(
-                padding: const EdgeInsets.only(top: 6),
-                child: Text('• $line'),
-              ),
-          ],
+        controller: _scroll,
+        child: Padding(
+          padding: const EdgeInsets.only(right: 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(widget.report.headline),
+              const SizedBox(height: 12),
+              const Text('Not carried over:'),
+              for (final line in widget.report.losses)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text('• $line'),
+                ),
+            ],
+          ),
         ),
       ),
-      actions: [
-        MuzicianDialogButton(
-          'OK',
-          buttonKey: const Key('writerMidiImportSummaryOk'),
-          emphasis: MuzicianDialogEmphasis.primary,
-          onPressed: () => Navigator.pop(dialogContext),
-        ),
-      ],
     ),
+    actions: [
+      MuzicianDialogButton(
+        'OK',
+        buttonKey: const Key('writerMidiImportSummaryOk'),
+        emphasis: MuzicianDialogEmphasis.primary,
+        onPressed: () => Navigator.pop(context),
+      ),
+    ],
   );
 }
 
@@ -265,7 +311,15 @@ Future<void> _showImportError(BuildContext context, String message) =>
       context: context,
       builder: (dialogContext) => MuzicianDialog(
         title: 'Could not import this file',
-        content: Text(message),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(message),
+            const SizedBox(height: 8),
+            const Text('Your current project is unchanged.'),
+          ],
+        ),
         actions: [
           MuzicianDialogButton(
             'OK',

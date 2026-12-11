@@ -34,6 +34,24 @@ const writerImportHighestPitch = 108;
 /// Longest song an import brings in: 8 sections of [melodyMaxBars] bars.
 const writerImportMaxBars = melodyMaxBars * 8;
 
+/// Most sections an import creates. Markers past it are ignored, so a file
+/// with a marker on every bar cannot bury the project in one-bar sections.
+const writerImportMaxSections = 32;
+
+/// [items] sorted by [compare], ties kept in their original order. Dart's
+/// `List.sort` is not stable, and an import must give the same project for the
+/// same file.
+List<T> stableSorted<T>(Iterable<T> items, int Function(T a, T b) compare) {
+  final indexed = [
+    for (final item in items.indexed) (index: item.$1, value: item.$2),
+  ];
+  indexed.sort((a, b) {
+    final result = compare(a.value, b.value);
+    return result != 0 ? result : a.index.compareTo(b.index);
+  });
+  return [for (final entry in indexed) entry.value];
+}
+
 /// One note on the Writer tick grid. [startTick] and [durationTicks] are in
 /// ticks from the first bar of the song; for a drum track [midi] is the
 /// General MIDI drum note number.
@@ -86,6 +104,8 @@ class WriterNoteTracksReport {
     this.drumNotesDropped = 0,
     this.outOfRangeNotesDropped = 0,
     this.repeatedNotesMerged = 0,
+    this.notesShortened = 0,
+    this.markersIgnored = 0,
     this.notesSplitAtSections = 0,
     this.notesPastLimitDropped = 0,
     this.barsImported = 1,
@@ -103,8 +123,18 @@ class WriterNoteTracksReport {
   /// Pitched notes outside the Roll range 21–108.
   final int outOfRangeNotesDropped;
 
-  /// Notes dropped because the same pitch started on the same tick.
+  /// Notes dropped because the same pitch started on the same step, and drum
+  /// hits dropped because the same lane already hit on that step (35 and 36
+  /// are both the kick).
   final int repeatedNotesMerged;
+
+  /// Notes cut short: held over a later start of the same pitch (a note can
+  /// only sound once per pitch), or running past [writerImportMaxBars].
+  final int notesShortened;
+
+  /// Markers left out because the project would pass
+  /// [writerImportMaxSections] sections.
+  final int markersIgnored;
 
   /// Notes held across a section boundary, cut in two.
   final int notesSplitAtSections;
@@ -159,6 +189,7 @@ WriterNoteTracksImport buildWriterProjectFromNoteTracks({
   var droppedPastLimit = 0;
   var droppedDrum = 0;
   var merged = 0;
+  var shortened = 0;
   var uncappedLastTick = 0;
 
   // ── Clean each track: range, limit, repeated onsets ─────────────────────
@@ -181,6 +212,7 @@ WriterNoteTracksImport buildWriterProjectFromNoteTracks({
         droppedPastLimit++;
         continue;
       }
+      if (note.endTick > limitTicks && !track.isDrum) shortened++;
       kept.add(
         note.endTick > limitTicks
             ? ImportedNote(
@@ -191,14 +223,17 @@ WriterNoteTracksImport buildWriterProjectFromNoteTracks({
             : note,
       );
     }
-    final ordered = kept.toList()
-      ..sort((a, b) {
-        final byStart = a.startTick.compareTo(b.startTick);
-        return byStart != 0 ? byStart : a.midi.compareTo(b.midi);
-      });
+    final ordered = stableSorted(kept, (a, b) {
+      final byStart = a.startTick.compareTo(b.startTick);
+      return byStart != 0 ? byStart : a.midi.compareTo(b.midi);
+    });
     final notes = track.isDrum
         ? ordered
-        : _noOverlapOnSamePitch(ordered, onMerge: () => merged++);
+        : _noOverlapOnSamePitch(
+            ordered,
+            onMerge: () => merged++,
+            onShorten: () => shortened++,
+          );
     if (notes.isNotEmpty) {
       cleaned.add(
         ImportedNoteTrack(
@@ -230,8 +265,10 @@ WriterNoteTracksImport buildWriterProjectFromNoteTracks({
 
   // ── Section plan: marker segments, each cut into ≤ 32-bar parts ─────────
   final markerAtBar = <int, String>{};
-  for (final marker
-      in markers.toList()..sort((a, b) => a.tick.compareTo(b.tick))) {
+  for (final marker in stableSorted(
+    markers,
+    (a, b) => a.tick.compareTo(b.tick),
+  )) {
     final text = marker.name.replaceAll(RegExp(r'\s+'), ' ').trim();
     if (text.isEmpty) continue;
     final bar = (marker.tick + measureTicks ~/ 2) ~/ measureTicks;
@@ -241,7 +278,20 @@ WriterNoteTracksImport buildWriterProjectFromNoteTracks({
       () => text.length > 40 ? text.substring(0, 40).trim() : text,
     );
   }
-  final segmentStarts = <int>{0, ...markerAtBar.keys}.toList()..sort();
+  // Markers split the song in time order while the section count stays within
+  // [writerImportMaxSections]; the rest are ignored (the first marker of bar 0
+  // only names the first section and splits nothing).
+  final segmentStarts = <int>[0];
+  var markersIgnored = 0;
+  for (final bar in (markerAtBar.keys.toList()..sort())) {
+    if (bar == 0) continue;
+    final next = [...segmentStarts, bar];
+    if (_sectionCount(next, totalBars) > writerImportMaxSections) {
+      markersIgnored++;
+    } else {
+      segmentStarts.add(bar);
+    }
+  }
   final plan = <_SectionPlan>[];
   for (var i = 0; i < segmentStarts.length; i++) {
     final start = segmentStarts[i];
@@ -326,9 +376,10 @@ WriterNoteTracksImport buildWriterProjectFromNoteTracks({
       for (final track in drumTracks) {
         for (final note in track.notes) {
           if (note.startTick < startTick || note.startTick >= endTick) continue;
-          ticksByLane
+          final added = ticksByLane
               .putIfAbsent(writerDrumLaneForGmNote(note.midi)!, () => <int>{})
               .add(note.startTick - startTick);
+          if (!added) merged++;
         }
       }
       final blocks = <SongBlock>[];
@@ -393,6 +444,8 @@ WriterNoteTracksImport buildWriterProjectFromNoteTracks({
       drumNotesDropped: droppedDrum,
       outOfRangeNotesDropped: droppedOutOfRange,
       repeatedNotesMerged: merged,
+      notesShortened: shortened,
+      markersIgnored: markersIgnored,
       notesSplitAtSections: splits,
       notesPastLimitDropped: droppedPastLimit,
       barsImported: totalBars,
@@ -400,6 +453,18 @@ WriterNoteTracksImport buildWriterProjectFromNoteTracks({
       sectionCount: sections.length,
     ),
   );
+}
+
+/// Sections a song of [totalBars] has when its marker segments start at the
+/// bars [starts] (sorted) and each is cut into parts of [melodyMaxBars].
+int _sectionCount(List<int> starts, int totalBars) {
+  final sorted = starts.toList()..sort();
+  var count = 0;
+  for (var i = 0; i < sorted.length; i++) {
+    final end = i + 1 < sorted.length ? sorted[i + 1] : totalBars;
+    count += ((end - sorted[i]) + melodyMaxBars - 1) ~/ melodyMaxBars;
+  }
+  return count;
 }
 
 class _SectionPlan {
@@ -428,11 +493,12 @@ String _sectionLabel(
 }
 
 /// [ordered] (by start) with an earlier note cut where the next note of the
-/// same pitch starts; a second note starting on the very tick of the first is
-/// dropped ([onMerge]).
+/// same pitch starts ([onShorten]); a second note starting on the very tick of
+/// the first is dropped ([onMerge]).
 List<ImportedNote> _noOverlapOnSamePitch(
   List<ImportedNote> ordered, {
   required void Function() onMerge,
+  required void Function() onShorten,
 }) {
   final result = <ImportedNote>[];
   final lastIndexByPitch = <int, int>{};
@@ -445,6 +511,7 @@ List<ImportedNote> _noOverlapOnSamePitch(
         continue;
       }
       if (note.startTick < last.endTick) {
+        onShorten();
         result[lastIndex] = ImportedNote(
           midi: last.midi,
           startTick: last.startTick,

@@ -38,7 +38,7 @@ class _Picker extends FilePicker {
   _Picker(this.name, this.bytes);
 
   final String name;
-  final Uint8List bytes;
+  final Uint8List? bytes;
   List<String>? lastAllowedExtensions;
 
   @override
@@ -59,7 +59,7 @@ class _Picker extends FilePicker {
     lastAllowedExtensions = allowedExtensions;
     expect(withData, isTrue, reason: 'web needs the bytes in memory');
     return FilePickerResult([
-      PlatformFile(name: name, size: bytes.length, bytes: bytes),
+      PlatformFile(name: name, size: bytes?.length ?? 0, bytes: bytes),
     ]);
   }
 }
@@ -183,9 +183,20 @@ void main() {
         .map((t) => t.data)
         .join('\n');
     final shown = textOf(summary);
-    expect(shown, contains('5 notes in 2 lanes, 2 bars over 1 section.'));
+    expect(
+      shown,
+      contains(
+        '5 of the file\'s 5 notes imported, in 2 lanes, 2 bars over 1 section.',
+      ),
+    );
     expect(shown, contains('tempo 1 time'));
-    expect(shown, contains('1 of 5 notes were moved to the Writer grid'));
+    expect(
+      shown,
+      contains(
+        '1 of the file\'s 5 notes (drums included) started or ended between Writer grid steps',
+      ),
+    );
+    expect(shown, contains('No chords were detected'));
     expect(shown, contains('Velocity, pitch bend'));
 
     final saveState = container.read(saveSystemProvider);
@@ -223,6 +234,7 @@ void main() {
     await tapImportAndWaitFor(tester, find.text('Could not import this file'));
 
     expect(find.textContaining('damaged or truncated'), findsOneWidget);
+    expect(find.text('Your current project is unchanged.'), findsOneWidget);
     await tester.tap(find.byKey(const Key('writerImportErrorOk')));
     await tester.pumpAndSettle();
     final after = container.read(saveSystemProvider);
@@ -245,6 +257,25 @@ void main() {
       container.read(saveSystemProvider).folders.length,
       before.folders.length,
     );
+  });
+
+  testWidgets('a picked file with no bytes is reported as unreadable', (
+    tester,
+  ) async {
+    // withData did not deliver the file (a platform that gives only a path).
+    final container = await pumpWriter(tester, _Picker('song.mid', null));
+    final before = container.read(saveSystemProvider);
+
+    await tapImportAndWaitFor(tester, find.text('Could not import this file'));
+
+    expect(find.text('The selected file could not be read.'), findsOneWidget);
+    expect(find.text('Your current project is unchanged.'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('writerImportErrorOk')));
+    await tester.pumpAndSettle();
+    final after = container.read(saveSystemProvider);
+    expect(after.selectedProjectId, before.selectedProjectId);
+    expect(after.folders.length, before.folders.length);
+    expect(container.read(songwriterProvider).sections, isEmpty);
   });
 
   test('the reader is chosen by extension, then by the MThd header', () {

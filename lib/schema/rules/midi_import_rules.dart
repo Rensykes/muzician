@@ -53,6 +53,8 @@ class MidiImportReport {
     this.tempoClamped = false,
     this.timeSignatureChangesDropped = 0,
     this.timeSignatureFallback,
+    this.timeSignatureRewrite,
+    this.keyChangesDropped = 0,
     this.notesTotal = 0,
     this.notesQuantized = 0,
     this.notes = const WriterNoteTracksReport(),
@@ -80,10 +82,20 @@ class MidiImportReport {
   /// Set when the file's meter has no Writer equivalent: the project is 4/4.
   final String? timeSignatureFallback;
 
-  /// Notes in the file, drums included.
+  /// Set when the file's meter is written in another unit with the same bar
+  /// length (x/2 in quarters, even x/16 in eighths).
+  final String? timeSignatureRewrite;
+
+  /// Key-signature events that differ from the first one; the project has one
+  /// key.
+  final int keyChangesDropped;
+
+  /// Notes in the file, drums included, before anything was dropped.
   final int notesTotal;
 
-  /// Notes whose start or end moved to reach the Writer grid.
+  /// Notes of [notesTotal] whose start or end fell between Writer grid steps
+  /// and moved to the nearest one. Counted on the file's notes, so it includes
+  /// notes later dropped for another reason.
   final int notesQuantized;
 
   /// What the shared builder dropped, split or cut.
@@ -102,19 +114,27 @@ class MidiImportReport {
     } else if (tempoClamped) {
       lines.add('The tempo was limited to the app range of 20–300 BPM.');
     }
-    if (timeSignatureFallback != null) {
-      lines.add(timeSignatureFallback!);
-    } else if (timeSignatureChangesDropped > 0) {
+    if (timeSignatureRewrite != null) lines.add(timeSignatureRewrite!);
+    if (timeSignatureFallback != null) lines.add(timeSignatureFallback!);
+    if (timeSignatureChangesDropped > 0) {
       lines.add(
         '$timeSignatureChangesDropped later time-signature '
         '${timeSignatureChangesDropped == 1 ? 'change was' : 'changes were'} '
-        'ignored; the whole song uses the first one.',
+        'ignored; the whole song uses a single time signature.',
+      );
+    }
+    if (keyChangesDropped > 0) {
+      lines.add(
+        '$keyChangesDropped later key-signature '
+        '${keyChangesDropped == 1 ? 'change was' : 'changes were'} '
+        'ignored; the project keeps the first key.',
       );
     }
     if (notesQuantized > 0) {
       lines.add(
-        '$notesQuantized of $notesTotal notes were moved to the Writer grid '
-        '(4 steps per beat); swing, triplets and fine timing are flattened.',
+        '$notesQuantized of the file\'s $notesTotal notes (drums included) '
+        'started or ended between Writer grid steps (4 per beat) and moved to '
+        'the nearest step; swing, triplets and fine timing are flattened.',
       );
     }
     if (notes.notesSplitAtSections > 0) {
@@ -141,10 +161,27 @@ class MidiImportReport {
     }
     if (notes.repeatedNotesMerged > 0) {
       lines.add(
-        '${notes.repeatedNotesMerged} repeated '
-        '${notes.repeatedNotesMerged == 1 ? 'note' : 'notes'} on the same '
-        'pitch and step ${notes.repeatedNotesMerged == 1 ? 'was' : 'were'} '
-        'merged.',
+        '${notes.repeatedNotesMerged} '
+        '${notes.repeatedNotesMerged == 1 ? 'note or drum hit' : 'notes or drum hits'} '
+        'fell on the same step as another of the same pitch or drum lane '
+        '(kick is both 35 and 36) and '
+        '${notes.repeatedNotesMerged == 1 ? 'was' : 'were'} merged into it.',
+      );
+    }
+    if (notes.notesShortened > 0) {
+      lines.add(
+        '${notes.notesShortened} '
+        '${notes.notesShortened == 1 ? 'note was' : 'notes were'} cut short: '
+        'a pitch can only sound once at a time, so a note ends where the same '
+        'pitch starts again'
+        '${notes.barsTruncated > 0 ? ', or at the end of the imported song' : ''}.',
+      );
+    }
+    if (notes.markersIgnored > 0) {
+      lines.add(
+        '${notes.markersIgnored} '
+        '${notes.markersIgnored == 1 ? 'marker was' : 'markers were'} '
+        'ignored: a project has at most $writerImportMaxSections sections.',
       );
     }
     if (notes.barsTruncated > 0) {
@@ -155,11 +192,26 @@ class MidiImportReport {
       );
     }
     lines.add(
+      'No chords were detected: a MIDI file holds notes, not chords, so the '
+      'project has no Harmony lane.',
+    );
+    lines.add(
       'Velocity, pitch bend, aftertouch and controllers other than volume '
       'and pan are not imported.',
     );
     return lines;
   }
+
+  /// Notes of the file that are in the project, each counted once: the file's
+  /// notes less those dropped (out of range, no drum lane, past the song
+  /// limit) or merged into another. A note split at a section boundary is
+  /// still one.
+  int get notesKept =>
+      notesTotal -
+      notes.drumNotesDropped -
+      notes.outOfRangeNotesDropped -
+      notes.notesPastLimitDropped -
+      notes.repeatedNotesMerged;
 
   /// One-line outcome for the top of the summary.
   String get headline {
@@ -168,8 +220,8 @@ class MidiImportReport {
         '${notes.sectionCount} ${notes.sectionCount == 1 ? 'section' : 'sections'}';
     final bars =
         '${notes.barsImported} ${notes.barsImported == 1 ? 'bar' : 'bars'}';
-    final total = notes.notesImported + notes.drumHitsImported;
-    return '$total ${total == 1 ? 'note' : 'notes'} in $lanes, '
+    return '$notesKept of the file\'s $notesTotal '
+        '${notesTotal == 1 ? 'note' : 'notes'} imported, in $lanes, '
         '$bars over $sections.';
   }
 }
@@ -243,7 +295,9 @@ MidiImport importMidiFile(List<int> bytes, {String name = 'Imported MIDI'}) {
 
   final meter = _meter(raw.timeSignatures);
   final tempo = _averageTempo(raw.tempos, raw.lastTick);
-  final key = raw.keySignature;
+  final keys = stableSorted(raw.keySignatures, (a, b) => a.$1.compareTo(b.$1));
+  final key = keys.isEmpty ? null : keys.first.$2;
+  final keyChanges = keys.where((k) => k.$2 != key).length;
   final config = SongwriterConfig(
     tempo: tempo.bpm,
     beatsPerBar: meter.beats,
@@ -324,6 +378,8 @@ MidiImport importMidiFile(List<int> bytes, {String name = 'Imported MIDI'}) {
       tempoClamped: tempo.clamped,
       timeSignatureChangesDropped: meter.changesDropped,
       timeSignatureFallback: meter.fallback,
+      timeSignatureRewrite: meter.rewrite,
+      keyChangesDropped: keyChanges,
       notesTotal: raw.notes.length,
       notesQuantized: quantized,
       notes: built.report,
@@ -334,11 +390,15 @@ MidiImport importMidiFile(List<int> bytes, {String name = 'Imported MIDI'}) {
 // ── Reading ──────────────────────────────────────────────────────────────────
 
 class _RawNote {
-  const _RawNote(this.pitch, this.start, this.end);
+  const _RawNote(this.pitch, this.start, this.end, this.order);
 
   final int pitch;
   final int start;
   final int end;
+
+  /// Position of the note-on in its track, to keep a stable order between
+  /// notes that start on the same tick.
+  final int order;
 }
 
 class _Group {
@@ -356,6 +416,13 @@ class _Group {
 class _RawKey {
   const _RawKey(this.root, this.scale);
 
+  @override
+  bool operator ==(Object other) =>
+      other is _RawKey && other.root == root && other.scale == scale;
+
+  @override
+  int get hashCode => Object.hash(root, scale);
+
   final int root;
   final String scale;
 }
@@ -372,7 +439,7 @@ class _RawFile {
   final tempos = <(int tick, int microsPerQuarter)>[];
   final timeSignatures = <(int tick, int numerator, int denominator)>[];
   final markers = <_RawMarker>[];
-  _RawKey? keySignature;
+  final keySignatures = <(int tick, _RawKey key)>[];
   int lastTick = 0;
 
   /// Every note of every group, for counting.
@@ -383,8 +450,10 @@ _RawFile _readEvents(MidiFile file) {
   final raw = _RawFile();
   for (var t = 0; t < file.tracks.length; t++) {
     final groups = <int, _Group>{};
-    final open = <(int channel, int pitch), List<int>>{};
+    final open = <(int channel, int pitch), List<(int tick, int order)>>{};
+    var onCount = 0;
     final controllersSeen = <(int channel, int controller)>{};
+    final volumeSeen = <int>{};
     final programSeen = <int>{};
     String? trackName;
     String? instrumentName;
@@ -397,25 +466,34 @@ _RawFile _readEvents(MidiFile file) {
       tick += event.deltaTime;
       switch (event) {
         case NoteOnEvent():
-          open
-              .putIfAbsent((event.channel, event.noteNumber), () => [])
-              .add(tick);
+          open.putIfAbsent((event.channel, event.noteNumber), () => []).add((
+            tick,
+            onCount++,
+          ));
           groupFor(event.channel);
         case NoteOffEvent():
           final starts = open[(event.channel, event.noteNumber)];
           if (starts != null && starts.isNotEmpty) {
+            final on = starts.removeAt(0);
             groupFor(event.channel).notes
-                .add(_RawNote(event.noteNumber, starts.removeAt(0), tick));
+                .add(_RawNote(event.noteNumber, on.$1, tick, on.$2));
           }
         case ProgramChangeMidiEvent():
           if (programSeen.add(event.channel)) {
             groupFor(event.channel).program = event.programNumber;
           }
         case ControllerEvent():
-          if (controllersSeen.add((event.channel, event.controllerType))) {
-            if (event.controllerType == 7) {
+          if (event.controllerType == 7) {
+            // A channel set to volume 0 before it plays would import muted:
+            // the first volume above 0 is the one used.
+            if (event.value > 0 && volumeSeen.add(event.channel)) {
               groupFor(event.channel).volume = (event.value / 127).clamp(0, 1);
-            } else if (event.controllerType == 10) {
+            }
+          } else if (controllersSeen.add((
+            event.channel,
+            event.controllerType,
+          ))) {
+            if (event.controllerType == 10) {
               groupFor(event.channel).pan = ((event.value - 64) / 63).clamp(
                 -1,
                 1,
@@ -429,7 +507,8 @@ _RawFile _readEvents(MidiFile file) {
         case TimeSignatureEvent():
           raw.timeSignatures.add((tick, event.numerator, event.denominator));
         case KeySignatureEvent():
-          raw.keySignature ??= _keyFor(event.key, event.scale);
+          final key = _keyFor(event.key, event.scale);
+          if (key != null) raw.keySignatures.add((tick, key));
         case MarkerEvent():
           raw.markers.add(_RawMarker(tick, event.text));
         case TrackNameEvent():
@@ -443,8 +522,14 @@ _RawFile _readEvents(MidiFile file) {
     // A note never switched off lasts to the end of its track.
     for (final entry in open.entries) {
       for (final start in entry.value) {
-        groupFor(entry.key.$1).notes
-            .add(_RawNote(entry.key.$2, start, math.max(start + 1, tick)));
+        groupFor(entry.key.$1).notes.add(
+          _RawNote(
+            entry.key.$2,
+            start.$1,
+            math.max(start.$1 + 1, tick),
+            start.$2,
+          ),
+        );
       }
     }
     raw.lastTick = math.max(raw.lastTick, tick);
@@ -458,7 +543,13 @@ _RawFile _readEvents(MidiFile file) {
         : null;
     final pitched = used.where((g) => g.channel != 9).length;
     for (final group in used) {
-      group.notes.sort((a, b) => a.start.compareTo(b.start));
+      final ordered = stableSorted(
+        group.notes,
+        (a, b) => a.start.compareTo(b.start),
+      );
+      group.notes
+        ..clear()
+        ..addAll(ordered);
       if (group.channel == 9) {
         group.label = 'Drums';
       } else {
@@ -521,19 +612,28 @@ MelodyLaneSound _soundForProgram(int program) {
 // ── Meter and tempo ──────────────────────────────────────────────────────────
 
 class _Meter {
-  const _Meter(this.beats, this.unit, this.changesDropped, this.fallback);
+  const _Meter(
+    this.beats,
+    this.unit,
+    this.changesDropped,
+    this.fallback,
+    this.rewrite,
+  );
 
   final int beats;
   final int unit;
   final int changesDropped;
   final String? fallback;
+  final String? rewrite;
 }
 
-/// The project meter from the file's first time signature; later events that
-/// change it are counted as dropped. x/2 is written in quarters and even x/16
-/// in eighths, so the grid stays 4 ticks per quarter.
-_Meter _meter(List<(int tick, int numerator, int denominator)> events) {
-  if (events.isEmpty) return const _Meter(4, 4, 0, null);
+/// The project meter from the file's first time signature in time (not in
+/// track order); later events that change it are counted as dropped. x/2 is
+/// written in quarters and even x/16 in eighths, so the grid stays 4 steps per
+/// quarter, and the rewrite is reported.
+_Meter _meter(List<(int tick, int numerator, int denominator)> unsorted) {
+  if (unsorted.isEmpty) return const _Meter(4, 4, 0, null, null);
+  final events = stableSorted(unsorted, (a, b) => a.$1.compareTo(b.$1));
   final first = events.first;
   var changes = 0;
   for (final event in events.skip(1)) {
@@ -541,12 +641,19 @@ _Meter _meter(List<(int tick, int numerator, int denominator)> events) {
   }
   var beats = first.$2;
   var unit = first.$3;
+  String? rewrite;
   if (unit == 2) {
     beats *= 2;
     unit = 4;
+    rewrite =
+        'The file\'s ${first.$2}/2 is counted in quarter notes: the project '
+        'is in $beats/4, with the same bar length.';
   } else if (unit == 16 && beats.isEven) {
     beats ~/= 2;
     unit = 8;
+    rewrite =
+        'The file\'s ${first.$2}/16 is counted in eighth notes: the project '
+        'is in $beats/8, with the same bar length.';
   }
   final supported =
       (unit == 4 || unit == 8 || unit == 16) && beats >= 1 && beats <= 32;
@@ -557,9 +664,10 @@ _Meter _meter(List<(int tick, int numerator, int denominator)> events) {
       changes,
       'The time signature ${first.$2}/${first.$3} is not supported by the '
       'Writer; the project is in 4/4.',
+      null,
     );
   }
-  return _Meter(beats, unit, changes, null);
+  return _Meter(beats, unit, changes, null, rewrite);
 }
 
 class _Tempo {
@@ -577,7 +685,7 @@ _Tempo _averageTempo(
   int lastTick,
 ) {
   if (events.isEmpty) return const _Tempo(120, 0, false);
-  final ordered = events.toList()..sort((a, b) => a.$1.compareTo(b.$1));
+  final ordered = stableSorted(events, (a, b) => a.$1.compareTo(b.$1));
   var changes = 0;
   for (var i = 1; i < ordered.length; i++) {
     if (ordered[i].$2 != ordered[i - 1].$2) changes++;
