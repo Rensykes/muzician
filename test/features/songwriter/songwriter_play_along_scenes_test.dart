@@ -3,12 +3,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:muzician/features/fretboard/fretboard.dart';
 import 'package:muzician/features/piano/piano_keyboard.dart';
 import 'package:muzician/features/songwriter/songwriter_screen_sheet.dart';
 import 'package:muzician/models/arrangement_content.dart';
 import 'package:muzician/models/harmony_lane_instrument.dart';
 import 'package:muzician/models/songwriter.dart';
+import 'package:muzician/schema/rules/songwriter_play_along_rules.dart';
+import 'package:muzician/store/piano_store.dart';
 import 'package:muzician/store/songwriter_playback_store.dart';
 import 'package:muzician/store/songwriter_practice_store.dart';
 import 'package:muzician/store/songwriter_store.dart';
@@ -208,7 +209,7 @@ void main() {
     },
   );
 
-  testWidgets('Vista switches the Melody scene Piano, Fretboard, Piano roll', (
+  testWidgets('View switches the Melody scene Piano, Fretboard, Piano roll', (
     tester,
   ) async {
     final (_, transport) = await _pump(
@@ -219,12 +220,12 @@ void main() {
     await tester.pump();
 
     await _chooseView(tester, 'fretboard');
-    expect(find.byType(GuitarFretboard), findsOneWidget);
+    expect(find.byKey(const Key('playAlongFretboardScene')), findsOneWidget);
     expect(find.byType(PianoKeyboard), findsNothing);
 
     await _chooseView(tester, 'pianoRoll');
     expect(find.byKey(const Key('playAlongPianoRoll')), findsOneWidget);
-    expect(find.byType(GuitarFretboard), findsNothing);
+    expect(find.byKey(const Key('playAlongFretboardScene')), findsNothing);
 
     await _chooseView(tester, 'piano');
     expect(find.byType(PianoKeyboard), findsOneWidget);
@@ -234,16 +235,18 @@ void main() {
   testWidgets('fretboard wording counts only the sounding folded notes', (
     tester,
   ) async {
-    final (_, transport) = await _pump(tester, _melodyProject([36, 64]));
+    // Both notes fold, but only the first sounds at tick 0: counting the
+    // whole pattern would wrongly say 2 notes.
+    final (_, transport) = await _pump(tester, _melodyProject([36, 30]));
     _play(tester, transport, 0);
     await tester.pump();
 
     await _chooseView(tester, 'fretboard');
-    expect(_text(tester, 'playAlongTransposed'), contains('+1 ottava'));
+    expect(_text(tester, 'playAlongTransposed'), '1 note +1 octave');
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('a Harmony lane has no Vista selector and keeps its chords', (
+  testWidgets('a Harmony lane has no View selector and keeps its chords', (
     tester,
   ) async {
     await _pump(tester, _harmonyProject());
@@ -283,6 +286,418 @@ void main() {
 
     expect(find.byKey(const Key('playAlongPanel')), findsOneWidget);
     expect(find.byType(PianoKeyboard), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the stored lane kind is not rewritten by a fallback', (
+    tester,
+  ) async {
+    final (container, _) = await _pump(
+      tester,
+      _melodyProject([60, 64, 67, 71]),
+    );
+
+    // The panel follows the Melody lane (no Harmony in the project)…
+    expect(find.byType(PianoKeyboard), findsOneWidget);
+    // …but the stored session choice stays Harmony.
+    expect(
+      container.read(songwriterPracticeProvider).followedLaneKind,
+      SongLaneKind.harmony,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the count-in overlay covers a Melody scene too', (tester) async {
+    final (_, transport) = await _pump(tester, _melodyProject([60, 64]));
+    transport.put(
+      const SongwriterPlaybackState(
+        status: SongwriterPlaybackStatus.playing,
+        currentTick: 0,
+        totalTicks: 64,
+        measureTicks: 16,
+        countInBeatsLeft: 2,
+      ),
+    );
+    await tester.pump();
+
+    expect(find.byType(PianoKeyboard), findsOneWidget);
+    expect(find.byKey(const Key('playAlongCountIn')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the Piano roll follows a lane switch at a standstill', (
+    tester,
+  ) async {
+    SongwriterProjectSnapshot twoLanes() => SongwriterProjectSnapshot(
+      config: const SongwriterConfig(tempo: 100, beatsPerBar: 4, beatUnit: 4),
+      sections: [
+        SongSection(
+          id: 'verse',
+          label: 'Verse',
+          lengthBars: 2,
+          order: 0,
+          lanes: [
+            for (final (id, pattern) in [('a', 'pa'), ('b', 'pb')])
+              SongLane(
+                id: id,
+                kind: SongLaneKind.melody,
+                order: 0,
+                blocks: [
+                  SongBlock(
+                    id: '$id-b',
+                    startBar: 0,
+                    spanBars: 2,
+                    patternId: pattern,
+                  ),
+                ],
+              ),
+          ],
+        ),
+      ],
+      melodyPatterns: [
+        for (final (id, midi) in [('pa', 60), ('pb', 80)])
+          NotePattern(
+            id: id,
+            name: id,
+            lengthTicks: 32,
+            notes: [
+              NotePatternNote(
+                id: '$id-n',
+                midiNote: midi,
+                startTick: 0,
+                durationTicks: 8,
+              ),
+            ],
+            pitchRangeStart: 0,
+            pitchRangeEnd: 127,
+            snapTicks: 1,
+            highlightedNotes: const [],
+          ),
+      ],
+    );
+    Set<int> rollMidis() {
+      final paint =
+          tester
+                  .widget<CustomPaint>(
+                    find
+                        .descendant(
+                          of: find.byKey(const Key('playAlongPianoRoll')),
+                          matching: find.byType(CustomPaint),
+                        )
+                        .first,
+                  )
+                  .painter
+              as dynamic;
+      return {for (final note in (paint.notes as List)) note.midiNote as int};
+    }
+
+    final (container, _) = await _pump(tester, twoLanes());
+    container
+        .read(songwriterPracticeProvider.notifier)
+        .setFollowedView(PlayAlongView.pianoRoll);
+    await tester.pumpAndSettle();
+    expect(rollMidis(), {60});
+
+    container
+        .read(songwriterPracticeProvider.notifier)
+        .setFollowedLane(SongLaneKind.melody, 1);
+    await tester.pump();
+
+    expect(rollMidis(), {80});
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('an anchored Guitar Strum behind an unanchored one is followed', (
+    tester,
+  ) async {
+    SongBlock chordBlock(String id, String symbol) => SongBlock(
+      id: id,
+      startBar: 0,
+      spanBars: 1,
+      chordSymbol: symbol,
+      chordQuality: '',
+      chordRootPc: 0,
+      chordNotes: const ['C', 'E', 'G'],
+    );
+    final project = SongwriterProjectSnapshot(
+      config: const SongwriterConfig(tempo: 100, beatsPerBar: 4, beatUnit: 4),
+      sections: [
+        SongSection(
+          id: 'verse',
+          label: 'Verse',
+          lengthBars: 1,
+          order: 0,
+          lanes: [
+            const SongLane(
+              id: 'strum-free',
+              kind: SongLaneKind.guitarStrum,
+              order: 0,
+            ),
+            SongLane(
+              id: 'h',
+              kind: SongLaneKind.harmony,
+              order: 1,
+              harmonyInstrument: HarmonyLaneInstrument.fretboard,
+              blocks: [chordBlock('c', 'C')],
+            ),
+            const SongLane(
+              id: 'strum-anchored',
+              kind: SongLaneKind.guitarStrum,
+              order: 2,
+              anchorLaneId: 'h',
+            ),
+          ],
+        ),
+        SongSection(
+          id: 'chorus',
+          label: 'Chorus',
+          lengthBars: 1,
+          order: 1,
+          lanes: [
+            SongLane(
+              id: 'h2',
+              kind: SongLaneKind.harmony,
+              order: 0,
+              harmonyInstrument: HarmonyLaneInstrument.fretboard,
+              blocks: [chordBlock('g', 'G')],
+            ),
+            const SongLane(
+              id: 'strum-dangling',
+              kind: SongLaneKind.guitarStrum,
+              order: 1,
+              anchorLaneId: 'missing',
+            ),
+          ],
+        ),
+      ],
+    );
+    final (container, transport) = await _pump(tester, project);
+    container
+        .read(songwriterPracticeProvider.notifier)
+        .setFollowedLane(SongLaneKind.guitarStrum, 1);
+    await tester.pumpAndSettle();
+
+    _play(tester, transport, 0);
+    await tester.pump();
+    expect(_text(tester, 'playAlongCurrent'), 'C');
+
+    // In Chorus the followed position's anchor does not resolve: empty,
+    // and never the G chord of that section's Harmony lane.
+    _play(tester, transport, 20);
+    await tester.pump();
+    expect(_text(tester, 'playAlongCurrent'), '—');
+    expect(find.text('No chord here'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the Piano local range is stable per pass and never global', (
+    tester,
+  ) async {
+    NotePattern pattern(String id, List<int> notes) => NotePattern(
+      id: id,
+      name: id,
+      lengthTicks: 32,
+      notes: [
+        for (final (i, midi) in notes.indexed)
+          NotePatternNote(
+            id: '$id-n$i',
+            midiNote: midi,
+            startTick: i * 24,
+            durationTicks: 8,
+          ),
+      ],
+      pitchRangeStart: 0,
+      pitchRangeEnd: 127,
+      snapTicks: 1,
+      highlightedNotes: const [],
+    );
+    SongLane lane(String id, String patternId) => SongLane(
+      id: id,
+      kind: SongLaneKind.melody,
+      order: 0,
+      blocks: [
+        SongBlock(id: '$id-b', startBar: 0, spanBars: 2, patternId: patternId),
+      ],
+    );
+    final project = SongwriterProjectSnapshot(
+      config: const SongwriterConfig(tempo: 100, beatsPerBar: 4, beatUnit: 4),
+      sections: [
+        SongSection(
+          id: 'verse',
+          label: 'Verse',
+          lengthBars: 2,
+          order: 0,
+          lanes: [lane('a', 'pa')],
+        ),
+        SongSection(
+          id: 'chorus',
+          label: 'Chorus',
+          lengthBars: 2,
+          order: 1,
+          lanes: [lane('b', 'pb')],
+        ),
+      ],
+      melodyPatterns: [
+        pattern('pa', [60, 71]),
+        pattern('pb', [48, 55]),
+      ],
+    );
+    final (container, transport) = await _pump(tester, project);
+    final globalRange = container.read(pianoProvider).currentRange;
+
+    (int, int)? range() {
+      final piano = tester.widget<PianoKeyboard>(find.byType(PianoKeyboard));
+      return (piano.controlledRangeStartMidi!, piano.controlledRangeEndMidi!);
+    }
+
+    _play(tester, transport, 0);
+    await tester.pump();
+    final first = range();
+    // Verse notes 60..71 padded ±2 (58..73) widened to white keys.
+    expect(first, (57, 74));
+
+    _play(tester, transport, 24);
+    await tester.pump();
+    expect(range(), first);
+
+    _play(tester, transport, 32);
+    await tester.pump();
+    expect(range(), isNot(first));
+    expect(range(), (45, 57));
+
+    expect(container.read(pianoProvider).currentRange, globalRange);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a 32-bar drum pattern keeps its column on screen', (
+    tester,
+  ) async {
+    final project = SongwriterProjectSnapshot(
+      config: const SongwriterConfig(tempo: 100, beatsPerBar: 4, beatUnit: 4),
+      sections: const [
+        SongSection(
+          id: 'verse',
+          label: 'Verse',
+          lengthBars: 32,
+          order: 0,
+          lanes: [
+            SongLane(
+              id: 'drums',
+              kind: SongLaneKind.drum,
+              order: 0,
+              blocks: [
+                SongBlock(
+                  id: 'db',
+                  startBar: 0,
+                  spanBars: 32,
+                  patternId: 'long',
+                ),
+              ],
+            ),
+          ],
+        ),
+      ],
+      drumPatterns: const [
+        DrumPattern(
+          id: 'long',
+          name: 'long',
+          lengthTicks: 512,
+          lanes: [
+            DrumLaneSequence(laneId: DrumLaneId.kick, activeTicks: [0, 324]),
+          ],
+        ),
+      ],
+    );
+    final (_, transport) = await _pump(tester, project);
+    _play(tester, transport, 324);
+    await tester.pump();
+
+    expect(find.byKey(const Key('playAlongDrumSequencer')), findsOneWidget);
+    final panelRect = tester.getRect(find.byKey(const Key('playAlongPanel')));
+    final columnRect = tester.getRect(
+      find.byKey(const Key('playAlongDrumColumn')),
+    );
+    expect(
+      columnRect.center.dx,
+      inInclusiveRange(panelRect.left, panelRect.right),
+    );
+    // Only the current bar's steps are built: step 325 exists, step 1 not.
+    expect(find.bySemanticsLabel('kick step 325, on'), findsOneWidget);
+    expect(find.bySemanticsLabel('kick step 1, on'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('switching Drum lane changes the sequencer grid', (tester) async {
+    final project = SongwriterProjectSnapshot(
+      config: const SongwriterConfig(tempo: 100, beatsPerBar: 4, beatUnit: 4),
+      sections: const [
+        SongSection(
+          id: 'verse',
+          label: 'Verse',
+          lengthBars: 1,
+          order: 0,
+          lanes: [
+            SongLane(
+              id: 'da',
+              kind: SongLaneKind.drum,
+              order: 0,
+              blocks: [
+                SongBlock(
+                  id: 'db-a',
+                  startBar: 0,
+                  spanBars: 1,
+                  patternId: 'pa',
+                ),
+              ],
+            ),
+            SongLane(
+              id: 'db',
+              kind: SongLaneKind.drum,
+              order: 1,
+              blocks: [
+                SongBlock(
+                  id: 'db-b',
+                  startBar: 0,
+                  spanBars: 1,
+                  patternId: 'pb',
+                ),
+              ],
+            ),
+          ],
+        ),
+      ],
+      drumPatterns: const [
+        DrumPattern(
+          id: 'pa',
+          name: 'pa',
+          lengthTicks: 16,
+          lanes: [
+            DrumLaneSequence(laneId: DrumLaneId.kick, activeTicks: [0]),
+          ],
+        ),
+        DrumPattern(
+          id: 'pb',
+          name: 'pb',
+          lengthTicks: 16,
+          lanes: [
+            DrumLaneSequence(laneId: DrumLaneId.snare, activeTicks: [4]),
+          ],
+        ),
+      ],
+    );
+    final (container, transport) = await _pump(tester, project);
+    _play(tester, transport, 0);
+    await tester.pump();
+    expect(find.text('Kick'), findsOneWidget);
+    expect(find.text('Snr'), findsNothing);
+
+    container
+        .read(songwriterPracticeProvider.notifier)
+        .setFollowedLane(SongLaneKind.drum, 1);
+    await tester.pump();
+
+    expect(find.text('Snr'), findsOneWidget);
+    expect(find.text('Kick'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

@@ -232,21 +232,21 @@ PlayAlongView defaultPlayAlongView(SongLaneKind kind) => switch (kind) {
 };
 
 /// One lane play along can follow: its kind, its position among its kind's
-/// lanes in each section, its name, its Harmony instrument when every
-/// section agrees, and whether some section gives it visible content.
+/// lanes in each section, its name, and its Harmony instrument when every
+/// section agrees. [index] is the position among *all* lanes of the kind
+/// in the section, anchored or not, so it always matches the index the
+/// per-kind timelines apply.
 class PlayAlongFollowOption {
   const PlayAlongFollowOption({
     required this.kind,
     required this.index,
     required this.label,
-    required this.hasContent,
     this.instrument,
   });
 
   final SongLaneKind kind;
   final int index;
   final String label;
-  final bool hasContent;
   final HarmonyLaneInstrument? instrument;
 }
 
@@ -272,6 +272,11 @@ List<PlayAlongFollowOption> playAlongFollowOptions(
       var index = 0;
       for (final lane in section.lanes) {
         if (lane.kind != kind) continue;
+        // The position counts every lane of the kind, offered or not, so an
+        // anchored strum behind an unanchored one keeps its timeline index
+        // and the unanchored one itself is simply never offered (following
+        // its would-be index stays empty, as designed).
+        final position = index++;
         if (kind == SongLaneKind.guitarStrum &&
             guitarStrumAnchorLane(
                   section,
@@ -281,7 +286,7 @@ List<PlayAlongFollowOption> playAlongFollowOptions(
                 null) {
           continue;
         }
-        (byIndex[index++] ??= []).add(lane);
+        (byIndex[position] ??= []).add(lane);
       }
     }
     for (final index in byIndex.keys.toList()..sort()) {
@@ -309,13 +314,6 @@ List<PlayAlongFollowOption> playAlongFollowOptions(
           index: index,
           label: labels.length == 1 ? labels.single : fallback(),
           instrument: instruments.length == 1 ? instruments.single : null,
-          hasContent: lanes.any(
-            (lane) => lane.blocks.any(
-              (block) => kind == SongLaneKind.harmony
-                  ? hasHarmonyBlockContent(block)
-                  : true,
-            ),
-          ),
         ),
       );
     }

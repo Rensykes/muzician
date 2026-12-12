@@ -419,7 +419,7 @@ no view. A section without the chosen position follows its first lane of
 that kind. When the project has no lane of the chosen kind at all (a MIDI
 import has no Harmony lane), the panel follows the first available kind —
 Melody, then Drum, then Harmony, then an anchored Guitar Strum — without
-rewriting your choice. A **Vista** (view) menu beside it picks how a Melody
+rewriting your choice. A **View** menu beside it picks how a Melody
 lane is drawn — **Piano**, **Fretboard** or **Piano roll**; a Drum lane has
 the fixed sequencer view, and Harmony and Guitar Strum lanes keep their
 chord view. The lane and view choices last for the session, never change
@@ -438,15 +438,15 @@ landscape phone has only the menu entry.
   of imported bars change on their own beats. Stopped, the panel shows the
   chord Play will start on. When a tile is much wider than its diagram (a
   tablet), the diagram sits beside the name.
-- A followed **Melody** lane is drawn in the chosen **Vista**: on **Piano**,
+- A followed **Melody** lane is drawn in the chosen **View**: on **Piano**,
   the notes sounding now light up on a keyboard ranged to the lane's notes
   in the current section pass (your Piano range is untouched); on
   **Fretboard**, the same notes as guitar fingerings — saved Guitar Pro
   positions win, the others are calculated, and notes outside the guitar's
   range are folded by octaves and named under the board (for example `2
-  note -1 ottava`), counting only the notes sounding at that moment; on
-  **Piano roll**, the lane's notes in a window of about two bars either side
-  of the playhead.
+  notes -1 octave`), counting only the notes sounding at that moment; on
+  **Piano roll**, the lane's notes in a window from one bar before the
+  playhead to three bars after it.
 - A followed **Drum** lane shows its block's pattern as a read-only step
   sequencer: the current column advances with playback (wrapping when the
   pattern is shorter than the block), nothing is edited from the panel, and

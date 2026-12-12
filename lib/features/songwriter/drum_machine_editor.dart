@@ -8,6 +8,7 @@ library;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../models/piano_roll.dart' show TimeSignature;
 import '../../models/arrangement_content.dart';
 import '../../schema/rules/drum_fill_rules.dart';
@@ -24,6 +25,19 @@ const double _kCellMargin = 2;
 const double _kLaneHeight = 40;
 const double _kBeatGap = 4;
 const double _kLabelColumnWidth = 110;
+
+/// Display names of the drum lanes, shared by the editor grid and the
+/// play-along panel's read-only sequencer.
+const Map<DrumLaneId, String> drumLaneLabels = {
+  DrumLaneId.kick: 'Kick',
+  DrumLaneId.snare: 'Snare',
+  DrumLaneId.closedHiHat: 'Closed HH',
+  DrumLaneId.openHiHat: 'Open HH',
+  DrumLaneId.clap: 'Clap',
+  DrumLaneId.lowTom: 'Low Tom',
+  DrumLaneId.highTom: 'High Tom',
+  DrumLaneId.crash: 'Crash',
+};
 
 /// Source-agnostic drum machine editor body.
 ///
@@ -375,16 +389,7 @@ class _DrumGridState extends State<_DrumGrid> {
     super.dispose();
   }
 
-  static const Map<DrumLaneId, String> _laneLabels = {
-    DrumLaneId.kick: 'Kick',
-    DrumLaneId.snare: 'Snare',
-    DrumLaneId.closedHiHat: 'Closed HH',
-    DrumLaneId.openHiHat: 'Open HH',
-    DrumLaneId.clap: 'Clap',
-    DrumLaneId.lowTom: 'Low Tom',
-    DrumLaneId.highTom: 'High Tom',
-    DrumLaneId.crash: 'Crash',
-  };
+  static const Map<DrumLaneId, String> _laneLabels = drumLaneLabels;
 
   @override
   Widget build(BuildContext context) {

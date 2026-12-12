@@ -28,7 +28,11 @@ import '../../store/songwriter_practice_store.dart';
 import '../../store/songwriter_store.dart';
 import '../../theme/studio_theme.dart';
 import '../../schema/rules/songwriter_bar_split_rules.dart' show beatCountLabel;
-import '../fretboard/fretboard.dart';
+import '../../schema/rules/fretboard_rules.dart' show tunings;
+import '../../schema/rules/piano_rules.dart' show pianoRanges;
+import '../../store/piano_store.dart';
+import '../../utils/note_utils.dart' as note_utils;
+import '../instrument_shared/scaled_instrument_board.dart';
 import '../piano/piano_keyboard.dart';
 import 'songwriter_chord_preview.dart';
 import 'songwriter_split_bar.dart';
@@ -182,46 +186,49 @@ final playAlongSoundingNotesProvider =
       return (
         notes: notes,
         signature: [
-          for (final note in notes) '${note.noteId}@${note.startTick}',
+          for (final note in notes)
+            '${note.noteId}@${note.startTick}:${note.midiNote}',
         ].join(','),
       );
     });
 
-/// The fitting of the sounding Melody notes on the current fretboard and
-/// the transposition wording for that sounding set alone: folded by
-/// octaves are counted per shift (e.g. `2 note −1 ottava, 1 nota +1 ottava`
-/// in the panel's language), never over the whole pattern.
+/// The fitting of every melody pattern on the current fretboard. Depends
+/// only on the project and the fretboard state — never on the tick — so
+/// the (comparatively expensive) fit runs on arrangement or tuning
+/// changes, not per tick; the sounding provider below only looks notes up.
+final playAlongFittedPatternsProvider =
+    Provider<Map<String, List<FittedFretboardNote>>>((ref) {
+      final project = ref.watch(songwriterProvider);
+      final fretboard = ref.watch(fretboardProvider);
+      return {
+        for (final pattern in project.melodyPatterns)
+          pattern.id: fitFretboardPositions(
+            pattern: pattern,
+            savedPositions:
+                project
+                    .melodyPerformancesByPatternId[pattern.id]
+                    ?.fretboardPositionsByNoteId ??
+                const {},
+            state: fretboard,
+          ),
+      };
+    });
+
+/// The fitting of the sounding Melody notes and the transposition wording
+/// for that sounding set alone: folded notes are counted per shift (e.g.
+/// `2 notes -1 octave, 1 note +1 octave`), never over the whole pattern.
 final playAlongFittedNotesProvider =
     Provider<
       ({List<FittedFretboardNote> fitted, String signature, String? transposed})
     >((ref) {
       final sounding = ref.watch(playAlongSoundingNotesProvider);
-      final project = ref.watch(songwriterProvider);
-      final fretboard = ref.watch(fretboardProvider);
-      final byPattern = <String, List<PlayAlongNote>>{};
-      for (final note in sounding.notes) {
-        (byPattern[note.patternId] ??= []).add(note);
-      }
+      final fittedByPattern = ref.watch(playAlongFittedPatternsProvider);
       final fitted = <FittedFretboardNote>[];
-      for (final entry in byPattern.entries) {
-        final pattern = project.melodyPatterns
-            .where((candidate) => candidate.id == entry.key)
-            .firstOrNull;
-        if (pattern == null) continue;
-        final all = fitFretboardPositions(
-          pattern: pattern,
-          savedPositions:
-              project
-                  .melodyPerformancesByPatternId[entry.key]
-                  ?.fretboardPositionsByNoteId ??
-              const {},
-          state: fretboard,
-        );
-        final byId = {for (final note in all) note.noteId: note};
-        for (final note in entry.value) {
-          final match = byId[note.noteId];
-          if (match != null) fitted.add(match);
-        }
+      for (final note in sounding.notes) {
+        final all = fittedByPattern[note.patternId];
+        if (all == null) continue;
+        final match = all.where((f) => f.noteId == note.noteId).firstOrNull;
+        if (match != null) fitted.add(match);
       }
       final counts = <int, int>{};
       for (final note in fitted) {
@@ -237,17 +244,15 @@ final playAlongFittedNotesProvider =
                 () {
                   final count = counts[shift]!;
                   final octaves = (shift / 12).round();
-                  final noun = count == 1 ? 'nota' : 'note';
-                  final unit = octaves.abs() == 1 ? 'ottava' : 'ottave';
+                  final noun = count == 1 ? 'note' : 'notes';
+                  final unit = octaves.abs() == 1 ? 'octave' : 'octaves';
                   final signed = octaves > 0 ? '+$octaves' : '$octaves';
                   return '$count $noun $signed $unit';
                 }(),
             ].join(', ');
       return (
         fitted: fitted,
-        signature:
-            '${sounding.signature}|${fretboard.currentTuning}'
-            '|${fretboard.capo}|${fretboard.numFrets}',
+        signature: sounding.signature,
         transposed: transposed,
       );
     });
@@ -269,9 +274,10 @@ final playAlongSectionPassProvider = Provider<ExpandedSection?>((ref) {
 });
 
 /// The Piano scene's local range: the followed lane's lowest and highest
-/// notes in the current section pass, padded by two semitones. Stable for
-/// the whole pass because it derives from the pass, not from the tick, and
-/// never written to the global Piano range.
+/// notes in the current section pass, padded by two semitones and widened
+/// to the nearest white keys, so the keyboard never starts or ends on a
+/// black key. Stable for the whole pass because it derives from the pass,
+/// not from the tick, and never written to the global Piano range.
 final playAlongPianoRangeProvider = Provider<({int start, int end})?>((ref) {
   final pass = ref.watch(playAlongSectionPassProvider);
   final timeline = ref.watch(playAlongMelodyTimelineProvider);
@@ -287,12 +293,23 @@ final playAlongPianoRangeProvider = Provider<({int start, int end})?>((ref) {
     high = high == null ? note.midiNote : math.max(high, note.midiNote);
   }
   if (low == null || high == null) return null;
-  return (start: (low - 2).clamp(0, 127), end: (high + 2).clamp(0, 127));
+  bool isBlack(int midi) => const {1, 3, 6, 8, 10}.contains(midi % 12);
+  var start = (low - 2).clamp(0, 127);
+  while (start > 0 && isBlack(start)) {
+    start--;
+  }
+  var end = (high + 2).clamp(0, 127);
+  while (end < 127 && isBlack(end)) {
+    end++;
+  }
+  return (start: start, end: end);
 });
 
-/// The Piano roll window: four bars around the current bar, quantized to
-/// whole bars so the notes layer repaints per bar while the playhead (a
-/// separate painter) follows the tick.
+/// The Piano roll window: from one bar before the current bar to three
+/// bars after it (four bars in all), quantized to whole bars so the notes
+/// layer repaints per bar while the playhead (a separate painter) follows
+/// the tick. The look-ahead is what a player needs to prepare the next
+/// notes.
 final playAlongRollWindowProvider = Provider<({int start, int end})>((ref) {
   final measureTicks = ref.watch(
     songwriterProvider.select((p) => p.config.measureTicks),
@@ -300,7 +317,7 @@ final playAlongRollWindowProvider = Provider<({int start, int end})>((ref) {
   final tick = ref.watch(playAlongTickProvider);
   final measure = measureTicks <= 0 ? 16 : measureTicks;
   final bar = tick < 0 ? 0 : tick ~/ measure;
-  final start = math.max(0, bar - 2) * measure;
+  final start = math.max(0, bar - 1) * measure;
   return (start: start, end: start + 4 * measure);
 });
 
@@ -336,7 +353,7 @@ class SongwriterPlayAlongPanel extends ConsumerWidget {
     final fixed = wide ? 40 + text.scale(80) : 80 + text.scale(96);
     final current = (screen.height * (wide ? 0.45 : 0.38) - fixed).clamp(
       56.0,
-      132.0,
+      wide ? 210.0 : 150.0,
     );
     final inset = wide ? 24.0 : 16.0;
     final chooseLane = ref.watch(playAlongFollowOptionsProvider).length > 1;
@@ -765,9 +782,6 @@ class _PlayAlongChords extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final palette = StudioPalette.of(context);
     final position = ref.watch(playAlongPositionProvider);
-    final countIn = ref.watch(
-      songwriterPlaybackProvider.select((p) => p.countInBeatsLeft),
-    );
     final current = _view(ref, position.current);
     final next = _view(ref, position.next);
     final beats = position.beatsToNext;
@@ -786,44 +800,7 @@ class _PlayAlongChords extends ConsumerWidget {
       diagram: current?.view?.diagram,
       empty: current == null ? 'No chord here' : 'No shape',
       beside: beside,
-      overlay: countIn == null
-          ? null
-          : Container(
-              key: const Key('playAlongCountIn'),
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: palette.dialogBg.withValues(alpha: 0.86),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: FittedBox(
-                child: Padding(
-                  padding: const EdgeInsets.all(8),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        'Count-in',
-                        style: TextStyle(
-                          color: palette.textSecondary,
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      Text(
-                        '$countIn',
-                        style: TextStyle(
-                          color: palette.sky,
-                          fontSize: 96,
-                          height: 1.05,
-                          fontWeight: FontWeight.w800,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
+      overlay: const _CountInOverlay(),
       footer: _BarBeats(current: position.current, height: large ? 8 : 5),
     );
     final nextCard = _ChordCard(
@@ -1159,43 +1136,125 @@ class _PlayAlongBody extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final kind = ref.watch(playAlongEffectiveKindProvider);
     final view = ref.watch(playAlongEffectiveViewProvider);
+    final Widget? scene;
     if (kind == SongLaneKind.melody) {
-      return switch (view) {
+      scene = switch (view) {
         PlayAlongView.fretboard => _FretboardScene(height: sceneHeight),
         PlayAlongView.pianoRoll => _PianoRollScene(height: sceneHeight),
         _ => _PianoScene(height: sceneHeight),
       };
+    } else if (kind == SongLaneKind.drum) {
+      scene = _DrumScene(height: sceneHeight);
+    } else {
+      scene = null;
     }
-    if (kind == SongLaneKind.drum) {
-      return _DrumScene(height: sceneHeight);
-    }
-    return chordBody;
+    if (scene == null) return chordBody;
+    // The count-in clicks sound for every followed lane, so its overlay
+    // covers the note/drum scenes too, not only the chord tiles (which
+    // carry their own overlay inside the current card).
+    return Stack(
+      children: [
+        scene,
+        const Positioned.fill(child: _CountInOverlay()),
+      ],
+    );
+  }
+}
+
+/// The count-in countdown over whatever the panel shows; nothing while no
+/// count-in is running.
+class _CountInOverlay extends ConsumerWidget {
+  const _CountInOverlay();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final palette = StudioPalette.of(context);
+    final countIn = ref.watch(
+      songwriterPlaybackProvider.select((p) => p.countInBeatsLeft),
+    );
+    if (countIn == null) return const SizedBox.shrink();
+    return Container(
+      key: const Key('playAlongCountIn'),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: palette.dialogBg.withValues(alpha: 0.86),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: FittedBox(
+        child: Padding(
+          padding: const EdgeInsets.all(8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'Count-in',
+                style: TextStyle(
+                  color: palette.textSecondary,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              Text(
+                '$countIn',
+                style: TextStyle(
+                  color: palette.sky,
+                  fontSize: 96,
+                  height: 1.05,
+                  fontWeight: FontWeight.w800,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
 
 /// The Piano scene: the followed Melody lane's sounding notes on a
 /// controlled keyboard over the local range of the current section pass.
-/// Rebuilds when the sounding set (or its range) changes, not per tick.
+/// The keyboard is scaled to the scene's full width and height centered,
+/// with its natural key width as the unscaled size, so no key label is
+/// clipped by the keyboard's own horizontal scroll. Rebuilds when the
+/// sounding set (or its range) changes, not per tick.
 class _PianoScene extends ConsumerWidget {
   const _PianoScene({required this.height});
 
   final double height;
+
+  /// `PianoKeyboard`'s white-key width, restated to size the board.
+  static const _whiteKeyWidth = 42.0;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     ref.watch(playAlongSoundingNotesProvider.select((s) => s.signature));
     final sounding = ref.read(playAlongSoundingNotesProvider);
     final range = ref.watch(playAlongPianoRangeProvider);
+    final globalRange = ref.watch(pianoProvider.select((p) => p.currentRange));
+    final startMidi = range?.start ?? pianoRanges[globalRange]!.startMidi;
+    final endMidi = range?.end ?? pianoRanges[globalRange]!.endMidi;
+    var whiteCount = 0;
+    for (var midi = startMidi; midi <= endMidi; midi++) {
+      if (!const {1, 3, 6, 8, 10}.contains(midi % 12)) whiteCount++;
+    }
+    final naturalWidth = math.max(1, whiteCount) * _whiteKeyWidth;
     return SizedBox(
       key: const Key('playAlongPianoScene'),
       height: height,
       child: LayoutBuilder(
-        builder: (context, constraints) => FittedBox(
-          fit: BoxFit.contain,
-          alignment: Alignment.centerLeft,
-          child: SizedBox(
-            width: constraints.maxWidth,
-            height: pianoKeyboardHeight,
+        // Tighten to the scene size first: with loose width the fitted
+        // board would shrink-wrap the natural key width instead of
+        // filling the scene.
+        builder: (context, constraints) => SizedBox(
+          width: constraints.maxWidth,
+          height: constraints.maxHeight,
+          child: ScaledInstrumentBoard(
+            // The board is laid out at its natural key width and painted
+            // scaled to fill the scene: every key of the local range fits,
+            // labels included, at any scene width.
+            scale: constraints.maxWidth / naturalWidth,
+            baseHeight: pianoKeyboardHeight,
             child: PianoKeyboard(
               hideToolbar: true,
               controlledMidiNotes: {
@@ -1211,21 +1270,62 @@ class _PianoScene extends ConsumerWidget {
   }
 }
 
-/// The Fretboard scene: the sounding notes at their fitted positions, with
-/// the octave transpositions of that sounding set named under the board.
-class _FretboardScene extends ConsumerWidget {
+/// The Fretboard scene: the sounding notes at their fitted positions on
+/// a window of frets around them, with the octave transpositions of that
+/// sounding set named under the board. A whole-board drawing would shrink
+/// to a stamp on a phone; the window (sounding frets ±3, plus the open
+/// column when an open note sounds) fills the scene instead. The window
+/// only moves when a sounding note would fall outside it, so it does not
+/// dance from note to note.
+class _FretboardScene extends ConsumerStatefulWidget {
   const _FretboardScene({required this.height});
 
   final double height;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_FretboardScene> createState() => _FretboardSceneState();
+}
+
+class _FretboardSceneState extends ConsumerState<_FretboardScene> {
+  ({int start, int end})? _window;
+
+  @override
+  Widget build(BuildContext context) {
     ref.watch(playAlongFittedNotesProvider.select((s) => s.signature));
     final state = ref.read(playAlongFittedNotesProvider);
+    final fretboard = ref.watch(fretboardProvider);
+    final spelling = ref.watch(settingsProvider.select((s) => s.noteSpelling));
     final palette = StudioPalette.of(context);
+    final capo = fretboard.capo;
+    final numFrets = fretboard.numFrets;
+    final fretted = [
+      for (final note in state.fitted)
+        if (note.position.fret > capo) note.position.fret,
+    ];
+    var window = _window;
+    bool outside(int fret) =>
+        window == null || fret < window.start || fret > window.end;
+    if (window == null ||
+        fretted.any(outside) ||
+        window.start < capo ||
+        window.end > numFrets) {
+      final lo = fretted.isEmpty ? capo : fretted.reduce(math.min);
+      final hi = fretted.isEmpty ? capo : fretted.reduce(math.max);
+      var start = math.max(capo, lo - 3);
+      var end = math.min(numFrets, hi + 3);
+      while (end - start + 1 < 5 && end < numFrets) {
+        end++;
+      }
+      while (end - start + 1 < 5 && start > capo) {
+        start--;
+      }
+      window = (start: start, end: end);
+      _window = window;
+    }
+    final tuning = tunings[fretboard.currentTuning];
     return SizedBox(
       key: const Key('playAlongFretboardScene'),
-      height: height,
+      height: widget.height,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
@@ -1246,34 +1346,212 @@ class _FretboardScene extends ConsumerWidget {
               ),
             ),
           Expanded(
-            child: LayoutBuilder(
-              builder: (context, constraints) => FittedBox(
-                fit: BoxFit.contain,
-                alignment: Alignment.centerLeft,
-                child: SizedBox(
-                  width: constraints.maxWidth,
-                  height: fretboardBoardHeight,
-                  child: GuitarFretboard(
-                    hideToolbar: true,
-                    palette: FretboardPalette.midnight,
-                    controlledMode: true,
-                    controlledNotes: [
-                      for (final note in state.fitted)
-                        FretboardOverlayNote(
-                          midiNote: note.displayedMidiNote,
-                          stringIndex: note.position.stringIndex,
-                          fret: note.position.fret,
-                        ),
-                    ],
-                  ),
-                ),
+            child: CustomPaint(
+              painter: _PlayAlongFretboardPainter(
+                fitted: state.fitted,
+                labels: [
+                  for (final note in state.fitted)
+                    note_utils.formatMidiNoteLabel(
+                      note.displayedMidiNote,
+                      spelling: spelling,
+                    ),
+                ],
+                windowStart: window.start,
+                windowEnd: window.end,
+                capo: capo,
+                stringNotes: [
+                  if (tuning != null)
+                    for (final string in tuning.strings) string.note,
+                ],
+                palette: palette,
               ),
+              child: const SizedBox.expand(),
             ),
           ),
         ],
       ),
     );
   }
+}
+
+/// The fretboard window: string labels, the open-string column when an
+/// open note sounds, fret columns with numbers, and the sounding notes as
+/// labelled markers. Repaints when the fitted set, window or palette
+/// changes.
+class _PlayAlongFretboardPainter extends CustomPainter {
+  _PlayAlongFretboardPainter({
+    required this.fitted,
+    required this.labels,
+    required this.windowStart,
+    required this.windowEnd,
+    required this.capo,
+    required this.stringNotes,
+    required this.palette,
+  });
+
+  final List<FittedFretboardNote> fitted;
+  final List<String> labels;
+  final int windowStart;
+  final int windowEnd;
+  final int capo;
+  final List<String> stringNotes;
+  final StudioPalette palette;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    final showOpen = fitted.any((note) => note.position.fret == capo);
+    const labelWidth = 30.0;
+    final openWidth = showOpen ? 24.0 : 0.0;
+    const fretNumberHeight = 16.0;
+    final boardLeft = labelWidth + openWidth;
+    final boardWidth = size.width - boardLeft;
+    final boardHeight = size.height - fretNumberHeight;
+    final stringCount = stringNotes.isEmpty ? 6 : stringNotes.length;
+    final columns = math.max(1, windowEnd - windowStart + 1);
+    final colWidth = boardWidth / columns;
+    final rowHeight = boardHeight / stringCount;
+
+    final bgPaint = Paint()..color = palette.dialogBg.withValues(alpha: 0.6);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(8)),
+      bgPaint,
+    );
+    final borderPaint = Paint()
+      ..color = palette.glassBorder
+      ..style = PaintingStyle.stroke;
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(8)),
+      borderPaint,
+    );
+
+    final stringPaint = Paint()
+      ..color = palette.textMuted.withValues(alpha: 0.55)
+      ..strokeWidth = 1;
+    final fretPaint = Paint()
+      ..color = palette.textMuted.withValues(alpha: 0.35)
+      ..strokeWidth = 1;
+    for (var s = 0; s < stringCount; s++) {
+      final y = (s + 0.5) * rowHeight;
+      canvas.drawLine(Offset(boardLeft, y), Offset(size.width, y), stringPaint);
+      if (s < stringNotes.length) {
+        _drawText(
+          canvas,
+          stringNotes[s],
+          Offset(labelWidth / 2, y),
+          palette.textSecondary,
+          10,
+        );
+      }
+    }
+    for (var c = 0; c <= columns; c++) {
+      final x = boardLeft + c * colWidth;
+      final isNut = c == 0 && windowStart == capo;
+      canvas.drawLine(
+        Offset(x, 0),
+        Offset(x, boardHeight),
+        isNut
+            ? (Paint()
+                ..color = palette.textPrimary.withValues(alpha: 0.8)
+                ..strokeWidth = 3)
+            : fretPaint,
+      );
+    }
+    if (capo > 0 && windowStart <= capo && capo <= windowEnd) {
+      _drawText(
+        canvas,
+        'CAPO $capo',
+        Offset(boardLeft + (capo - windowStart + 0.5) * colWidth, 8),
+        palette.textSecondary,
+        9,
+      );
+    }
+    for (var c = 0; c < columns; c++) {
+      _drawText(
+        canvas,
+        '${windowStart + c}',
+        Offset(boardLeft + (c + 0.5) * colWidth, size.height - 8),
+        palette.textMuted,
+        10,
+      );
+    }
+
+    final markerPaint = Paint()..color = palette.sky;
+    for (var i = 0; i < fitted.length; i++) {
+      final note = fitted[i];
+      final row = note.position.stringIndex;
+      if (row < 0 || row >= stringCount) continue;
+      final y = (row + 0.5) * rowHeight;
+      final radius = math.min(colWidth, rowHeight) * 0.34;
+      if (note.position.fret == capo) {
+        if (!showOpen) continue;
+        final x = labelWidth + openWidth / 2;
+        canvas.drawCircle(
+          Offset(x, y),
+          radius,
+          Paint()
+            ..color = palette.sky
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2,
+        );
+        _drawText(canvas, labels[i], Offset(x, y), palette.sky, 9);
+        continue;
+      }
+      if (note.position.fret < windowStart || note.position.fret > windowEnd) {
+        continue;
+      }
+      final x = boardLeft + (note.position.fret - windowStart + 0.5) * colWidth;
+      canvas.drawCircle(Offset(x, y), radius, markerPaint);
+      _drawText(canvas, labels[i], Offset(x, y), palette.dialogBg, 9);
+    }
+  }
+
+  void _drawText(
+    Canvas canvas,
+    String text,
+    Offset center,
+    Color color,
+    double fontSize,
+  ) {
+    final painter = TextPainter(
+      text: TextSpan(
+        text: text,
+        style: TextStyle(
+          color: color,
+          fontSize: fontSize,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    painter.paint(
+      canvas,
+      center - Offset(painter.width / 2, painter.height / 2),
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _PlayAlongFretboardPainter oldDelegate) =>
+      oldDelegate.windowStart != windowStart ||
+      oldDelegate.windowEnd != windowEnd ||
+      oldDelegate.capo != capo ||
+      oldDelegate.palette != palette ||
+      oldDelegate.stringNotes.join() != stringNotes.join() ||
+      oldDelegate.labels.join() != labels.join() ||
+      oldDelegate.fitted.length != fitted.length ||
+      _fittedChanged(oldDelegate.fitted, fitted);
+}
+
+bool _fittedChanged(List<FittedFretboardNote> a, List<FittedFretboardNote> b) {
+  for (var i = 0; i < a.length; i++) {
+    if (a[i].noteId != b[i].noteId ||
+        a[i].displayedMidiNote != b[i].displayedMidiNote ||
+        a[i].position.stringIndex != b[i].position.stringIndex ||
+        a[i].position.fret != b[i].position.fret) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /// The Piano roll scene: the followed lane's notes in a window around the
@@ -1289,7 +1567,9 @@ class _PianoRollScene extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     ref.watch(playAlongRollWindowProvider.select((w) => w.start));
     final window = ref.read(playAlongRollWindowProvider);
-    final timeline = ref.read(playAlongMelodyTimelineProvider);
+    // Watched, not read: switching the followed lane at a standstill must
+    // redraw the roll on the new lane's notes right away.
+    final timeline = ref.watch(playAlongMelodyTimelineProvider);
     final notes = [
       for (final note in timeline)
         if (note.endTick > window.start && note.startTick < window.end) note,
@@ -1475,29 +1755,46 @@ class _PlayAlongRollPlayheadPainter extends CustomPainter {
 
 /// The Drum scene: the pattern of the block holding the tick as a compact
 /// read-only step grid, tiled by its modulo column when the block is
-/// longer than the pattern. Outside every followed-lane block it shows an
-/// empty state; no cell tap changes anything.
+/// longer than the pattern. Only the pattern bar holding the current
+/// column is built (a whole-section imported pattern would otherwise be
+/// thousands of cells wide and the column would leave the screen), so the
+/// grid stays short and the column always visible, like the Piano roll
+/// window. Outside every followed-lane block it shows an empty state; no
+/// cell tap changes anything.
 class _DrumScene extends ConsumerWidget {
   const _DrumScene({required this.height});
 
   final double height;
 
-  static const _laneLabels = <DrumLaneId, String>{
+  /// Compact lane names for the narrow label column; the editor's full
+  /// names (`drumLaneLabels`) do not fit beside a full bar of steps.
+  static const _shortLaneLabels = <DrumLaneId, String>{
     DrumLaneId.kick: 'Kick',
-    DrumLaneId.snare: 'Snare',
-    DrumLaneId.closedHiHat: 'Closed HH',
-    DrumLaneId.openHiHat: 'Open HH',
+    DrumLaneId.snare: 'Snr',
+    DrumLaneId.closedHiHat: 'ClHH',
+    DrumLaneId.openHiHat: 'OpHH',
     DrumLaneId.clap: 'Clap',
-    DrumLaneId.lowTom: 'Low Tom',
-    DrumLaneId.highTom: 'High Tom',
+    DrumLaneId.lowTom: 'LTom',
+    DrumLaneId.highTom: 'HTom',
     DrumLaneId.crash: 'Crash',
   };
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final palette = StudioPalette.of(context);
-    ref.watch(playAlongDrumSequencerStateProvider.select((s) => s.pattern?.id));
-    final pattern = ref.read(playAlongDrumSequencerStateProvider).pattern;
+    final measureTicks = ref.watch(
+      songwriterProvider.select((p) => p.config.measureTicks),
+    );
+    final measure = measureTicks <= 0 ? 16 : measureTicks;
+    // Rebuild on the pattern object itself (an edited pattern redraws) and
+    // on the bar holding the column (the visible window), not per tick.
+    ref.watch(
+      playAlongDrumSequencerStateProvider.select(
+        (s) => (s.pattern, s.column == null ? null : s.column! ~/ measure),
+      ),
+    );
+    final state = ref.read(playAlongDrumSequencerStateProvider);
+    final pattern = state.pattern;
     if (pattern == null || pattern.lengthTicks <= 0) {
       return SizedBox(
         key: const Key('playAlongDrumEmpty'),
@@ -1513,118 +1810,141 @@ class _DrumScene extends ConsumerWidget {
     final beatTicks = ref.watch(
       songwriterProvider.select((p) => p.config.ticksPerBeat),
     );
-    const labelWidth = 76.0;
-    const gap = 3.0;
+    const labelWidth = 44.0;
+    const gap = 2.0;
     const headerHeight = 16.0;
     final rows = pattern.lanes.isEmpty ? 1 : pattern.lanes.length;
     // The scene grows to keep every lane readable; the panel's height is a
     // preference, not airmail for the grid to overflow.
     final sceneHeight = math.max(height, headerHeight + rows * (12 + gap));
     final cell = (((sceneHeight - headerHeight) / rows) - gap).clamp(8.0, 24.0);
-    final cellWidth = math.max(cell, 14.0);
-    final steps = pattern.lengthTicks;
-    final totalWidth = labelWidth + steps * (cellWidth + gap);
+    final column = state.column;
+    final windowStart = column == null ? 0 : (column ~/ measure) * measure;
+    final windowEnd = math.min(windowStart + measure, pattern.lengthTicks);
+    final visibleSteps = math.max(0, windowEnd - windowStart);
     return SizedBox(
       key: const Key('playAlongDrumSequencer'),
       height: sceneHeight,
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: SizedBox(
-          width: totalWidth,
-          height: sceneHeight,
-          child: Stack(
-            children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          // One bar, sized to the available width (capped steps, centered
+          // when there is room to spare): every step of the bar is on
+          // screen, with no hidden horizontal scroll.
+          final pitch = visibleSteps <= 0
+              ? 0.0
+              : math.min(
+                  44.0,
+                  (constraints.maxWidth - labelWidth) / visibleSteps,
+                );
+          final cellWidth = math.max(0.0, pitch - gap);
+          final totalWidth = labelWidth + visibleSteps * pitch;
+          return Align(
+            alignment: Alignment.center,
+            child: SizedBox(
+              width: totalWidth,
+              height: sceneHeight,
+              child: Stack(
                 children: [
-                  SizedBox(
-                    height: headerHeight,
-                    child: Row(
-                      children: [
-                        const SizedBox(width: labelWidth),
-                        for (var t = 0; t < steps; t++) ...[
-                          if (t > 0) const SizedBox(width: gap),
-                          SizedBox(
-                            width: cellWidth,
-                            child: beatTicks > 0 && t % beatTicks == 0
-                                ? Center(
-                                    child: Text(
-                                      '${t ~/ beatTicks + 1}',
-                                      style: TextStyle(
-                                        color: palette.textMuted,
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                  )
-                                : null,
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                  for (final lane in pattern.lanes)
-                    SizedBox(
-                      height: cell + gap,
-                      child: Row(
-                        children: [
-                          SizedBox(
-                            width: labelWidth,
-                            child: Text(
-                              _laneLabels[lane.laneId] ?? lane.laneId.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: palette.textSecondary,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                          for (var t = 0; t < steps; t++) ...[
-                            if (t > 0) const SizedBox(width: gap),
-                            () {
-                              final active = lane.activeTicks.contains(t);
-                              final downbeat =
-                                  beatTicks > 0 && t % beatTicks == 0;
-                              return Semantics(
-                                label:
-                                    '${lane.laneId.name} step ${t + 1}'
-                                    '${active ? ', on' : ''}',
-                                toggled: active,
-                                child: Container(
-                                  width: cellWidth,
-                                  height: cell,
-                                  decoration: BoxDecoration(
-                                    color: active
-                                        ? palette.teal.withValues(alpha: 0.9)
-                                        : Colors.white.withValues(
-                                            alpha: downbeat ? 0.08 : 0.04,
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(
+                        height: headerHeight,
+                        child: Row(
+                          children: [
+                            const SizedBox(width: labelWidth),
+                            for (var i = 0; i < visibleSteps; i++) ...[
+                              if (i > 0) const SizedBox(width: gap),
+                              SizedBox(
+                                width: cellWidth,
+                                child:
+                                    beatTicks > 0 &&
+                                        (windowStart + i) % beatTicks == 0
+                                    ? Center(
+                                        child: Text(
+                                          '${(windowStart + i) ~/ beatTicks + 1}',
+                                          style: TextStyle(
+                                            color: palette.textMuted,
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w600,
                                           ),
-                                    borderRadius: BorderRadius.circular(3),
-                                    border: Border.all(
-                                      color: active
-                                          ? palette.teal
-                                          : palette.glassBorder,
-                                    ),
+                                        ),
+                                      )
+                                    : null,
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                      for (final lane in pattern.lanes)
+                        SizedBox(
+                          height: cell + gap,
+                          child: Row(
+                            children: [
+                              SizedBox(
+                                width: labelWidth,
+                                child: Text(
+                                  _shortLaneLabels[lane.laneId] ??
+                                      lane.laneId.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: palette.textSecondary,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
                                   ),
                                 ),
-                              );
-                            }(),
-                          ],
-                        ],
-                      ),
-                    ),
+                              ),
+                              for (var i = 0; i < visibleSteps; i++) ...[
+                                if (i > 0) const SizedBox(width: gap),
+                                () {
+                                  final t = windowStart + i;
+                                  final active = lane.activeTicks.contains(t);
+                                  final downbeat =
+                                      beatTicks > 0 && t % beatTicks == 0;
+                                  return Semantics(
+                                    label:
+                                        '${lane.laneId.name} step ${t + 1}'
+                                        '${active ? ', on' : ''}',
+                                    toggled: active,
+                                    child: Container(
+                                      width: cellWidth,
+                                      height: cell,
+                                      decoration: BoxDecoration(
+                                        color: active
+                                            ? palette.teal.withValues(
+                                                alpha: 0.9,
+                                              )
+                                            : Colors.white.withValues(
+                                                alpha: downbeat ? 0.08 : 0.04,
+                                              ),
+                                        borderRadius: BorderRadius.circular(3),
+                                        border: Border.all(
+                                          color: active
+                                              ? palette.teal
+                                              : palette.glassBorder,
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                }(),
+                              ],
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                  _DrumColumnOverlay(
+                    labelWidth: labelWidth,
+                    cellWidth: cellWidth,
+                    gap: gap,
+                    windowStart: windowStart,
+                  ),
                 ],
               ),
-              _DrumColumnOverlay(
-                labelWidth: labelWidth,
-                cellWidth: cellWidth,
-                gap: gap,
-              ),
-            ],
-          ),
-        ),
+            ),
+          );
+        },
       ),
     );
   }
@@ -1637,11 +1957,15 @@ class _DrumColumnOverlay extends ConsumerWidget {
     required this.labelWidth,
     required this.cellWidth,
     required this.gap,
+    required this.windowStart,
   });
 
   final double labelWidth;
   final double cellWidth;
   final double gap;
+
+  /// First pattern tick of the visible bar window.
+  final int windowStart;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1651,7 +1975,7 @@ class _DrumColumnOverlay extends ConsumerWidget {
     );
     if (column == null) return const SizedBox.shrink();
     return Positioned(
-      left: labelWidth + column * (cellWidth + gap) - gap / 2,
+      left: labelWidth + (column - windowStart) * (cellWidth + gap) - gap / 2,
       top: 0,
       bottom: 0,
       width: cellWidth + gap,
@@ -1937,7 +2261,7 @@ class PlayAlongViewSelector extends ConsumerWidget {
     final current = ref.watch(playAlongEffectiveViewProvider);
     return PopupMenuButton<PlayAlongView>(
       key: const Key('playAlongView'),
-      tooltip: 'Vista',
+      tooltip: 'View',
       initialValue: current,
       onSelected: ref.read(songwriterPracticeProvider.notifier).setFollowedView,
       itemBuilder: (context) => [
@@ -1950,7 +2274,7 @@ class PlayAlongViewSelector extends ConsumerWidget {
       ],
       child: Semantics(
         button: true,
-        label: 'Vista: ${_label(current)}',
+        label: 'View: ${_label(current)}',
         excludeSemantics: true,
         child: Container(
           constraints: const BoxConstraints(minHeight: 44, maxWidth: 210),
@@ -1966,7 +2290,7 @@ class PlayAlongViewSelector extends ConsumerWidget {
               const SizedBox(width: 6),
               Flexible(
                 child: Text(
-                  'Vista · ${_label(current)}',
+                  'View · ${_label(current)}',
                   key: const Key('playAlongViewLabel'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
