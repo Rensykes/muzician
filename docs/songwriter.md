@@ -645,10 +645,21 @@ each section-pass end (`practiceLoopJumps`) and moves the tick, the event cursor
 and the clip cursor back to the pass start. **Mute chords** flattens
 `withChordLanesMuted(project)`, a copy; the stored lanes keep their mute.
 `playAlongTimeline` lists the chords of the Harmony lane each section follows
-(`playAlongLane`: the lane at `PracticeOptions.harmonyLaneIndex` among its
+(`playAlongLane`: the lane at `PracticeOptions.followedLaneIndex` among its
 Harmony lanes, else its primary one; `playAlongLaneOptions` names the choices),
 sub-bar
-segments included, for the panel. The panel's beat strip reads
+segments included, for the panel. The panel follows any lane kind
+(`playAlongFollowOptions`: Melody, Drum, Harmony and anchored Guitar Strum,
+never Save alone or Audio; `effectivePlayAlongKind` falls back Melody, Drum,
+Harmony, Strum when the stored kind is absent from the project) in the
+session view of `PracticeOptions.followedView` (`PlayAlongView`, filtered by
+kind with `playAlongViewsForKind`). Melody and Drum scenes read the read-only
+per-lane timelines of `songwriter_play_along_notes_rules.dart`
+(`playAlongMelodyNotes`, `playAlongDrumHits`, equivalent to
+`flattenPlaybackEvents` for the same lane), the fretboard scene its
+`fitFretboardPositions`, and the drum sequencer the block holding the tick
+(`playAlongDrumSequencerAt`); viewing a lane never changes its sound. The
+panel's beat strip reads
 `playAlongBeatTickProvider`, which changes once per beat.
 
 ### Playback audio (`lib/schema/rules/songwriter_playback_rules.dart`)

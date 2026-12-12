@@ -5,6 +5,7 @@ library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../models/songwriter.dart';
 import '../schema/rules/songwriter_play_along_rules.dart';
 
 class PracticeOptions {
@@ -14,7 +15,9 @@ class PracticeOptions {
     this.tempoPercent = kPracticeTempoMaxPercent,
     this.loopSection = false,
     this.muteChords = false,
-    this.harmonyLaneIndex = 0,
+    this.followedLaneKind = SongLaneKind.harmony,
+    this.followedLaneIndex = 0,
+    this.followedView = PlayAlongView.piano,
   });
 
   /// Play-along is showing; the options below apply only then.
@@ -32,9 +35,19 @@ class PracticeOptions {
   /// Silence the lanes that play chords, so the player supplies them.
   final bool muteChords;
 
-  /// Which Harmony lane play along follows, by its position among each
-  /// section's Harmony lanes; 0 is the primary one.
-  final int harmonyLaneIndex;
+  /// The kind of lane play along follows. When no section has a lane of
+  /// this kind, the effective kind falls back (see
+  /// `effectivePlayAlongKind`); this stored choice is never rewritten.
+  final SongLaneKind followedLaneKind;
+
+  /// Which lane of [followedLaneKind] play along follows, by its position
+  /// among that kind's lanes in each section; 0 is the first one.
+  final int followedLaneIndex;
+
+  /// The view chosen for a Melody or Drum lane; ignored by the fixed
+  /// Harmony and Guitar Strum views, and replaced by the kind's default
+  /// when it does not apply to the followed kind.
+  final PlayAlongView followedView;
 
   bool get countInActive => open && countIn;
   bool get loopActive => open && loopSection;
@@ -49,14 +62,18 @@ class PracticeOptions {
     int? tempoPercent,
     bool? loopSection,
     bool? muteChords,
-    int? harmonyLaneIndex,
+    SongLaneKind? followedLaneKind,
+    int? followedLaneIndex,
+    PlayAlongView? followedView,
   }) => PracticeOptions(
     open: open ?? this.open,
     countIn: countIn ?? this.countIn,
     tempoPercent: tempoPercent ?? this.tempoPercent,
     loopSection: loopSection ?? this.loopSection,
     muteChords: muteChords ?? this.muteChords,
-    harmonyLaneIndex: harmonyLaneIndex ?? this.harmonyLaneIndex,
+    followedLaneKind: followedLaneKind ?? this.followedLaneKind,
+    followedLaneIndex: followedLaneIndex ?? this.followedLaneIndex,
+    followedView: followedView ?? this.followedView,
   );
 }
 
@@ -68,8 +85,12 @@ class PracticeNotifier extends Notifier<PracticeOptions> {
   void setCountIn(bool value) => state = state.copyWith(countIn: value);
   void setLoopSection(bool value) => state = state.copyWith(loopSection: value);
   void setMuteChords(bool value) => state = state.copyWith(muteChords: value);
-  void setHarmonyLaneIndex(int index) =>
-      state = state.copyWith(harmonyLaneIndex: index < 0 ? 0 : index);
+  void setFollowedLane(SongLaneKind kind, int index) => state = state.copyWith(
+    followedLaneKind: kind,
+    followedLaneIndex: index < 0 ? 0 : index,
+  );
+  void setFollowedView(PlayAlongView view) =>
+      state = state.copyWith(followedView: view);
   void setTempoPercent(int percent) => state = state.copyWith(
     tempoPercent: percent.clamp(
       kPracticeTempoMinPercent,

@@ -5,6 +5,7 @@ library;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../models/piano.dart';
 import '../../schema/rules/piano_rules.dart';
 import '../../models/save_system.dart';
@@ -49,10 +50,18 @@ class PianoKeyboard extends ConsumerStatefulWidget {
   /// Piano selection or detection state. An empty set is still controlled mode.
   final Set<int>? controlledMidiNotes;
 
+  /// Optional local range for the controlled overlay, in MIDI notes. When
+  /// both ends are set the keyboard shows exactly this range instead of
+  /// the global `pianoProvider` range, which it never writes.
+  final int? controlledRangeStartMidi;
+  final int? controlledRangeEndMidi;
+
   const PianoKeyboard({
     super.key,
     this.hideToolbar = false,
     this.controlledMidiNotes,
+    this.controlledRangeStartMidi,
+    this.controlledRangeEndMidi,
   });
 
   @override
@@ -88,7 +97,14 @@ class _PianoKeyboardState extends ConsumerState<PianoKeyboard> {
       settingsProvider.select((settings) => settings.noteSpelling),
     );
     final notifier = ref.read(pianoProvider.notifier);
-    final keys = notifier.getKeys();
+    final rangeStart = widget.controlledRangeStartMidi;
+    final rangeEnd = widget.controlledRangeEndMidi;
+    final keys =
+        widget.controlledMidiNotes != null &&
+            rangeStart != null &&
+            rangeEnd != null
+        ? getKeysForMidiRange(rangeStart, rangeEnd)
+        : notifier.getKeys();
 
     if (widget.controlledMidiNotes == null) {
       ref.listen(pianoScrollToMidiProvider, (_, next) {
@@ -404,9 +420,8 @@ class _ViewModeBar extends StatelessWidget {
                       m.$3,
                       style: TextStyle(
                         color: active
-                            ? StudioPalette.of(
-                                context,
-                              ).sky.withValues(alpha: 0.6)
+                            ? StudioPalette.of(context).sky
+                                  .withValues(alpha: 0.6)
                             : StudioPalette.of(context).textMuted,
                         fontSize: 8,
                       ),

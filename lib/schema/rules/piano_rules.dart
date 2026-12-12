@@ -45,8 +45,15 @@ bool isBlackMidiKey(int midi) {
 
 List<PianoKeyCell> getKeysForRange(PianoRangeName rangeName) {
   final range = pianoRanges[rangeName]!;
+  return getKeysForMidiRange(range.startMidi, range.endMidi);
+}
+
+/// The keys of an arbitrary MIDI range, in pitch order; used for the
+/// controlled read-only keyboards that show a local range instead of one
+/// of the named presets. An inverted range yields no keys.
+List<PianoKeyCell> getKeysForMidiRange(int startMidi, int endMidi) {
   final keys = <PianoKeyCell>[];
-  for (var midi = range.startMidi; midi <= range.endMidi; midi++) {
+  for (var midi = startMidi; midi <= endMidi; midi++) {
     final noteName = midiToPitchClass(midi);
     keys.add(
       PianoKeyCell(

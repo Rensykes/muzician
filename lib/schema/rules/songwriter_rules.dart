@@ -837,6 +837,18 @@ class ExpandedSection {
   final int globalStartBar;
   final int lengthBars;
   int get globalEndBar => globalStartBar + lengthBars;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ExpandedSection &&
+      other.sectionId == sectionId &&
+      other.repeatIndex == repeatIndex &&
+      other.globalStartBar == globalStartBar &&
+      other.lengthBars == lengthBars;
+
+  @override
+  int get hashCode =>
+      Object.hash(sectionId, repeatIndex, globalStartBar, lengthBars);
 }
 
 class SectionHit {

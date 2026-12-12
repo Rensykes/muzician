@@ -3,6 +3,7 @@
 /// Nothing here changes the project.
 library;
 
+import '../../models/arrangement_content.dart';
 import '../../models/harmony_lane_instrument.dart';
 import '../../models/songwriter.dart';
 import 'piano_roll_playback_rules.dart' as timing;
@@ -205,6 +206,247 @@ List<PlayAlongLaneOption> playAlongLaneOptions(
         );
       }(),
   ];
+}
+
+/// How play along draws a followed lane that is not a chord lane: a Melody
+/// lane as Piano, Fretboard or Piano roll, a Drum lane as a step sequencer.
+/// Harmony and Guitar Strum lanes have a fixed chord view and no choice.
+enum PlayAlongView { piano, fretboard, pianoRoll, sequencer }
+
+/// The views a lane of [kind] offers; empty for the fixed chord views.
+List<PlayAlongView> playAlongViewsForKind(SongLaneKind kind) => switch (kind) {
+  SongLaneKind.melody => const [
+    PlayAlongView.piano,
+    PlayAlongView.fretboard,
+    PlayAlongView.pianoRoll,
+  ],
+  SongLaneKind.drum => const [PlayAlongView.sequencer],
+  _ => const [],
+};
+
+/// The view assumed for a lane of [kind] when the session choice does not
+/// apply to it.
+PlayAlongView defaultPlayAlongView(SongLaneKind kind) => switch (kind) {
+  SongLaneKind.drum => PlayAlongView.sequencer,
+  _ => PlayAlongView.piano,
+};
+
+/// One lane play along can follow: its kind, its position among its kind's
+/// lanes in each section, its name, and its Harmony instrument when every
+/// section agrees. [index] is the position among *all* lanes of the kind
+/// in the section, anchored or not, so it always matches the index the
+/// per-kind timelines apply.
+class PlayAlongFollowOption {
+  const PlayAlongFollowOption({
+    required this.kind,
+    required this.index,
+    required this.label,
+    this.instrument,
+  });
+
+  final SongLaneKind kind;
+  final int index;
+  final String label;
+  final HarmonyLaneInstrument? instrument;
+}
+
+/// The lanes play along can follow, by kind and position: Melody, Drum,
+/// Harmony and anchored Guitar Strum lanes, in that order. Save lanes are
+/// never followed on their own and Audio lanes have no view, so neither
+/// appears. A Guitar Strum position appears only when its anchor resolves
+/// in at least one section. Labels follow [playAlongLaneOptions]: a shared
+/// lane name, or the kind's fallback name when sections disagree.
+List<PlayAlongFollowOption> playAlongFollowOptions(
+  List<SongSection> sections, {
+  required HarmonyLaneInstrument defaultInstrument,
+}) {
+  final out = <PlayAlongFollowOption>[];
+  for (final kind in const [
+    SongLaneKind.melody,
+    SongLaneKind.drum,
+    SongLaneKind.harmony,
+    SongLaneKind.guitarStrum,
+  ]) {
+    final byIndex = <int, List<SongLane>>{};
+    for (final section in sections) {
+      var index = 0;
+      for (final lane in section.lanes) {
+        if (lane.kind != kind) continue;
+        // The position counts every lane of the kind, offered or not, so an
+        // anchored strum behind an unanchored one keeps its timeline index
+        // and the unanchored one itself is simply never offered (following
+        // its would-be index stays empty, as designed).
+        final position = index++;
+        if (kind == SongLaneKind.guitarStrum &&
+            guitarStrumAnchorLane(
+                  section,
+                  lane,
+                  projectDefault: defaultInstrument,
+                ) ==
+                null) {
+          continue;
+        }
+        (byIndex[position] ??= []).add(lane);
+      }
+    }
+    for (final index in byIndex.keys.toList()..sort()) {
+      final lanes = byIndex[index]!;
+      String fallback() => kind == SongLaneKind.harmony
+          ? harmonyLaneFallbackLabel(index)
+          : index == 0
+          ? laneKindFallbackLabel(kind)
+          : '${laneKindFallbackLabel(kind)} ${index + 1}';
+      final labels = {
+        for (final lane in lanes)
+          (lane.label?.trim().isNotEmpty ?? false)
+              ? lane.label!.trim()
+              : fallback(),
+      };
+      final instruments = kind == SongLaneKind.harmony
+          ? {
+              for (final lane in lanes)
+                effectiveHarmonyInstrument(lane, defaultInstrument),
+            }
+          : const <HarmonyLaneInstrument>{};
+      out.add(
+        PlayAlongFollowOption(
+          kind: kind,
+          index: index,
+          label: labels.length == 1 ? labels.single : fallback(),
+          instrument: instruments.length == 1 ? instruments.single : null,
+        ),
+      );
+    }
+  }
+  return out;
+}
+
+/// The lane kind play along effectively follows: [storedKind] when some
+/// section has a followable lane of that kind, otherwise the first
+/// available in the order Melody, Drum, Harmony, Guitar Strum. The stored
+/// choice itself is session state and is never rewritten here; null when
+/// the project has no followable lane.
+SongLaneKind? effectivePlayAlongKind(
+  List<SongSection> sections,
+  SongLaneKind storedKind, {
+  required HarmonyLaneInstrument defaultInstrument,
+}) {
+  final options = playAlongFollowOptions(
+    sections,
+    defaultInstrument: defaultInstrument,
+  );
+  if (options.any((option) => option.kind == storedKind)) return storedKind;
+  for (final kind in const [
+    SongLaneKind.melody,
+    SongLaneKind.drum,
+    SongLaneKind.harmony,
+    SongLaneKind.guitarStrum,
+  ]) {
+    if (options.any((option) => option.kind == kind)) return kind;
+  }
+  return null;
+}
+
+/// Every chord of each section's followed Guitar Strum lane's anchor, in
+/// playback order: the section's strum lane at [strumLaneIndex] (or its
+/// first), resolved through `guitarStrumAnchorLane`; a section whose anchor
+/// does not resolve contributes nothing and never borrows another lane.
+List<PlayAlongChord> playAlongStrumTimeline(
+  List<SongSection> sections, {
+  required int measureTicks,
+  required HarmonyLaneInstrument defaultInstrument,
+  int strumLaneIndex = 0,
+}) {
+  final byId = {for (final section in sections) section.id: section};
+  final out = <PlayAlongChord>[];
+  for (final pass in expandSections(sections)) {
+    final section = byId[pass.sectionId];
+    if (section == null) continue;
+    final strums = [
+      for (final lane in section.lanes)
+        if (lane.kind == SongLaneKind.guitarStrum) lane,
+    ];
+    if (strums.isEmpty) continue;
+    final lane = strumLaneIndex >= 0 && strumLaneIndex < strums.length
+        ? strums[strumLaneIndex]
+        : strums.first;
+    final anchor = guitarStrumAnchorLane(
+      section,
+      lane,
+      projectDefault: defaultInstrument,
+    );
+    if (anchor == null) continue;
+    final harmony = [
+      for (final candidate in section.lanes)
+        if (candidate.kind == SongLaneKind.harmony) candidate,
+    ];
+    final anchorIndex = harmony.indexOf(anchor);
+    if (anchorIndex < 0) continue;
+    final offset = pass.globalStartBar * measureTicks;
+    for (final chord in playAlongTimeline(
+      [section.copyWith(repeat: 1)],
+      measureTicks: measureTicks,
+      harmonyLaneIndex: anchorIndex,
+    )) {
+      out.add(
+        PlayAlongChord(
+          startTick: chord.startTick + offset,
+          endTick: chord.endTick + offset,
+          sectionId: pass.sectionId,
+          repeatIndex: pass.repeatIndex,
+          lane: chord.lane,
+          block: chord.block,
+          segment: chord.segment,
+        ),
+      );
+    }
+  }
+  return out;
+}
+
+/// The drum pattern sounding at [tick] in the followed Drum lane and the
+/// pattern-local column the tick falls on: the pattern of the tiled block
+/// holding the tick, column `(tick - block start) % pattern.lengthTicks`.
+/// Null outside every block of the lane (or when that block's pattern is
+/// missing or empty): the sequencer shows no inherited grid.
+({DrumPattern pattern, int column})? playAlongDrumSequencerAt(
+  SongwriterProjectSnapshot project,
+  int tick, {
+  int laneIndex = 0,
+}) {
+  final measureTicks = project.config.measureTicks;
+  if (measureTicks <= 0) return null;
+  final byId = {for (final s in project.sections) s.id: s};
+  final patterns = {for (final p in project.drumPatterns) p.id: p};
+  for (final pass in expandSections(project.sections)) {
+    final passStart = pass.globalStartBar * measureTicks;
+    final passEnd = pass.globalEndBar * measureTicks;
+    if (tick < passStart || tick >= passEnd) continue;
+    final section = byId[pass.sectionId];
+    if (section == null) return null;
+    final lanes = [
+      for (final lane in section.lanes)
+        if (lane.kind == SongLaneKind.drum) lane,
+    ];
+    if (lanes.isEmpty) return null;
+    final lane = laneIndex >= 0 && laneIndex < lanes.length
+        ? lanes[laneIndex]
+        : lanes.first;
+    for (final block in tileLaneBlocks(
+      lane,
+      sectionLengthBars: section.lengthBars,
+    )) {
+      final clippedEnd = _min(block.endBar, section.lengthBars);
+      final start = (pass.globalStartBar + block.startBar) * measureTicks;
+      final end = (pass.globalStartBar + clippedEnd) * measureTicks;
+      if (tick < start || tick >= end) continue;
+      final pattern = patterns[block.patternId];
+      if (pattern == null || pattern.lengthTicks <= 0) return null;
+      return (pattern: pattern, column: (tick - start) % pattern.lengthTicks);
+    }
+    return null;
+  }
+  return null;
 }
 
 /// The chord sounding at [tick] in [timeline] and the next one to start after

@@ -3,13 +3,23 @@
 /// under the Writer header and a full-screen view on demand share one body.
 library;
 
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../models/arrangement_content.dart';
 import '../../models/harmony_lane_instrument.dart';
+import '../../models/songwriter.dart';
+import '../../schema/rules/songwriter_play_along_notes_rules.dart';
 import '../../schema/rules/songwriter_play_along_rules.dart';
 import '../../schema/rules/songwriter_rules.dart'
-    show effectiveHarmonyInstrument, flattenedBarCount;
+    show
+        ExpandedSection,
+        effectiveHarmonyInstrument,
+        expandSections,
+        flattenedBarCount,
+        sectionAtGlobalBar;
 import '../../store/fretboard_store.dart';
 import '../../store/save_system_store.dart';
 import '../../store/settings_store.dart';
@@ -18,38 +28,90 @@ import '../../store/songwriter_practice_store.dart';
 import '../../store/songwriter_store.dart';
 import '../../theme/studio_theme.dart';
 import '../../schema/rules/songwriter_bar_split_rules.dart' show beatCountLabel;
+import '../../schema/rules/fretboard_rules.dart' show tunings;
+import '../../schema/rules/piano_rules.dart' show pianoRanges;
+import '../../store/piano_store.dart';
+import '../../utils/note_utils.dart' as note_utils;
+import '../piano/piano_keyboard.dart';
 import 'songwriter_chord_preview.dart';
 import 'songwriter_split_bar.dart';
 
 /// Practice tempos offered, in percent of the project tempo.
 const _tempoChoices = [50, 60, 70, 75, 80, 90, 100];
 
-/// The song's chords in playback order, rebuilt when the arrangement changes.
+/// The lanes play along can follow, by kind and position; a choice appears
+/// only when there is more than one.
+final playAlongFollowOptionsProvider = Provider<List<PlayAlongFollowOption>>((
+  ref,
+) {
+  final sections = ref.watch(songwriterProvider.select((p) => p.sections));
+  return playAlongFollowOptions(
+    sections,
+    defaultInstrument: ref
+        .read(songwriterProvider.notifier)
+        .projectDefaultHarmonyInstrumentForSelectedProject,
+  );
+});
+
+/// The lane kind actually followed: the stored session kind when the
+/// project has such a lane, otherwise the first available kind (Melody,
+/// Drum, Harmony, Guitar Strum). The stored choice is never rewritten.
+final playAlongEffectiveKindProvider = Provider<SongLaneKind?>((ref) {
+  final sections = ref.watch(songwriterProvider.select((p) => p.sections));
+  final stored = ref.watch(
+    songwriterPracticeProvider.select((p) => p.followedLaneKind),
+  );
+  return effectivePlayAlongKind(
+    sections,
+    stored,
+    defaultInstrument: ref
+        .read(songwriterProvider.notifier)
+        .projectDefaultHarmonyInstrumentForSelectedProject,
+  );
+});
+
+/// The view actually shown for the followed lane: the stored session view
+/// when it applies to the lane's kind, otherwise that kind's default.
+final playAlongEffectiveViewProvider = Provider<PlayAlongView>((ref) {
+  final kind =
+      ref.watch(playAlongEffectiveKindProvider) ?? SongLaneKind.harmony;
+  final stored = ref.watch(
+    songwriterPracticeProvider.select((p) => p.followedView),
+  );
+  return playAlongViewsForKind(kind).contains(stored)
+      ? stored
+      : defaultPlayAlongView(kind);
+});
+
+/// The song's chords in playback order, rebuilt when the arrangement
+/// changes: the followed Harmony lane's chords, or its anchor's chords
+/// when a Guitar Strum lane is followed. Empty for Melody and Drum lanes,
+/// whose scenes draw notes and hits instead.
 final playAlongTimelineProvider = Provider<List<PlayAlongChord>>((ref) {
   final sections = ref.watch(songwriterProvider.select((p) => p.sections));
   final measureTicks = ref.watch(
     songwriterProvider.select((p) => p.config.measureTicks),
   );
   final laneIndex = ref.watch(
-    songwriterPracticeProvider.select((p) => p.harmonyLaneIndex),
+    songwriterPracticeProvider.select((p) => p.followedLaneIndex),
   );
-  return playAlongTimeline(
-    sections,
-    measureTicks: measureTicks,
-    harmonyLaneIndex: laneIndex,
-  );
-});
-
-/// The Harmony lanes play along can follow; a choice appears only when there
-/// is more than one.
-final playAlongLaneOptionsProvider = Provider<List<PlayAlongLaneOption>>((ref) {
-  final sections = ref.watch(songwriterProvider.select((p) => p.sections));
-  return playAlongLaneOptions(
-    sections,
-    defaultInstrument: ref
-        .read(songwriterProvider.notifier)
-        .projectDefaultHarmonyInstrumentForSelectedProject,
-  );
+  final kind = ref.watch(playAlongEffectiveKindProvider);
+  return switch (kind) {
+    SongLaneKind.harmony => playAlongTimeline(
+      sections,
+      measureTicks: measureTicks,
+      harmonyLaneIndex: laneIndex,
+    ),
+    SongLaneKind.guitarStrum => playAlongStrumTimeline(
+      sections,
+      measureTicks: measureTicks,
+      defaultInstrument: ref
+          .read(songwriterProvider.notifier)
+          .projectDefaultHarmonyInstrumentForSelectedProject,
+      strumLaneIndex: laneIndex,
+    ),
+    _ => const [],
+  };
 });
 
 /// The tick play-along follows: the playhead while playing, else the parked
@@ -96,6 +158,188 @@ final playAlongBeatTickProvider = Provider<int>((ref) {
   );
 });
 
+/// Every note the followed Melody lane sounds, in global expanded ticks;
+/// rebuilt only when the project or the followed lane changes, never per
+/// tick. Empty unless a Melody lane is followed.
+final playAlongMelodyTimelineProvider = Provider<List<PlayAlongNote>>((ref) {
+  final project = ref.watch(songwriterProvider);
+  final kind = ref.watch(playAlongEffectiveKindProvider);
+  final laneIndex = ref.watch(
+    songwriterPracticeProvider.select((p) => p.followedLaneIndex),
+  );
+  if (kind != SongLaneKind.melody) return const [];
+  return playAlongMelodyNotes(project, laneIndex: laneIndex);
+});
+
+/// The Melody notes sounding at the play-along tick and a signature of
+/// that set; the signature changes only when the set does, so scenes that
+/// select on it rebuild on note changes, not on every tick.
+final playAlongSoundingNotesProvider =
+    Provider<({List<PlayAlongNote> notes, String signature})>((ref) {
+      final timeline = ref.watch(playAlongMelodyTimelineProvider);
+      final tick = ref.watch(playAlongTickProvider);
+      final notes = [
+        for (final note in timeline)
+          if (note.startTick <= tick && tick < note.endTick) note,
+      ];
+      return (
+        notes: notes,
+        signature: [
+          for (final note in notes)
+            '${note.noteId}@${note.startTick}:${note.midiNote}',
+        ].join(','),
+      );
+    });
+
+/// The fitting of every melody pattern on the current fretboard. Depends
+/// only on the project and the fretboard state — never on the tick — so
+/// the (comparatively expensive) fit runs on arrangement or tuning
+/// changes, not per tick; the sounding provider below only looks notes up.
+final playAlongFittedPatternsProvider =
+    Provider<Map<String, Map<String, FittedFretboardNote>>>((ref) {
+      final project = ref.watch(songwriterProvider);
+      final fretboard = ref.watch(fretboardProvider);
+      return {
+        for (final pattern in project.melodyPatterns)
+          pattern.id: {
+            for (final note in fitFretboardPositions(
+              pattern: pattern,
+              savedPositions:
+                  project
+                      .melodyPerformancesByPatternId[pattern.id]
+                      ?.fretboardPositionsByNoteId ??
+                  const {},
+              state: fretboard,
+            ))
+              note.noteId: note,
+          },
+      };
+    });
+
+/// The fitting of the sounding Melody notes and the transposition wording
+/// for that sounding set alone: folded notes are counted per shift (e.g.
+/// `2 notes -1 octave, 1 note +1 octave`), never over the whole pattern.
+final playAlongFittedNotesProvider =
+    Provider<
+      ({List<FittedFretboardNote> fitted, String signature, String? transposed})
+    >((ref) {
+      final sounding = ref.watch(playAlongSoundingNotesProvider);
+      final fittedByPattern = ref.watch(playAlongFittedPatternsProvider);
+      final fitted = <FittedFretboardNote>[];
+      for (final note in sounding.notes) {
+        final match = fittedByPattern[note.patternId]?[note.noteId];
+        if (match != null) fitted.add(match);
+      }
+      final counts = <int, int>{};
+      for (final note in fitted) {
+        if (note.octaveShift != 0) {
+          counts[note.octaveShift] = (counts[note.octaveShift] ?? 0) + 1;
+        }
+      }
+      final shifts = counts.keys.toList()..sort();
+      final transposed = shifts.isEmpty
+          ? null
+          : [
+              for (final shift in shifts)
+                () {
+                  final count = counts[shift]!;
+                  final octaves = (shift / 12).round();
+                  final noun = count == 1 ? 'note' : 'notes';
+                  final unit = octaves.abs() == 1 ? 'octave' : 'octaves';
+                  final signed = octaves > 0 ? '+$octaves' : '$octaves';
+                  return '$count $noun $signed $unit';
+                }(),
+            ].join(', ');
+      return (
+        fitted: fitted,
+        // Positions included: moving only a saved fingering (same pitch)
+        // must still redraw the scene.
+        signature:
+            '${sounding.signature}|'
+            '${[for (final note in fitted) '${note.noteId}:${note.position.stringIndex}/${note.position.fret}'].join(',')}',
+        transposed: transposed,
+      );
+    });
+
+/// The section pass the play-along tick is in, derived from the expanded
+/// tick alone (independent of any chord or lane), for the title and the
+/// Piano scene's local range.
+final playAlongSectionPassProvider = Provider<ExpandedSection?>((ref) {
+  final sections = ref.watch(songwriterProvider.select((p) => p.sections));
+  final measureTicks = ref.watch(
+    songwriterProvider.select((p) => p.config.measureTicks),
+  );
+  final tick = ref.watch(playAlongTickProvider);
+  if (measureTicks <= 0) return null;
+  return sectionAtGlobalBar(
+    expandSections(sections),
+    tick ~/ measureTicks,
+  )?.section;
+});
+
+/// The Piano scene's local range: the followed lane's lowest and highest
+/// notes in the current section pass, padded by two semitones and widened
+/// to the nearest white keys, so the keyboard never starts or ends on a
+/// black key. Stable for the whole pass because it derives from the pass,
+/// not from the tick, and never written to the global Piano range.
+final playAlongPianoRangeProvider = Provider<({int start, int end})?>((ref) {
+  final pass = ref.watch(playAlongSectionPassProvider);
+  final timeline = ref.watch(playAlongMelodyTimelineProvider);
+  if (pass == null) return null;
+  int? low;
+  int? high;
+  for (final note in timeline) {
+    if (note.sectionId != pass.sectionId ||
+        note.repeatIndex != pass.repeatIndex) {
+      continue;
+    }
+    low = low == null ? note.midiNote : math.min(low, note.midiNote);
+    high = high == null ? note.midiNote : math.max(high, note.midiNote);
+  }
+  if (low == null || high == null) return null;
+  bool isBlack(int midi) => const {1, 3, 6, 8, 10}.contains(midi % 12);
+  var start = (low - 2).clamp(0, 127);
+  while (start > 0 && isBlack(start)) {
+    start--;
+  }
+  var end = (high + 2).clamp(0, 127);
+  while (end < 127 && isBlack(end)) {
+    end++;
+  }
+  return (start: start, end: end);
+});
+
+/// The Piano roll window: from one bar before the current bar to three
+/// bars after it (four bars in all), quantized to whole bars so the notes
+/// layer repaints per bar while the playhead (a separate painter) follows
+/// the tick. The look-ahead is what a player needs to prepare the next
+/// notes.
+final playAlongRollWindowProvider = Provider<({int start, int end})>((ref) {
+  final measureTicks = ref.watch(
+    songwriterProvider.select((p) => p.config.measureTicks),
+  );
+  final tick = ref.watch(playAlongTickProvider);
+  final measure = measureTicks <= 0 ? 16 : measureTicks;
+  final bar = tick < 0 ? 0 : tick ~/ measure;
+  final start = math.max(0, bar - 1) * measure;
+  return (start: start, end: start + 4 * measure);
+});
+
+/// The Drum pattern of the block holding the play-along tick in the
+/// followed Drum lane and its modulo column; null outside every block.
+final playAlongDrumSequencerStateProvider =
+    Provider<({DrumPattern? pattern, int? column})>((ref) {
+      final project = ref.watch(songwriterProvider);
+      final kind = ref.watch(playAlongEffectiveKindProvider);
+      final laneIndex = ref.watch(
+        songwriterPracticeProvider.select((p) => p.followedLaneIndex),
+      );
+      final tick = ref.watch(playAlongTickProvider);
+      if (kind != SongLaneKind.drum) return (pattern: null, column: null);
+      final at = playAlongDrumSequencerAt(project, tick, laneIndex: laneIndex);
+      return (pattern: at?.pattern, column: at?.column);
+    });
+
 /// The play-along panel under the Writer header: a flat band with the chord
 /// being played, the next one, the beats of the bar and the practice options.
 class SongwriterPlayAlongPanel extends ConsumerWidget {
@@ -113,10 +357,25 @@ class SongwriterPlayAlongPanel extends ConsumerWidget {
     final fixed = wide ? 40 + text.scale(80) : 80 + text.scale(96);
     final current = (screen.height * (wide ? 0.45 : 0.38) - fixed).clamp(
       56.0,
-      132.0,
+      wide ? 210.0 : 150.0,
     );
     final inset = wide ? 24.0 : 16.0;
-    final chooseLane = ref.watch(playAlongLaneOptionsProvider).length > 1;
+    final chooseLane = ref.watch(playAlongFollowOptionsProvider).length > 1;
+    final effectiveKind = ref.watch(playAlongEffectiveKindProvider);
+    final chooseView =
+        playAlongViewsForKind(effectiveKind ?? SongLaneKind.harmony).length > 1;
+    // The lane and view selectors sit in the title row only when the row
+    // has room for them beside the practice controls; otherwise they get
+    // their own row under the title, at every width.
+    final selectorsInTitle = screen.width >= 1100;
+    final selectorsRow = Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        if (chooseLane) const PlayAlongLaneSelector(),
+        if (chooseView) const PlayAlongViewSelector(),
+      ],
+    );
     return Container(
       key: const Key('playAlongPanel'),
       padding: EdgeInsets.fromLTRB(inset, 2, inset - 8, 12),
@@ -150,14 +409,16 @@ class SongwriterPlayAlongPanel extends ConsumerWidget {
                     ),
                   ),
                 ),
-                if (chooseLane) ...[
+                if (selectorsInTitle && chooseLane) ...[
                   const SizedBox(width: 8),
                   const PlayAlongLaneSelector(),
                 ],
+                if (selectorsInTitle && chooseView) ...[
+                  const SizedBox(width: 8),
+                  const PlayAlongViewSelector(),
+                ],
               ] else ...[
-                // A phone gives the lane choice the room of the prefix.
-                Expanded(child: _PlayAlongTitle(prefix: !chooseLane)),
-                if (chooseLane) const PlayAlongLaneSelector(),
+                Expanded(child: _PlayAlongTitle()),
               ],
               IconButton(
                 key: const Key('playAlongFullScreen'),
@@ -175,11 +436,19 @@ class SongwriterPlayAlongPanel extends ConsumerWidget {
               ),
             ],
           ),
+          if (!selectorsInTitle && (chooseLane || chooseView)) ...[
+            const SizedBox(height: 8),
+            selectorsRow,
+          ],
+          const SizedBox(height: 8),
           Padding(
             padding: const EdgeInsets.only(right: 8),
-            child: _PlayAlongChords(
-              currentHeight: current,
-              nextHeight: current * 0.64,
+            child: _PlayAlongBody(
+              sceneHeight: current,
+              chordBody: _PlayAlongChords(
+                currentHeight: current,
+                nextHeight: current * 0.64,
+              ),
             ),
           ),
           if (!wide) ...[
@@ -223,7 +492,12 @@ class _PlayAlongFullScreen extends ConsumerWidget {
       ),
     );
     final wide = MediaQuery.sizeOf(context).width >= 600;
-    final chooseLane = ref.watch(playAlongLaneOptionsProvider).length > 1;
+    final chooseLane = ref.watch(playAlongFollowOptionsProvider).length > 1;
+    final chooseView =
+        playAlongViewsForKind(
+          ref.watch(playAlongEffectiveKindProvider) ?? SongLaneKind.harmony,
+        ).length >
+        1;
     return ColoredBox(
       color: palette.dialogBg,
       child: SafeArea(
@@ -237,6 +511,10 @@ class _PlayAlongFullScreen extends ConsumerWidget {
                   const Expanded(child: _PlayAlongTitle(large: true)),
                   if (chooseLane && wide) ...[
                     const PlayAlongLaneSelector(),
+                    const SizedBox(width: 8),
+                  ],
+                  if (chooseView && wide) ...[
+                    const PlayAlongViewSelector(),
                     const SizedBox(width: 8),
                   ],
                   Container(
@@ -267,12 +545,16 @@ class _PlayAlongFullScreen extends ConsumerWidget {
                   ),
                 ],
               ),
-              if (chooseLane && !wide)
-                const Padding(
-                  padding: EdgeInsets.only(top: 8),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: PlayAlongLaneSelector(),
+              if ((chooseLane || chooseView) && !wide)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      if (chooseLane) const PlayAlongLaneSelector(),
+                      if (chooseView) const PlayAlongViewSelector(),
+                    ],
                   ),
                 ),
               const SizedBox(height: 12),
@@ -349,80 +631,88 @@ class _PlayButton extends ConsumerWidget {
   }
 }
 
-/// The chords sized to the room the full-screen view leaves: side by side
-/// when it is wide, current above next when it is tall.
-class _FullScreenChords extends StatelessWidget {
+/// The full-screen body: the followed lane's scene, sized to the room the
+/// view leaves; chord lanes keep the sized Now/Next tiles (side by side
+/// when wide, current above next when tall).
+class _FullScreenChords extends ConsumerWidget {
   const _FullScreenChords();
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) {
-      // Label rows grow with the text size; padding and the strip do not.
-      final text = MediaQuery.textScalerOf(context);
-      final stacked = constraints.maxHeight > constraints.maxWidth;
-      if (stacked) {
-        // Room for both tiles' padding and label rows, the beat strip and
-        // the gap between the tiles.
-        final room = (constraints.maxHeight - 72 - text.scale(118)).clamp(
-          60.0,
-          1200.0,
+  Widget build(BuildContext context, WidgetRef ref) {
+    final kind = ref.watch(playAlongEffectiveKindProvider);
+    final scenesNotes =
+        kind == SongLaneKind.melody || kind == SongLaneKind.drum;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (scenesNotes) {
+          return _PlayAlongBody(
+            sceneHeight: constraints.maxHeight,
+            chordBody: const SizedBox.shrink(),
+          );
+        }
+        // Label rows grow with the text size; padding and the strip do not.
+        final text = MediaQuery.textScalerOf(context);
+        final stacked = constraints.maxHeight > constraints.maxWidth;
+        if (stacked) {
+          // Room for both tiles' padding and label rows, the beat strip and
+          // the gap between the tiles.
+          final room = (constraints.maxHeight - 72 - text.scale(118)).clamp(
+            60.0,
+            1200.0,
+          );
+          return _PlayAlongChords(
+            currentHeight: room * 0.62,
+            nextHeight: room * 0.38,
+            stacked: true,
+            large: true,
+            beside: false,
+          );
+        }
+        // The diagram goes beside the name only when the tile leaves the text
+        // a readable column at the full height; otherwise it sits under it.
+        final nowWidth = (constraints.maxWidth - 12) * 3 / 5 - 26;
+        final besideHeight = (constraints.maxHeight - 22).clamp(40.0, 520.0);
+        final beside = nowWidth >= besideHeight + 16 + 180;
+        final height = beside
+            ? besideHeight
+            : (constraints.maxHeight - 40 - text.scale(70)).clamp(40.0, 520.0);
+        return Align(
+          alignment: Alignment.center,
+          child: _PlayAlongChords(
+            currentHeight: height,
+            nextHeight: height * 0.62,
+            large: true,
+            beside: beside,
+          ),
         );
-        return _PlayAlongChords(
-          currentHeight: room * 0.62,
-          nextHeight: room * 0.38,
-          stacked: true,
-          large: true,
-          beside: false,
-        );
-      }
-      // The diagram goes beside the name only when the tile leaves the text
-      // a readable column at the full height; otherwise it sits under it.
-      final nowWidth = (constraints.maxWidth - 12) * 3 / 5 - 26;
-      final besideHeight = (constraints.maxHeight - 22).clamp(40.0, 520.0);
-      final beside = nowWidth >= besideHeight + 16 + 180;
-      final height = beside
-          ? besideHeight
-          : (constraints.maxHeight - 40 - text.scale(70)).clamp(40.0, 520.0);
-      return Align(
-        alignment: Alignment.center,
-        child: _PlayAlongChords(
-          currentHeight: height,
-          nextHeight: height * 0.62,
-          large: true,
-          beside: beside,
-        ),
-      );
-    },
-  );
+      },
+    );
+  }
 }
 
-/// "Play along · Verse 2/2": the section of the chord being played (or the
-/// next one, in a silent bar), with its pass when the section repeats.
+/// "Play along · Verse 2/2": the section pass holding the play-along tick,
+/// derived from the expanded tick alone so it also reads in silent bars and
+/// in projects without a Harmony lane.
 class _PlayAlongTitle extends ConsumerWidget {
-  const _PlayAlongTitle({this.large = false, this.prefix = true});
+  const _PlayAlongTitle({this.large = false});
 
   final bool large;
-
-  /// Starts the compact title with `Play along ·`.
-  final bool prefix;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final palette = StudioPalette.of(context);
-    final current = ref.watch(
-      playAlongPositionProvider.select((p) => p.current ?? p.next),
-    );
     final sections = ref.watch(songwriterProvider.select((p) => p.sections));
+    final pass = ref.watch(playAlongSectionPassProvider);
     String? where;
-    if (current != null) {
-      final index = sections.indexWhere((s) => s.id == current.sectionId);
+    if (pass != null) {
+      final index = sections.indexWhere((s) => s.id == pass.sectionId);
       if (index >= 0) {
         final section = sections[index];
         final name = section.label?.trim().isNotEmpty == true
             ? section.label!.trim()
             : 'Section ${index + 1}';
         where = section.repeat > 1
-            ? '$name ${current.repeatIndex + 1}/${section.repeat}'
+            ? '$name ${pass.repeatIndex + 1}/${section.repeat}'
             : name;
       }
     }
@@ -455,7 +745,7 @@ class _PlayAlongTitle extends ConsumerWidget {
       );
     }
     return Text(
-      [if (prefix || where == null) 'Play along', ?where].join(' · '),
+      ['Play along', ?where].join(' · '),
       key: const Key('playAlongTitle'),
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
@@ -496,9 +786,6 @@ class _PlayAlongChords extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final palette = StudioPalette.of(context);
     final position = ref.watch(playAlongPositionProvider);
-    final countIn = ref.watch(
-      songwriterPlaybackProvider.select((p) => p.countInBeatsLeft),
-    );
     final current = _view(ref, position.current);
     final next = _view(ref, position.next);
     final beats = position.beatsToNext;
@@ -517,44 +804,7 @@ class _PlayAlongChords extends ConsumerWidget {
       diagram: current?.view?.diagram,
       empty: current == null ? 'No chord here' : 'No shape',
       beside: beside,
-      overlay: countIn == null
-          ? null
-          : Container(
-              key: const Key('playAlongCountIn'),
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: palette.dialogBg.withValues(alpha: 0.86),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: FittedBox(
-                child: Padding(
-                  padding: const EdgeInsets.all(8),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        'Count-in',
-                        style: TextStyle(
-                          color: palette.textSecondary,
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      Text(
-                        '$countIn',
-                        style: TextStyle(
-                          color: palette.sky,
-                          fontSize: 96,
-                          height: 1.05,
-                          fontWeight: FontWeight.w800,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
+      overlay: const _CountInOverlay(),
       footer: _BarBeats(current: position.current, height: large ? 8 : 5),
     );
     final nextCard = _ChordCard(
@@ -876,6 +1126,883 @@ class _BarBeats extends ConsumerWidget {
   }
 }
 
+/// The panel body for the followed lane: a Melody scene (Piano, Fretboard
+/// or Piano roll by the effective view), the Drum sequencer, or [chordBody]
+/// for the fixed Harmony/Guitar Strum Now/Next tiles. Choosing a scene
+/// never changes what sounds.
+class _PlayAlongBody extends ConsumerWidget {
+  const _PlayAlongBody({required this.sceneHeight, required this.chordBody});
+
+  final double sceneHeight;
+  final Widget chordBody;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final kind = ref.watch(playAlongEffectiveKindProvider);
+    final view = ref.watch(playAlongEffectiveViewProvider);
+    final Widget? scene;
+    if (kind == SongLaneKind.melody) {
+      scene = switch (view) {
+        PlayAlongView.fretboard => _FretboardScene(height: sceneHeight),
+        PlayAlongView.pianoRoll => _PianoRollScene(height: sceneHeight),
+        _ => _PianoScene(height: sceneHeight),
+      };
+    } else if (kind == SongLaneKind.drum) {
+      scene = _DrumScene(height: sceneHeight);
+    } else {
+      scene = null;
+    }
+    if (scene == null) return chordBody;
+    // The count-in clicks sound for every followed lane, so its overlay
+    // covers the note/drum scenes too, not only the chord tiles (which
+    // carry their own overlay inside the current card).
+    return Stack(
+      children: [
+        scene,
+        const Positioned.fill(child: _CountInOverlay()),
+      ],
+    );
+  }
+}
+
+/// The count-in countdown over whatever the panel shows; nothing while no
+/// count-in is running.
+class _CountInOverlay extends ConsumerWidget {
+  const _CountInOverlay();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final palette = StudioPalette.of(context);
+    final countIn = ref.watch(
+      songwriterPlaybackProvider.select((p) => p.countInBeatsLeft),
+    );
+    if (countIn == null) return const SizedBox.shrink();
+    return Container(
+      key: const Key('playAlongCountIn'),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: palette.dialogBg.withValues(alpha: 0.86),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: FittedBox(
+        child: Padding(
+          padding: const EdgeInsets.all(8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'Count-in',
+                style: TextStyle(
+                  color: palette.textSecondary,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              Text(
+                '$countIn',
+                style: TextStyle(
+                  color: palette.sky,
+                  fontSize: 96,
+                  height: 1.05,
+                  fontWeight: FontWeight.w800,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The Piano scene: the followed Melody lane's sounding notes on a
+/// controlled keyboard over the local range of the current section pass.
+/// The keyboard fills the scene width by scaling horizontally only, at
+/// its natural height, so keys keep their proportions vertically and no
+/// key label is clipped by the keyboard's own horizontal scroll (the
+/// board is laid out at its natural width, so the scroll viewport already
+/// contains every key). Rebuilds when the sounding set (or its range)
+/// changes, not per tick.
+class _PianoScene extends ConsumerWidget {
+  const _PianoScene({required this.height});
+
+  final double height;
+
+  /// `PianoKeyboard`'s white-key width, restated to size the board.
+  static const _whiteKeyWidth = 42.0;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(playAlongSoundingNotesProvider.select((s) => s.signature));
+    final sounding = ref.read(playAlongSoundingNotesProvider);
+    final range = ref.watch(playAlongPianoRangeProvider);
+    final globalRange = ref.watch(pianoProvider.select((p) => p.currentRange));
+    final startMidi = range?.start ?? pianoRanges[globalRange]!.startMidi;
+    final endMidi = range?.end ?? pianoRanges[globalRange]!.endMidi;
+    var whiteCount = 0;
+    for (var midi = startMidi; midi <= endMidi; midi++) {
+      if (!const {1, 3, 6, 8, 10}.contains(midi % 12)) whiteCount++;
+    }
+    final naturalWidth = math.max(1, whiteCount) * _whiteKeyWidth;
+    // Natural keyboard height at minimum: a horizontal-only scale keeps
+    // the keys' proportions instead of squashing them into the scene.
+    final sceneHeight = math.max(height, pianoKeyboardHeight);
+    return SizedBox(
+      key: const Key('playAlongPianoScene'),
+      height: sceneHeight,
+      child: LayoutBuilder(
+        builder: (context, constraints) => Align(
+          alignment: Alignment.centerLeft,
+          child: Transform.scale(
+            scaleX: constraints.maxWidth / naturalWidth,
+            alignment: Alignment.centerLeft,
+            child: SizedBox(
+              width: naturalWidth,
+              height: pianoKeyboardHeight,
+              child: PianoKeyboard(
+                hideToolbar: true,
+                controlledMidiNotes: {
+                  for (final note in sounding.notes) note.midiNote,
+                },
+                controlledRangeStartMidi: range?.start,
+                controlledRangeEndMidi: range?.end,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The Fretboard scene: the sounding notes at their fitted positions on
+/// a window of frets around them, with the octave transpositions of that
+/// sounding set named under the board. A whole-board drawing would shrink
+/// to a stamp on a phone; the window (sounding frets ±3, plus the open
+/// column when an open note sounds) fills the scene instead. The window
+/// only moves when a sounding note would fall outside it, so it does not
+/// dance from note to note.
+class _FretboardScene extends ConsumerStatefulWidget {
+  const _FretboardScene({required this.height});
+
+  final double height;
+
+  @override
+  ConsumerState<_FretboardScene> createState() => _FretboardSceneState();
+}
+
+class _FretboardSceneState extends ConsumerState<_FretboardScene> {
+  ({int start, int end})? _window;
+
+  @override
+  Widget build(BuildContext context) {
+    ref.watch(playAlongFittedNotesProvider.select((s) => s.signature));
+    final state = ref.read(playAlongFittedNotesProvider);
+    final fretboard = ref.watch(fretboardProvider);
+    final spelling = ref.watch(settingsProvider.select((s) => s.noteSpelling));
+    final palette = StudioPalette.of(context);
+    final capo = fretboard.capo;
+    final numFrets = fretboard.numFrets;
+    final fretted = [
+      for (final note in state.fitted)
+        if (note.position.fret > capo) note.position.fret,
+    ];
+    final window = playAlongFretboardWindow(
+      capo: capo,
+      numFrets: numFrets,
+      frettedFrets: fretted,
+      previous: _window,
+    );
+    _window = window;
+    final tuning = tunings[fretboard.currentTuning];
+    return SizedBox(
+      key: const Key('playAlongFretboardScene'),
+      height: widget.height,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (state.transposed != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text(
+                state.transposed!,
+                key: const Key('playAlongTransposed'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: palette.textSecondary,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          Expanded(
+            child: CustomPaint(
+              painter: _PlayAlongFretboardPainter(
+                fitted: state.fitted,
+                labels: [
+                  for (final note in state.fitted)
+                    note_utils.formatMidiNoteLabel(
+                      note.displayedMidiNote,
+                      spelling: spelling,
+                    ),
+                ],
+                windowStart: window.start,
+                windowEnd: window.end,
+                capo: capo,
+                stringNotes: [
+                  if (tuning != null)
+                    for (final string in tuning.strings)
+                      note_utils.formatRootChoiceLabel(
+                        note_utils.chromaticNotes[((string.midiNote % 12) +
+                                12) %
+                            12],
+                        spelling: spelling,
+                      ),
+                ],
+                palette: palette,
+              ),
+              child: const SizedBox.expand(),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The fretboard window: string labels, the open-string column when an
+/// open note sounds, fret columns with numbers, and the sounding notes as
+/// labelled markers. Repaints when the fitted set, window or palette
+/// changes. The window never shrinks back after a wide chord has widened
+/// it (that hysteresis lives in `playAlongFretboardWindow`); it only
+/// re-forms when a sounding note would fall outside it.
+class _PlayAlongFretboardPainter extends CustomPainter {
+  _PlayAlongFretboardPainter({
+    required this.fitted,
+    required this.labels,
+    required this.windowStart,
+    required this.windowEnd,
+    required this.capo,
+    required this.stringNotes,
+    required this.palette,
+  });
+
+  final List<FittedFretboardNote> fitted;
+  final List<String> labels;
+  final int windowStart;
+  final int windowEnd;
+  final int capo;
+  final List<String> stringNotes;
+  final StudioPalette palette;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    final showOpen = fitted.any((note) => note.position.fret == capo);
+    const labelWidth = 30.0;
+    final openWidth = showOpen ? 24.0 : 0.0;
+    const fretNumberHeight = 16.0;
+    final boardLeft = labelWidth + openWidth;
+    final boardWidth = size.width - boardLeft;
+    final boardHeight = size.height - fretNumberHeight;
+    final stringCount = stringNotes.isEmpty ? 6 : stringNotes.length;
+    final columns = math.max(1, windowEnd - windowStart + 1);
+    final colWidth = boardWidth / columns;
+    final rowHeight = boardHeight / stringCount;
+
+    final bgPaint = Paint()..color = palette.dialogBg.withValues(alpha: 0.6);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(8)),
+      bgPaint,
+    );
+    final borderPaint = Paint()
+      ..color = palette.glassBorder
+      ..style = PaintingStyle.stroke;
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(8)),
+      borderPaint,
+    );
+
+    final stringPaint = Paint()
+      ..color = palette.textMuted.withValues(alpha: 0.55)
+      ..strokeWidth = 1;
+    final fretPaint = Paint()
+      ..color = palette.textMuted.withValues(alpha: 0.35)
+      ..strokeWidth = 1;
+    for (var s = 0; s < stringCount; s++) {
+      final y = (s + 0.5) * rowHeight;
+      canvas.drawLine(Offset(boardLeft, y), Offset(size.width, y), stringPaint);
+      if (s < stringNotes.length) {
+        _drawText(
+          canvas,
+          stringNotes[s],
+          Offset(labelWidth / 2, y),
+          palette.textSecondary,
+          10,
+        );
+      }
+    }
+    for (var c = 0; c <= columns; c++) {
+      final x = boardLeft + c * colWidth;
+      final isNut = c == 0 && windowStart == capo + 1;
+      canvas.drawLine(
+        Offset(x, 0),
+        Offset(x, boardHeight),
+        isNut
+            ? (Paint()
+                ..color = palette.textPrimary.withValues(alpha: 0.8)
+                ..strokeWidth = 3)
+            : fretPaint,
+      );
+    }
+    if (capo > 0 && windowStart == capo + 1) {
+      // Above the nut itself, at the board's left edge.
+      _drawText(
+        canvas,
+        'CAPO $capo',
+        Offset(boardLeft + 26, 8),
+        palette.textSecondary,
+        9,
+      );
+    }
+    for (var c = 0; c < columns; c++) {
+      _drawText(
+        canvas,
+        '${windowStart + c}',
+        Offset(boardLeft + (c + 0.5) * colWidth, size.height - 8),
+        palette.textMuted,
+        10,
+      );
+    }
+
+    final markerPaint = Paint()..color = palette.sky;
+    for (var i = 0; i < fitted.length; i++) {
+      final note = fitted[i];
+      final row = note.position.stringIndex;
+      if (row < 0 || row >= stringCount) continue;
+      final y = (row + 0.5) * rowHeight;
+      final radius = math.min(colWidth, rowHeight) * 0.34;
+      if (note.position.fret == capo) {
+        if (!showOpen) continue;
+        final x = labelWidth + openWidth / 2;
+        canvas.drawCircle(
+          Offset(x, y),
+          radius,
+          Paint()
+            ..color = palette.sky
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2,
+        );
+        _drawText(canvas, labels[i], Offset(x, y), palette.sky, 9);
+        continue;
+      }
+      if (note.position.fret < windowStart || note.position.fret > windowEnd) {
+        continue;
+      }
+      final column = playAlongFretboardColumn(
+        fret: note.position.fret,
+        windowStart: windowStart,
+      );
+      final x = boardLeft + (column + 0.5) * colWidth;
+      canvas.drawCircle(Offset(x, y), radius, markerPaint);
+      _drawText(canvas, labels[i], Offset(x, y), palette.dialogBg, 9);
+    }
+  }
+
+  void _drawText(
+    Canvas canvas,
+    String text,
+    Offset center,
+    Color color,
+    double fontSize,
+  ) {
+    final painter = TextPainter(
+      text: TextSpan(
+        text: text,
+        style: TextStyle(
+          color: color,
+          fontSize: fontSize,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    painter.paint(
+      canvas,
+      center - Offset(painter.width / 2, painter.height / 2),
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _PlayAlongFretboardPainter oldDelegate) =>
+      oldDelegate.windowStart != windowStart ||
+      oldDelegate.windowEnd != windowEnd ||
+      oldDelegate.capo != capo ||
+      oldDelegate.palette != palette ||
+      oldDelegate.stringNotes.join() != stringNotes.join() ||
+      oldDelegate.labels.join() != labels.join() ||
+      oldDelegate.fitted.length != fitted.length ||
+      _fittedChanged(oldDelegate.fitted, fitted);
+}
+
+bool _fittedChanged(List<FittedFretboardNote> a, List<FittedFretboardNote> b) {
+  for (var i = 0; i < a.length; i++) {
+    if (a[i].noteId != b[i].noteId ||
+        a[i].displayedMidiNote != b[i].displayedMidiNote ||
+        a[i].position.stringIndex != b[i].position.stringIndex ||
+        a[i].position.fret != b[i].position.fret) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/// The Piano roll scene: the followed lane's notes in a window around the
+/// playhead. The notes layer is keyed to the bar-quantized window, so it
+/// repaints only when the window or the notes change; the playhead is a
+/// separate painter watching the tick, isolated in its own boundary.
+class _PianoRollScene extends ConsumerWidget {
+  const _PianoRollScene({required this.height});
+
+  final double height;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(playAlongRollWindowProvider.select((w) => w.start));
+    final window = ref.read(playAlongRollWindowProvider);
+    // Watched, not read: switching the followed lane at a standstill must
+    // redraw the roll on the new lane's notes right away.
+    final timeline = ref.watch(playAlongMelodyTimelineProvider);
+    final notes = [
+      for (final note in timeline)
+        if (note.endTick > window.start && note.startTick < window.end) note,
+    ];
+    int low = 72;
+    int high = 60;
+    for (final note in notes) {
+      low = math.min(low, note.midiNote);
+      high = math.max(high, note.midiNote);
+    }
+    if (notes.isEmpty) {
+      low = 60;
+      high = 72;
+    }
+    return SizedBox(
+      key: const Key('playAlongPianoRoll'),
+      height: height,
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: RepaintBoundary(
+              child: CustomPaint(
+                painter: _PlayAlongRollPainter(
+                  notes: notes,
+                  windowStart: window.start,
+                  windowEnd: window.end,
+                  low: low - 1,
+                  high: high + 1,
+                  palette: StudioPalette.of(context),
+                ),
+                child: const SizedBox.expand(),
+              ),
+            ),
+          ),
+          Positioned.fill(
+            child: _PlayAlongRollPlayhead(
+              windowStart: window.start,
+              windowEnd: window.end,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The rolling window's notes, bar lines and pitch rows.
+class _PlayAlongRollPainter extends CustomPainter {
+  _PlayAlongRollPainter({
+    required this.notes,
+    required this.windowStart,
+    required this.windowEnd,
+    required this.low,
+    required this.high,
+    required this.palette,
+  });
+
+  final List<PlayAlongNote> notes;
+  final int windowStart;
+  final int windowEnd;
+  final int low;
+  final int high;
+  final StudioPalette palette;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty || windowEnd <= windowStart) return;
+    final span = windowEnd - windowStart;
+    double xOf(int tick) => (tick - windowStart) / span * size.width;
+    final barPaint = Paint()
+      ..color = palette.glassBorder.withValues(alpha: 0.55)
+      ..strokeWidth = 1;
+    // Bar lines every quarter of the window (the provider's window is
+    // four bars by construction).
+    for (var i = 1; i < 4; i++) {
+      final x = size.width * i / 4;
+      canvas.drawLine(Offset(x, 0), Offset(x, size.height), barPaint);
+    }
+    final range = math.max(1, high - low + 1);
+    final rowHeight = size.height / range;
+    final noteHeight = math.min(5.0, math.max(2.0, rowHeight * 0.75));
+    final paint = Paint()..color = palette.teal.withValues(alpha: 0.85);
+    for (final note in notes) {
+      final x = xOf(math.max(note.startTick, windowStart));
+      final right = xOf(math.min(note.endTick, windowEnd));
+      if (right <= x) continue;
+      final y = (high - note.midiNote + 0.5) * rowHeight - noteHeight / 2;
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTRB(x, y, right, y + noteHeight),
+          const Radius.circular(1),
+        ),
+        paint,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _PlayAlongRollPainter oldDelegate) =>
+      oldDelegate.windowStart != windowStart ||
+      oldDelegate.windowEnd != windowEnd ||
+      oldDelegate.low != low ||
+      oldDelegate.high != high ||
+      oldDelegate.palette != palette ||
+      !_sameRollNotes(oldDelegate.notes, notes);
+}
+
+bool _sameRollNotes(List<PlayAlongNote> a, List<PlayAlongNote> b) {
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i].noteId != b[i].noteId ||
+        a[i].startTick != b[i].startTick ||
+        a[i].endTick != b[i].endTick ||
+        a[i].midiNote != b[i].midiNote) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/// The Piano roll playhead alone: a thin line following the tick, rebuilt
+/// per tick without touching the notes layer.
+class _PlayAlongRollPlayhead extends ConsumerWidget {
+  const _PlayAlongRollPlayhead({
+    required this.windowStart,
+    required this.windowEnd,
+  });
+
+  final int windowStart;
+  final int windowEnd;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final tick = ref.watch(playAlongTickProvider);
+    return RepaintBoundary(
+      child: CustomPaint(
+        painter: _PlayAlongRollPlayheadPainter(
+          tick: tick,
+          windowStart: windowStart,
+          windowEnd: windowEnd,
+          palette: StudioPalette.of(context),
+        ),
+        child: const SizedBox.expand(),
+      ),
+    );
+  }
+}
+
+class _PlayAlongRollPlayheadPainter extends CustomPainter {
+  _PlayAlongRollPlayheadPainter({
+    required this.tick,
+    required this.windowStart,
+    required this.windowEnd,
+    required this.palette,
+  });
+
+  final int tick;
+  final int windowStart;
+  final int windowEnd;
+  final StudioPalette palette;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty || windowEnd <= windowStart) return;
+    final fraction = ((tick - windowStart) / (windowEnd - windowStart)).clamp(
+      0.0,
+      1.0,
+    );
+    final x = fraction * size.width;
+    final paint = Paint()
+      ..color = palette.sky
+      ..strokeWidth = 2;
+    canvas.drawLine(Offset(x, 0), Offset(x, size.height), paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _PlayAlongRollPlayheadPainter oldDelegate) =>
+      oldDelegate.tick != tick ||
+      oldDelegate.windowStart != windowStart ||
+      oldDelegate.windowEnd != windowEnd ||
+      oldDelegate.palette != palette;
+}
+
+/// The Drum scene: the pattern of the block holding the tick as a compact
+/// read-only step grid, tiled by its modulo column when the block is
+/// longer than the pattern. Only the pattern bar holding the current
+/// column is built (a whole-section imported pattern would otherwise be
+/// thousands of cells wide and the column would leave the screen), so the
+/// grid stays short and the column always visible, like the Piano roll
+/// window. Outside every followed-lane block it shows an empty state; no
+/// cell tap changes anything.
+class _DrumScene extends ConsumerWidget {
+  const _DrumScene({required this.height});
+
+  final double height;
+
+  /// Compact lane names for the narrow label column; the editor's full
+  /// names (`drumLaneLabels`) do not fit beside a full bar of steps.
+  static const _shortLaneLabels = <DrumLaneId, String>{
+    DrumLaneId.kick: 'Kick',
+    DrumLaneId.snare: 'Snr',
+    DrumLaneId.closedHiHat: 'ClHH',
+    DrumLaneId.openHiHat: 'OpHH',
+    DrumLaneId.clap: 'Clap',
+    DrumLaneId.lowTom: 'LTom',
+    DrumLaneId.highTom: 'HTom',
+    DrumLaneId.crash: 'Crash',
+  };
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final palette = StudioPalette.of(context);
+    final measureTicks = ref.watch(
+      songwriterProvider.select((p) => p.config.measureTicks),
+    );
+    final measure = measureTicks <= 0 ? 16 : measureTicks;
+    // Rebuild on the pattern object itself (an edited pattern redraws) and
+    // on the bar holding the column (the visible window), not per tick.
+    ref.watch(
+      playAlongDrumSequencerStateProvider.select(
+        (s) => (s.pattern, s.column == null ? null : s.column! ~/ measure),
+      ),
+    );
+    final state = ref.read(playAlongDrumSequencerStateProvider);
+    final pattern = state.pattern;
+    if (pattern == null || pattern.lengthTicks <= 0) {
+      return SizedBox(
+        key: const Key('playAlongDrumEmpty'),
+        height: height,
+        child: Center(
+          child: Text(
+            'No beats here',
+            style: TextStyle(color: palette.textMuted, fontSize: 13),
+          ),
+        ),
+      );
+    }
+    final beatTicks = ref.watch(
+      songwriterProvider.select((p) => p.config.ticksPerBeat),
+    );
+    const labelWidth = 44.0;
+    const gap = 2.0;
+    const headerHeight = 16.0;
+    final rows = pattern.lanes.isEmpty ? 1 : pattern.lanes.length;
+    // The scene grows to keep every lane readable; the panel's height is a
+    // preference, not airmail for the grid to overflow.
+    final sceneHeight = math.max(height, headerHeight + rows * (12 + gap));
+    final cell = (((sceneHeight - headerHeight) / rows) - gap).clamp(8.0, 24.0);
+    final column = state.column;
+    final windowStart = column == null ? 0 : (column ~/ measure) * measure;
+    final windowEnd = math.min(windowStart + measure, pattern.lengthTicks);
+    final visibleSteps = math.max(0, windowEnd - windowStart);
+    return SizedBox(
+      key: const Key('playAlongDrumSequencer'),
+      height: sceneHeight,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          // One bar, sized to the available width (capped steps, centered
+          // when there is room to spare): every step of the bar is on
+          // screen, with no hidden horizontal scroll.
+          final pitch = visibleSteps <= 0
+              ? 0.0
+              : math.min(
+                  44.0,
+                  (constraints.maxWidth - labelWidth) / visibleSteps,
+                );
+          final cellWidth = math.max(0.0, pitch - gap);
+          final totalWidth = labelWidth + visibleSteps * pitch;
+          return Align(
+            alignment: Alignment.center,
+            child: SizedBox(
+              width: totalWidth,
+              height: sceneHeight,
+              child: Stack(
+                children: [
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(
+                        height: headerHeight,
+                        child: Row(
+                          children: [
+                            const SizedBox(width: labelWidth),
+                            for (var i = 0; i < visibleSteps; i++) ...[
+                              if (i > 0) const SizedBox(width: gap),
+                              SizedBox(
+                                width: cellWidth,
+                                child:
+                                    beatTicks > 0 &&
+                                        (windowStart + i) % beatTicks == 0
+                                    ? Center(
+                                        child: Text(
+                                          '${(windowStart + i) ~/ beatTicks + 1}',
+                                          style: TextStyle(
+                                            color: palette.textMuted,
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      )
+                                    : null,
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                      for (final lane in pattern.lanes)
+                        SizedBox(
+                          height: cell + gap,
+                          child: Row(
+                            children: [
+                              SizedBox(
+                                width: labelWidth,
+                                child: Text(
+                                  _shortLaneLabels[lane.laneId] ??
+                                      lane.laneId.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: palette.textSecondary,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                              for (var i = 0; i < visibleSteps; i++) ...[
+                                if (i > 0) const SizedBox(width: gap),
+                                () {
+                                  final t = windowStart + i;
+                                  final active = lane.activeTicks.contains(t);
+                                  final downbeat =
+                                      beatTicks > 0 && t % beatTicks == 0;
+                                  return Semantics(
+                                    label:
+                                        '${lane.laneId.name} step ${t + 1}'
+                                        '${active ? ', on' : ''}',
+                                    toggled: active,
+                                    child: Container(
+                                      width: cellWidth,
+                                      height: cell,
+                                      decoration: BoxDecoration(
+                                        color: active
+                                            ? palette.teal.withValues(
+                                                alpha: 0.9,
+                                              )
+                                            : Colors.white.withValues(
+                                                alpha: downbeat ? 0.08 : 0.04,
+                                              ),
+                                        borderRadius: BorderRadius.circular(3),
+                                        border: Border.all(
+                                          color: active
+                                              ? palette.teal
+                                              : palette.glassBorder,
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                }(),
+                              ],
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                  _DrumColumnOverlay(
+                    labelWidth: labelWidth,
+                    cellWidth: cellWidth,
+                    gap: gap,
+                    windowStart: windowStart,
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// The sequencer's current column, isolated like the Piano roll playhead:
+/// only this overlay rebuilds as the column advances.
+class _DrumColumnOverlay extends ConsumerWidget {
+  const _DrumColumnOverlay({
+    required this.labelWidth,
+    required this.cellWidth,
+    required this.gap,
+    required this.windowStart,
+  });
+
+  final double labelWidth;
+  final double cellWidth;
+  final double gap;
+
+  /// First pattern tick of the visible bar window.
+  final int windowStart;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final palette = StudioPalette.of(context);
+    final column = ref.watch(
+      playAlongDrumSequencerStateProvider.select((s) => s.column),
+    );
+    if (column == null) return const SizedBox.shrink();
+    return Positioned(
+      left: labelWidth + (column - windowStart) * (cellWidth + gap) - gap / 2,
+      top: 0,
+      bottom: 0,
+      width: cellWidth + gap,
+      child: IgnorePointer(
+        child: RepaintBoundary(
+          child: Container(
+            key: const Key('playAlongDrumColumn'),
+            decoration: BoxDecoration(
+              color: palette.sky.withValues(alpha: 0.16),
+              border: Border(
+                left: BorderSide(color: palette.sky, width: 1.5),
+                right: BorderSide(color: palette.sky, width: 1.5),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// Count-in, practice tempo, section loop and chord mute as four equal
 /// toggles, each 44px tall.
 class PracticeControls extends ConsumerWidget {
@@ -1024,40 +2151,58 @@ class _PracticeToggle extends StatelessWidget {
   }
 }
 
-/// Picks the Harmony lane play along follows, by its position in each
-/// section; sections without it follow their primary lane.
+/// Picks the lane play along follows, by kind and position in each
+/// section; sections without that position follow their first lane of the
+/// kind.
 class PlayAlongLaneSelector extends ConsumerWidget {
   const PlayAlongLaneSelector({super.key});
 
-  static String _label(PlayAlongLaneOption option) => [
+  static String _label(PlayAlongFollowOption option) => [
     option.label,
     if (option.instrument case final instrument?)
       instrument == HarmonyLaneInstrument.piano ? 'Piano' : 'Fretboard',
   ].join(' · ');
 
+  static IconData _icon(PlayAlongFollowOption option) => switch (option.kind) {
+    SongLaneKind.melody => Icons.piano,
+    SongLaneKind.drum => Icons.queue_music,
+    SongLaneKind.guitarStrum => Icons.graphic_eq,
+    _ =>
+      option.instrument == HarmonyLaneInstrument.piano
+          ? Icons.piano
+          : Icons.music_note,
+  };
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final palette = StudioPalette.of(context);
-    final options = ref.watch(playAlongLaneOptionsProvider);
-    final chosen = ref.watch(
-      songwriterPracticeProvider.select((p) => p.harmonyLaneIndex),
+    final options = ref.watch(playAlongFollowOptionsProvider);
+    final effectiveKind = ref.watch(playAlongEffectiveKindProvider);
+    final chosenIndex = ref.watch(
+      songwriterPracticeProvider.select((p) => p.followedLaneIndex),
     );
     final current =
-        options.where((option) => option.index == chosen).firstOrNull ??
+        options
+            .where(
+              (option) =>
+                  option.kind == effectiveKind && option.index == chosenIndex,
+            )
+            .firstOrNull ??
+        options.where((option) => option.kind == effectiveKind).firstOrNull ??
         options.firstOrNull;
     if (current == null) return const SizedBox.shrink();
-    return PopupMenuButton<int>(
+    return PopupMenuButton<(SongLaneKind, int)>(
       key: const Key('playAlongLane'),
       tooltip: 'Lane to play along with',
-      initialValue: current.index,
-      onSelected: ref
+      initialValue: (current.kind, current.index),
+      onSelected: (selection) => ref
           .read(songwriterPracticeProvider.notifier)
-          .setHarmonyLaneIndex,
+          .setFollowedLane(selection.$1, selection.$2),
       itemBuilder: (context) => [
         for (final option in options)
           PopupMenuItem(
-            key: Key('playAlongLane_${option.index}'),
-            value: option.index,
+            key: Key('playAlongLane_${option.kind.name}_${option.index}'),
+            value: (option.kind, option.index),
             child: Text(_label(option)),
           ),
       ],
@@ -1075,18 +2220,84 @@ class PlayAlongLaneSelector extends ConsumerWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(
-                current.instrument == HarmonyLaneInstrument.piano
-                    ? Icons.piano
-                    : Icons.music_note,
-                size: 16,
-                color: palette.sky,
-              ),
+              Icon(_icon(current), size: 16, color: palette.sky),
               const SizedBox(width: 6),
               Flexible(
                 child: Text(
                   _label(current),
                   key: const Key('playAlongLaneLabel'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: palette.textPrimary,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              Icon(Icons.arrow_drop_down, size: 18, color: palette.textMuted),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Picks the view of the followed lane: Piano, Fretboard or Piano roll
+/// for a Melody lane. Absent for the fixed views (Harmony, Guitar Strum
+/// and the Drum sequencer, which has a single view). Session-only.
+class PlayAlongViewSelector extends ConsumerWidget {
+  const PlayAlongViewSelector({super.key});
+
+  static String _label(PlayAlongView view) => switch (view) {
+    PlayAlongView.piano => 'Piano',
+    PlayAlongView.fretboard => 'Fretboard',
+    PlayAlongView.pianoRoll => 'Piano roll',
+    PlayAlongView.sequencer => 'Sequencer',
+  };
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final palette = StudioPalette.of(context);
+    final kind =
+        ref.watch(playAlongEffectiveKindProvider) ?? SongLaneKind.harmony;
+    final views = playAlongViewsForKind(kind);
+    if (views.length < 2) return const SizedBox.shrink();
+    final current = ref.watch(playAlongEffectiveViewProvider);
+    return PopupMenuButton<PlayAlongView>(
+      key: const Key('playAlongView'),
+      tooltip: 'View',
+      initialValue: current,
+      onSelected: ref.read(songwriterPracticeProvider.notifier).setFollowedView,
+      itemBuilder: (context) => [
+        for (final view in views)
+          PopupMenuItem(
+            key: Key('playAlongView_${view.name}'),
+            value: view,
+            child: Text(_label(view)),
+          ),
+      ],
+      child: Semantics(
+        button: true,
+        label: 'View: ${_label(current)}',
+        excludeSemantics: true,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 44, maxWidth: 210),
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: palette.glassBorder),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.visibility, size: 16, color: palette.sky),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  'View · ${_label(current)}',
+                  key: const Key('playAlongViewLabel'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(

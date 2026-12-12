@@ -408,13 +408,25 @@ keep the current section in view. Press play/stop from the Writer header.
 ### Play along
 
 **Play along** opens a panel under the Writer header that follows playback on
-a Harmony lane's instrument, so you can play the chords yourself. It follows
-each section's primary Harmony lane; when the project has more than one
-Harmony lane, a **Lane** menu (`Harmony · Fretboard`, `Keys · Piano`…) in the
-panel's title row — and in full screen — picks which one to follow, by its
-position in each section. A section without that lane follows its primary
-one. The choice lasts for the session and never changes the project. It is a button beside Help in the header and an entry in the
-Writer menu; a narrow phone or a landscape phone has only the menu entry.
+the lane you pick, so you can play along with it — its chords, its notes or
+its beats. When the project offers more than one lane to follow, a **Lane**
+menu in the panel — and in full screen — picks which one: a Melody, Drum,
+Harmony or Guitar Strum lane, by its kind and its position among that kind's
+lanes in each section (`Lead`, `Beat`, `Harmony · Fretboard`, `Keys ·
+Piano`, `Guitar strum`…). Voicing (Save) lanes are never followed on their
+own — they already sound through their Harmony lane — and Audio lanes have
+no view. A section without the chosen position follows its first lane of
+that kind. When the project has no lane of the chosen kind at all (a MIDI
+import has no Harmony lane), the panel follows the first available kind —
+Melody, then Drum, then Harmony, then an anchored Guitar Strum — without
+rewriting your choice. A **View** menu beside it picks how a Melody
+lane is drawn — **Piano**, **Fretboard** or **Piano roll**; a Drum lane has
+the fixed sequencer view, and Harmony and Guitar Strum lanes keep their
+chord view. The lane and view choices last for the session, never change
+the project, and never change the sound: a Melody lane that sounds on piano
+still sounds on piano when viewed on the Fretboard. It is a button beside
+Help in the header and an entry in the Writer menu; a narrow phone or a
+landscape phone has only the menu entry.
 
 - The panel is a flat band across the Writer. **Now** shows the chord being
   played large, with its Roman numeral and the shape the bar plays (as in
@@ -426,7 +438,23 @@ Writer menu; a narrow phone or a landscape phone has only the menu entry.
   of imported bars change on their own beats. Stopped, the panel shows the
   chord Play will start on. When a tile is much wider than its diagram (a
   tablet), the diagram sits beside the name.
-- The title names the section and, when it repeats, the pass (`Verse 2/2`).
+- A followed **Melody** lane is drawn in the chosen **View**: on **Piano**,
+  the notes sounding now light up on a keyboard ranged to the lane's notes
+  in the current section pass (your Piano range is untouched); on
+  **Fretboard**, the same notes as guitar fingerings — saved Guitar Pro
+  positions win, the others are calculated, and notes outside the guitar's
+  range are folded by octaves and named under the board (for example `2
+  notes -1 octave`), counting only the notes sounding at that moment; on
+  **Piano roll**, the lane's notes in a window from one bar before the
+  playhead to three bars after it.
+- A followed **Drum** lane shows its block's pattern as a read-only step
+  sequencer: the current column advances with playback (wrapping when the
+  pattern is shorter than the block), nothing is edited from the panel, and
+  outside the lane's blocks the panel says there are no beats. Stopped, it
+  shows the pattern of the block holding the tick Play will start from.
+- The title names the section and, when it repeats, the pass (`Verse 2/2`),
+  taken from the playhead tick itself, so it also reads in a silent bar or
+  in a project without a Harmony lane.
 - **Full screen** shows the same chords as large as the screen allows — side by
   side in landscape, stacked in portrait — under the section name and the bar
   position, with a large **Play/Stop** button and the practice options.
@@ -459,11 +487,13 @@ slots, the sounding slot, beat labels) and
 `lib/features/songwriter/songwriter_split_bar.dart` (the split cell and the
 beat strip shared with the preview and play along).
 
-**Code:** `lib/schema/rules/songwriter_play_along_rules.dart` (chord timeline,
-loop jumps, practice tempo, chord mute), `lib/store/songwriter_practice_store.dart`
-(the options), the count-in and loop in `startPlayback`
-(`lib/store/songwriter_playback_store.dart`), and the panel and full screen in
-`lib/features/songwriter/songwriter_play_along.dart`.
+**Code:** `lib/schema/rules/songwriter_play_along_rules.dart` (chord
+timeline, lane and view choices, loop jumps, practice tempo, chord mute),
+`lib/schema/rules/songwriter_play_along_notes_rules.dart` (per-lane note
+and drum timelines and the fretboard fingering fit),
+`lib/store/songwriter_practice_store.dart` (the options), the count-in and
+loop in `startPlayback` (`lib/store/songwriter_playback_store.dart`), and
+the panel and full screen in `lib/features/songwriter/songwriter_play_along.dart`.
 
 ### Melody length, naming, reuse, and instrument performance
 
