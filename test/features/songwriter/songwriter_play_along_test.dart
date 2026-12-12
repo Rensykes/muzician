@@ -410,8 +410,9 @@ void main() {
     );
   });
 
-  testWidgets('menu triggers are filled surfaces with icon, value and '
-      'chevron', (tester) async {
+  testWidgets('menu triggers are text-only with icon, value and chevron', (
+    tester,
+  ) async {
     final (container, _) = await _pump(tester);
     container.read(songwriterPracticeProvider.notifier).setOpen(true);
     await tester.pumpAndSettle();
@@ -419,18 +420,23 @@ void main() {
     void checkTrigger(String key) {
       final finder = find.byKey(Key(key));
       expect(finder, findsOneWidget, reason: key);
+      // Hit area stays >= 44px even though nothing is drawn around it.
       expect(
         tester.getSize(finder).height,
         greaterThanOrEqualTo(44),
         reason: key,
       );
-      final surface = tester
-          .widgetList<Material>(
-            find.descendant(of: finder, matching: find.byType(Material)),
-          )
-          .single;
-      expect(surface.color, isNotNull, reason: key);
-      expect(surface.color, isNot(Colors.transparent), reason: key);
+      // Variant A: no boxed surface on the trigger at all.
+      expect(
+        find.descendant(of: finder, matching: find.byType(Material)),
+        findsNothing,
+        reason: '$key must not carry a Material surface',
+      );
+      expect(
+        find.descendant(of: finder, matching: find.byType(Container)),
+        findsNothing,
+        reason: '$key must not carry a decorated container',
+      );
       expect(
         find.descendant(
           of: finder,
@@ -470,6 +476,23 @@ void main() {
       ),
       findsOneWidget,
     );
+    // The full zone text is on the tooltip (the trigger may ellipsize).
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('practiceLoopSection')),
+        matching: find.byWidgetPredicate(
+          (w) => w is Tooltip && (w.message?.contains('Whole song') ?? false),
+        ),
+      ),
+      findsOneWidget,
+    );
+
+    // Behaviour is unchanged: the tempo menu still opens and selects.
+    await tester.tap(find.byKey(const Key('practiceTempo')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('practiceTempo_75')));
+    await tester.pumpAndSettle();
+    expect(container.read(songwriterPracticeProvider).tempoPercent, 75);
     expect(tester.takeException(), isNull);
   });
 
