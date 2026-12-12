@@ -453,3 +453,49 @@ int _instrumentCentre2(FretboardState state, int midiNote) {
     position: FretboardNotePosition(stringIndex: 0, fret: state.capo),
   );
 }
+
+/// The fret window a fretboard diagram shows for the fretted notes
+/// sounding now: the first column is fret `capo + 1` (immediately right of
+/// the nut at the capo), never the capo fret itself, so counting columns
+/// from the nut always lands on the physical fret. [previous] is kept
+/// while every sounding fret stays inside it and it is still valid under
+/// [capo]/[numFrets]; otherwise the window re-forms around the sounding
+/// frets (±3, at least five columns wide, widened toward higher frets
+/// first and only then back toward `capo + 1`). A window that grew for a
+/// wide chord is not shrunk again when the chord passes.
+({int start, int end}) playAlongFretboardWindow({
+  required int capo,
+  required int numFrets,
+  required Iterable<int> frettedFrets,
+  ({int start, int end})? previous,
+}) {
+  final firstFret = capo + 1;
+  final frets = [
+    for (final fret in frettedFrets)
+      if (fret > capo) fret,
+  ];
+  if (previous != null &&
+      previous.start > capo &&
+      previous.end <= numFrets &&
+      frets.every((fret) => fret >= previous.start && fret <= previous.end)) {
+    return previous;
+  }
+  final lo = frets.isEmpty ? firstFret : frets.reduce(math.min);
+  final hi = frets.isEmpty ? firstFret : frets.reduce(math.max);
+  var start = math.max(firstFret, lo - 3);
+  var end = math.min(numFrets, hi + 3);
+  while (end - start + 1 < 5 && end < numFrets) {
+    end++;
+  }
+  while (end - start + 1 < 5 && start > firstFret) {
+    start--;
+  }
+  if (end < start) end = start;
+  return (start: start, end: end);
+}
+
+/// The 0-based column of [fret] in a window starting at [windowStart]:
+/// column 0 is the first fret right of the nut, so a note at fret
+/// `windowStart` sits immediately right of the nut.
+int playAlongFretboardColumn({required int fret, required int windowStart}) =>
+    fret - windowStart;

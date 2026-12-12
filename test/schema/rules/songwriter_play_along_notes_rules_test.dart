@@ -682,4 +682,64 @@ void main() {
       expect(_fitted(second), _fitted(first));
     });
   });
+
+  group('fretboard window mapping', () {
+    test('capo 0: fret 1 is the first column right of the nut', () {
+      final window = playAlongFretboardWindow(
+        capo: 0,
+        numFrets: 24,
+        frettedFrets: const [1],
+      );
+
+      expect(window.start, 1);
+      expect(playAlongFretboardColumn(fret: 1, windowStart: window.start), 0);
+      expect(playAlongFretboardColumn(fret: 5, windowStart: window.start), 4);
+    });
+
+    test('capo 3: fret 4 is the first column right of the capo', () {
+      final window = playAlongFretboardWindow(
+        capo: 3,
+        numFrets: 24,
+        frettedFrets: const [4],
+      );
+
+      expect(window.start, 4);
+      expect(playAlongFretboardColumn(fret: 4, windowStart: window.start), 0);
+    });
+
+    test('a still-valid window is kept while notes stay inside it', () {
+      final window = playAlongFretboardWindow(
+        capo: 0,
+        numFrets: 24,
+        frettedFrets: const [15],
+        previous: (start: 10, end: 20),
+      );
+
+      expect(window, (start: 10, end: 20));
+    });
+
+    test('a window starting at the capo is recomputed, never kept', () {
+      final window = playAlongFretboardWindow(
+        capo: 0,
+        numFrets: 24,
+        frettedFrets: const [1],
+        previous: (start: 0, end: 10),
+      );
+
+      expect(window.start, greaterThan(0));
+      expect(playAlongFretboardColumn(fret: 1, windowStart: window.start), 0);
+    });
+
+    test('a capo raised past the old window start re-forms the window', () {
+      final window = playAlongFretboardWindow(
+        capo: 2,
+        numFrets: 24,
+        frettedFrets: const [5],
+        previous: (start: 1, end: 8),
+      );
+
+      expect(window.start, greaterThanOrEqualTo(3));
+      expect(window.start, lessThanOrEqualTo(5));
+    });
+  });
 }

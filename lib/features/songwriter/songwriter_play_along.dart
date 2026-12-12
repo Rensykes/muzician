@@ -32,7 +32,6 @@ import '../../schema/rules/fretboard_rules.dart' show tunings;
 import '../../schema/rules/piano_rules.dart' show pianoRanges;
 import '../../store/piano_store.dart';
 import '../../utils/note_utils.dart' as note_utils;
-import '../instrument_shared/scaled_instrument_board.dart';
 import '../piano/piano_keyboard.dart';
 import 'songwriter_chord_preview.dart';
 import 'songwriter_split_bar.dart';
@@ -197,20 +196,23 @@ final playAlongSoundingNotesProvider =
 /// the (comparatively expensive) fit runs on arrangement or tuning
 /// changes, not per tick; the sounding provider below only looks notes up.
 final playAlongFittedPatternsProvider =
-    Provider<Map<String, List<FittedFretboardNote>>>((ref) {
+    Provider<Map<String, Map<String, FittedFretboardNote>>>((ref) {
       final project = ref.watch(songwriterProvider);
       final fretboard = ref.watch(fretboardProvider);
       return {
         for (final pattern in project.melodyPatterns)
-          pattern.id: fitFretboardPositions(
-            pattern: pattern,
-            savedPositions:
-                project
-                    .melodyPerformancesByPatternId[pattern.id]
-                    ?.fretboardPositionsByNoteId ??
-                const {},
-            state: fretboard,
-          ),
+          pattern.id: {
+            for (final note in fitFretboardPositions(
+              pattern: pattern,
+              savedPositions:
+                  project
+                      .melodyPerformancesByPatternId[pattern.id]
+                      ?.fretboardPositionsByNoteId ??
+                  const {},
+              state: fretboard,
+            ))
+              note.noteId: note,
+          },
       };
     });
 
@@ -225,9 +227,7 @@ final playAlongFittedNotesProvider =
       final fittedByPattern = ref.watch(playAlongFittedPatternsProvider);
       final fitted = <FittedFretboardNote>[];
       for (final note in sounding.notes) {
-        final all = fittedByPattern[note.patternId];
-        if (all == null) continue;
-        final match = all.where((f) => f.noteId == note.noteId).firstOrNull;
+        final match = fittedByPattern[note.patternId]?[note.noteId];
         if (match != null) fitted.add(match);
       }
       final counts = <int, int>{};
@@ -252,7 +252,11 @@ final playAlongFittedNotesProvider =
             ].join(', ');
       return (
         fitted: fitted,
-        signature: sounding.signature,
+        // Positions included: moving only a saved fingering (same pitch)
+        // must still redraw the scene.
+        signature:
+            '${sounding.signature}|'
+            '${[for (final note in fitted) '${note.noteId}:${note.position.stringIndex}/${note.position.fret}'].join(',')}',
         transposed: transposed,
       );
     });
@@ -1214,10 +1218,12 @@ class _CountInOverlay extends ConsumerWidget {
 
 /// The Piano scene: the followed Melody lane's sounding notes on a
 /// controlled keyboard over the local range of the current section pass.
-/// The keyboard is scaled to the scene's full width and height centered,
-/// with its natural key width as the unscaled size, so no key label is
-/// clipped by the keyboard's own horizontal scroll. Rebuilds when the
-/// sounding set (or its range) changes, not per tick.
+/// The keyboard fills the scene width by scaling horizontally only, at
+/// its natural height, so keys keep their proportions vertically and no
+/// key label is clipped by the keyboard's own horizontal scroll (the
+/// board is laid out at its natural width, so the scroll viewport already
+/// contains every key). Rebuilds when the sounding set (or its range)
+/// changes, not per tick.
 class _PianoScene extends ConsumerWidget {
   const _PianoScene({required this.height});
 
@@ -1239,29 +1245,29 @@ class _PianoScene extends ConsumerWidget {
       if (!const {1, 3, 6, 8, 10}.contains(midi % 12)) whiteCount++;
     }
     final naturalWidth = math.max(1, whiteCount) * _whiteKeyWidth;
+    // Natural keyboard height at minimum: a horizontal-only scale keeps
+    // the keys' proportions instead of squashing them into the scene.
+    final sceneHeight = math.max(height, pianoKeyboardHeight);
     return SizedBox(
       key: const Key('playAlongPianoScene'),
-      height: height,
+      height: sceneHeight,
       child: LayoutBuilder(
-        // Tighten to the scene size first: with loose width the fitted
-        // board would shrink-wrap the natural key width instead of
-        // filling the scene.
-        builder: (context, constraints) => SizedBox(
-          width: constraints.maxWidth,
-          height: constraints.maxHeight,
-          child: ScaledInstrumentBoard(
-            // The board is laid out at its natural key width and painted
-            // scaled to fill the scene: every key of the local range fits,
-            // labels included, at any scene width.
-            scale: constraints.maxWidth / naturalWidth,
-            baseHeight: pianoKeyboardHeight,
-            child: PianoKeyboard(
-              hideToolbar: true,
-              controlledMidiNotes: {
-                for (final note in sounding.notes) note.midiNote,
-              },
-              controlledRangeStartMidi: range?.start,
-              controlledRangeEndMidi: range?.end,
+        builder: (context, constraints) => Align(
+          alignment: Alignment.centerLeft,
+          child: Transform.scale(
+            scaleX: constraints.maxWidth / naturalWidth,
+            alignment: Alignment.centerLeft,
+            child: SizedBox(
+              width: naturalWidth,
+              height: pianoKeyboardHeight,
+              child: PianoKeyboard(
+                hideToolbar: true,
+                controlledMidiNotes: {
+                  for (final note in sounding.notes) note.midiNote,
+                },
+                controlledRangeStartMidi: range?.start,
+                controlledRangeEndMidi: range?.end,
+              ),
             ),
           ),
         ),
@@ -1302,26 +1308,13 @@ class _FretboardSceneState extends ConsumerState<_FretboardScene> {
       for (final note in state.fitted)
         if (note.position.fret > capo) note.position.fret,
     ];
-    var window = _window;
-    bool outside(int fret) =>
-        window == null || fret < window.start || fret > window.end;
-    if (window == null ||
-        fretted.any(outside) ||
-        window.start < capo ||
-        window.end > numFrets) {
-      final lo = fretted.isEmpty ? capo : fretted.reduce(math.min);
-      final hi = fretted.isEmpty ? capo : fretted.reduce(math.max);
-      var start = math.max(capo, lo - 3);
-      var end = math.min(numFrets, hi + 3);
-      while (end - start + 1 < 5 && end < numFrets) {
-        end++;
-      }
-      while (end - start + 1 < 5 && start > capo) {
-        start--;
-      }
-      window = (start: start, end: end);
-      _window = window;
-    }
+    final window = playAlongFretboardWindow(
+      capo: capo,
+      numFrets: numFrets,
+      frettedFrets: fretted,
+      previous: _window,
+    );
+    _window = window;
     final tuning = tunings[fretboard.currentTuning];
     return SizedBox(
       key: const Key('playAlongFretboardScene'),
@@ -1361,7 +1354,13 @@ class _FretboardSceneState extends ConsumerState<_FretboardScene> {
                 capo: capo,
                 stringNotes: [
                   if (tuning != null)
-                    for (final string in tuning.strings) string.note,
+                    for (final string in tuning.strings)
+                      note_utils.formatRootChoiceLabel(
+                        note_utils.chromaticNotes[((string.midiNote % 12) +
+                                12) %
+                            12],
+                        spelling: spelling,
+                      ),
                 ],
                 palette: palette,
               ),
@@ -1377,7 +1376,9 @@ class _FretboardSceneState extends ConsumerState<_FretboardScene> {
 /// The fretboard window: string labels, the open-string column when an
 /// open note sounds, fret columns with numbers, and the sounding notes as
 /// labelled markers. Repaints when the fitted set, window or palette
-/// changes.
+/// changes. The window never shrinks back after a wide chord has widened
+/// it (that hysteresis lives in `playAlongFretboardWindow`); it only
+/// re-forms when a sounding note would fall outside it.
 class _PlayAlongFretboardPainter extends CustomPainter {
   _PlayAlongFretboardPainter({
     required this.fitted,
@@ -1446,7 +1447,7 @@ class _PlayAlongFretboardPainter extends CustomPainter {
     }
     for (var c = 0; c <= columns; c++) {
       final x = boardLeft + c * colWidth;
-      final isNut = c == 0 && windowStart == capo;
+      final isNut = c == 0 && windowStart == capo + 1;
       canvas.drawLine(
         Offset(x, 0),
         Offset(x, boardHeight),
@@ -1457,11 +1458,12 @@ class _PlayAlongFretboardPainter extends CustomPainter {
             : fretPaint,
       );
     }
-    if (capo > 0 && windowStart <= capo && capo <= windowEnd) {
+    if (capo > 0 && windowStart == capo + 1) {
+      // Above the nut itself, at the board's left edge.
       _drawText(
         canvas,
         'CAPO $capo',
-        Offset(boardLeft + (capo - windowStart + 0.5) * colWidth, 8),
+        Offset(boardLeft + 26, 8),
         palette.textSecondary,
         9,
       );
@@ -1500,7 +1502,11 @@ class _PlayAlongFretboardPainter extends CustomPainter {
       if (note.position.fret < windowStart || note.position.fret > windowEnd) {
         continue;
       }
-      final x = boardLeft + (note.position.fret - windowStart + 0.5) * colWidth;
+      final column = playAlongFretboardColumn(
+        fret: note.position.fret,
+        windowStart: windowStart,
+      );
+      final x = boardLeft + (column + 0.5) * colWidth;
       canvas.drawCircle(Offset(x, y), radius, markerPaint);
       _drawText(canvas, labels[i], Offset(x, y), palette.dialogBg, 9);
     }

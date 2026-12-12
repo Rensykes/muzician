@@ -6,11 +6,15 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:muzician/features/piano/piano_keyboard.dart';
 import 'package:muzician/features/songwriter/songwriter_screen_sheet.dart';
 import 'package:muzician/models/arrangement_content.dart';
+import 'package:muzician/models/fretboard.dart';
 import 'package:muzician/models/harmony_lane_instrument.dart';
 import 'package:muzician/models/songwriter.dart';
 import 'package:muzician/schema/rules/songwriter_play_along_rules.dart';
+import 'package:muzician/store/fretboard_store.dart';
 import 'package:muzician/store/piano_store.dart';
+import 'package:muzician/store/settings_store.dart';
 import 'package:muzician/store/songwriter_playback_store.dart';
+import 'package:muzician/utils/note_utils.dart' show NoteSpelling;
 import 'package:muzician/store/songwriter_practice_store.dart';
 import 'package:muzician/store/songwriter_store.dart';
 
@@ -19,53 +23,51 @@ class _FakeTransport extends SongwriterPlaybackNotifier {
   void put(SongwriterPlaybackState next) => state = next;
 }
 
-SongwriterProjectSnapshot _melodyProject(List<int> midis) =>
-    SongwriterProjectSnapshot(
-      config: const SongwriterConfig(tempo: 100, beatsPerBar: 4, beatUnit: 4),
-      sections: [
-        SongSection(
-          id: 'verse',
-          label: 'Verse',
-          lengthBars: 2,
-          order: 0,
-          lanes: const [
-            SongLane(
-              id: 'lead',
-              kind: SongLaneKind.melody,
-              order: 0,
-              blocks: [
-                SongBlock(
-                  id: 'mb',
-                  startBar: 0,
-                  spanBars: 2,
-                  patternId: 'lead',
-                ),
-              ],
-            ),
-          ],
-        ),
-      ],
-      melodyPatterns: [
-        NotePattern(
+SongwriterProjectSnapshot _melodyProject(
+  List<int> midis, {
+  Map<String, WriterMelodyPerformance> performances = const {},
+}) => SongwriterProjectSnapshot(
+  config: const SongwriterConfig(tempo: 100, beatsPerBar: 4, beatUnit: 4),
+  melodyPerformancesByPatternId: performances,
+  sections: [
+    SongSection(
+      id: 'verse',
+      label: 'Verse',
+      lengthBars: 2,
+      order: 0,
+      lanes: const [
+        SongLane(
           id: 'lead',
-          name: 'Lead',
-          lengthTicks: 32,
-          notes: [
-            for (var i = 0; i < midis.length; i++)
-              NotePatternNote(
-                id: 'n$i',
-                midiNote: midis[i],
-                startTick: i * 8,
-                durationTicks: 8,
-              ),
+          kind: SongLaneKind.melody,
+          order: 0,
+          blocks: [
+            SongBlock(id: 'mb', startBar: 0, spanBars: 2, patternId: 'lead'),
           ],
-          pitchRangeStart: 0,
-          pitchRangeEnd: 127,
-          snapTicks: 1,
-          highlightedNotes: const [],
         ),
       ],
-    );
+    ),
+  ],
+  melodyPatterns: [
+    NotePattern(
+      id: 'lead',
+      name: 'Lead',
+      lengthTicks: 32,
+      notes: [
+        for (var i = 0; i < midis.length; i++)
+          NotePatternNote(
+            id: 'n$i',
+            midiNote: midis[i],
+            startTick: i * 8,
+            durationTicks: 8,
+          ),
+      ],
+      pitchRangeStart: 0,
+      pitchRangeEnd: 127,
+      snapTicks: 1,
+      highlightedNotes: const [],
+    ),
+  ],
+);
 
 SongwriterProjectSnapshot _drumProject() => SongwriterProjectSnapshot(
   config: const SongwriterConfig(tempo: 100, beatsPerBar: 4, beatUnit: 4),
@@ -698,6 +700,191 @@ void main() {
 
     expect(find.text('Snr'), findsOneWidget);
     expect(find.text('Kick'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  dynamic fretboardPainter(WidgetTester tester) =>
+      tester
+              .widget<CustomPaint>(
+                find
+                    .descendant(
+                      of: find.byKey(const Key('playAlongFretboardScene')),
+                      matching: find.byType(CustomPaint),
+                    )
+                    .first,
+              )
+              .painter
+          as dynamic;
+
+  testWidgets('string labels follow the spelling preference', (tester) async {
+    final (container, _) = await _pump(tester, _melodyProject([60, 64]));
+    container
+        .read(songwriterPracticeProvider.notifier)
+        .setFollowedView(PlayAlongView.fretboard);
+    await tester.pumpAndSettle();
+
+    await container
+        .read(settingsProvider.notifier)
+        .setNoteSpelling(NoteSpelling.sharps);
+    container.read(fretboardProvider.notifier).setTuning(TuningName.ebStandard);
+    await tester.pump();
+    expect((fretboardPainter(tester).stringNotes as List).cast<String>(), [
+      'D#',
+      'A#',
+      'F#',
+      'C#',
+      'G#',
+      'D#',
+    ]);
+
+    await container
+        .read(settingsProvider.notifier)
+        .setNoteSpelling(NoteSpelling.flats);
+    container.read(fretboardProvider.notifier).setTuning(TuningName.openD);
+    await tester.pump();
+    expect((fretboardPainter(tester).stringNotes as List).cast<String>(), [
+      'D',
+      'A',
+      'Gb',
+      'D',
+      'A',
+      'D',
+    ]);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the window re-forms at a standstill when the capo rises', (
+    tester,
+  ) async {
+    final (container, transport) = await _pump(tester, _melodyProject([41]));
+    container
+        .read(songwriterPracticeProvider.notifier)
+        .setFollowedView(PlayAlongView.fretboard);
+    _play(tester, transport, 0);
+    await tester.pumpAndSettle();
+
+    // F2 on the low E string at fret 1: first column right of the nut.
+    expect(fretboardPainter(tester).windowStart, 1);
+    expect(fretboardPainter(tester).fitted.single.position.fret, 1);
+
+    // The tick does not move; raising the capo to 2 must still re-form
+    // the window (its old start is at or below the capo).
+    container.read(fretboardProvider.notifier).setCapo(2);
+    await tester.pump();
+    expect(fretboardPainter(tester).windowStart, 3);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a tuning change moves the sounding marker', (tester) async {
+    final (container, transport) = await _pump(tester, _melodyProject([40]));
+    container
+        .read(songwriterPracticeProvider.notifier)
+        .setFollowedView(PlayAlongView.fretboard);
+    _play(tester, transport, 0);
+    await tester.pumpAndSettle();
+    expect(fretboardPainter(tester).fitted.single.position.fret, 0);
+
+    container.read(fretboardProvider.notifier).setTuning(TuningName.dropD);
+    await tester.pump();
+    expect(fretboardPainter(tester).fitted.single.position.fret, 2);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a changed saved position redraws at the same pitch', (
+    tester,
+  ) async {
+    SongwriterProjectSnapshot withSaved(int stringIndex, int fret) =>
+        _melodyProject(
+          [67, 64],
+          performances: {
+            'lead': WriterMelodyPerformance(
+              instrument: HarmonyLaneInstrument.fretboard,
+              fretboardPositionsByNoteId: {
+                'n0': FretboardNotePosition(
+                  stringIndex: stringIndex,
+                  fret: fret,
+                ),
+              },
+            ),
+          },
+        );
+    final (container, transport) = await _pump(tester, withSaved(0, 3));
+    container
+        .read(songwriterPracticeProvider.notifier)
+        .setFollowedView(PlayAlongView.fretboard);
+    _play(tester, transport, 0);
+    await tester.pumpAndSettle();
+
+    var fitted = fretboardPainter(tester).fitted.single;
+    expect((fitted.position.stringIndex, fitted.position.fret), (0, 3));
+
+    await container
+        .read(songwriterProvider.notifier)
+        .loadProject(withSaved(1, 8));
+    _play(tester, transport, 0);
+    await tester.pumpAndSettle();
+
+    fitted = fretboardPainter(tester).fitted.single;
+    expect(fitted.midiNote, 67);
+    expect((fitted.position.stringIndex, fitted.position.fret), (1, 8));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a 6/8 drum pattern windows by its own bar length', (
+    tester,
+  ) async {
+    final project = SongwriterProjectSnapshot(
+      config: const SongwriterConfig(tempo: 100, beatsPerBar: 6, beatUnit: 8),
+      sections: const [
+        SongSection(
+          id: 'verse',
+          label: 'Verse',
+          lengthBars: 2,
+          order: 0,
+          lanes: [
+            SongLane(
+              id: 'drums',
+              kind: SongLaneKind.drum,
+              order: 0,
+              blocks: [
+                SongBlock(
+                  id: 'db',
+                  startBar: 0,
+                  spanBars: 2,
+                  patternId: 'beat',
+                ),
+              ],
+            ),
+          ],
+        ),
+      ],
+      drumPatterns: const [
+        DrumPattern(
+          id: 'beat',
+          name: 'beat',
+          lengthTicks: 24,
+          lanes: [
+            DrumLaneSequence(laneId: DrumLaneId.kick, activeTicks: [0, 13]),
+          ],
+        ),
+      ],
+    );
+    final (_, transport) = await _pump(tester, project);
+    // 6/8 bar = 12 ticks; tick 13 is the second step of the second bar.
+    _play(tester, transport, 13);
+    await tester.pump();
+
+    expect(find.byKey(const Key('playAlongDrumSequencer')), findsOneWidget);
+    final panelRect = tester.getRect(find.byKey(const Key('playAlongPanel')));
+    final columnRect = tester.getRect(
+      find.byKey(const Key('playAlongDrumColumn')),
+    );
+    expect(
+      columnRect.center.dx,
+      inInclusiveRange(panelRect.left, panelRect.right),
+    );
+    expect(find.bySemanticsLabel('kick step 14, on'), findsOneWidget);
+    expect(find.bySemanticsLabel('kick step 1, on'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }
