@@ -315,14 +315,14 @@ void main() {
       await tester.tap(find.byKey(Key(key)));
       await tester.pumpAndSettle();
     }
-    await tester.ensureVisible(find.byKey(const Key('practiceTempo')));
+    // Tempo steps down the presets: 100 -> 90 -> 80 -> 75.
+    await tester.ensureVisible(find.byKey(const Key('practiceTempoMinus')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('practiceTempo')));
-    await tester.pumpAndSettle();
-    // The current tempo (100%) is the checked item.
-    expect(find.byIcon(Icons.check), findsOneWidget);
-    await tester.tap(find.byKey(const Key('practiceTempo_75')));
-    await tester.pumpAndSettle();
+    for (var i = 0; i < 3; i++) {
+      await tester.tap(find.byKey(const Key('practiceTempoMinus')));
+      await tester.pump();
+    }
+    expect(container.read(songwriterPracticeProvider).tempoPercent, 75);
 
     // The loop-zone selector appears under the toggles once loop is on;
     // picking a section makes it the loop zone (whole song is checked
@@ -447,21 +447,53 @@ void main() {
       );
     }
 
-    checkTrigger('practiceTempo');
+    // Tempo is the bordered stepper, not a text trigger: same 44px box
+    // language as the toggles (border + radius 8), −/value/+ segments.
+    final tempo = find.byKey(const Key('practiceTempo'));
+    expect(tempo, findsOneWidget);
+    expect(tester.getSize(tempo).height, 44);
+    final box = tester.widget<Container>(tempo).decoration as BoxDecoration?;
+    expect(box, isNotNull);
+    expect(box!.border, isNotNull);
+    expect(box.borderRadius, BorderRadius.circular(8));
     expect(
-      find.descendant(
-        of: find.byKey(const Key('practiceTempo')),
-        matching: find.byIcon(Icons.speed),
-      ),
+      find.descendant(of: tempo, matching: find.byIcon(Icons.remove)),
       findsOneWidget,
     );
     expect(
-      find.descendant(
-        of: find.byKey(const Key('practiceTempo')),
-        matching: find.text('100%'),
-      ),
+      find.descendant(of: tempo, matching: find.byIcon(Icons.add)),
       findsOneWidget,
     );
+    expect(
+      find.descendant(of: tempo, matching: find.text('100%')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: tempo, matching: find.byIcon(Icons.arrow_drop_down)),
+      findsNothing,
+    );
+    InkWell tempoButton(String key) =>
+        tester.widget<InkWell>(find.byKey(Key(key)));
+
+    // At 100% plus is clamped off; minus steps down the presets to 50%,
+    // where minus clamps off, and plus climbs back.
+    expect(tempoButton('practiceTempoPlus').onTap, isNull);
+    expect(tempoButton('practiceTempoMinus').onTap, isNotNull);
+    Future<void> tapTempo(String key, int times) async {
+      for (var i = 0; i < times; i++) {
+        await tester.tap(find.byKey(Key(key)));
+        await tester.pump();
+      }
+    }
+
+    await tapTempo('practiceTempoMinus', 1);
+    expect(container.read(songwriterPracticeProvider).tempoPercent, 90);
+    expect(find.text('90%'), findsOneWidget);
+    await tapTempo('practiceTempoMinus', 5);
+    expect(container.read(songwriterPracticeProvider).tempoPercent, 50);
+    expect(tempoButton('practiceTempoMinus').onTap, isNull);
+    await tapTempo('practiceTempoPlus', 1);
+    expect(container.read(songwriterPracticeProvider).tempoPercent, 60);
 
     // Turning loop on reveals the same trigger style for the loop zone.
     await tester.ensureVisible(find.byKey(const Key('practiceLoop')));
@@ -487,12 +519,6 @@ void main() {
       findsOneWidget,
     );
 
-    // Behaviour is unchanged: the tempo menu still opens and selects.
-    await tester.tap(find.byKey(const Key('practiceTempo')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('practiceTempo_75')));
-    await tester.pumpAndSettle();
-    expect(container.read(songwriterPracticeProvider).tempoPercent, 75);
     expect(tester.takeException(), isNull);
   });
 
