@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -124,7 +125,21 @@ void main() {
 
   testWidgets('on a phone the Writer menu opens play along straight into '
       'full screen', (tester) async {
-    final (container, _) = await _pump(tester);
+    final (container, transport) = await _pump(tester);
+    final orientationCalls = <MethodCall>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        orientationCalls.add(call);
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
     expect(find.byKey(const Key('playAlongPanel')), findsNothing);
     // A narrow header has no room for the button: play along is in the menu.
     expect(find.byKey(const Key('songwriterPlayAlong')), findsNothing);
@@ -138,8 +153,16 @@ void main() {
     await tester.tap(find.byKey(const Key('writerMenuTile_play_along')));
     await tester.pumpAndSettle();
 
-    // Below 600 wide the opening lands directly in the in-app full screen.
+    // Below 600 wide the opening lands directly in the in-app full screen,
+    // with the device forced to landscape (2 orientations requested).
     expect(find.byKey(const Key('playAlongFullScreenView')), findsOneWidget);
+    expect(
+      orientationCalls.where(
+        (c) => c.method == 'SystemChrome.setPreferredOrientations',
+      ),
+      hasLength(1),
+    );
+    expect((orientationCalls.last.arguments as List).length, 2);
     expect(container.read(songwriterPracticeProvider).open, isTrue);
     final fullScreen = find.byKey(const Key('playAlongFullScreenView'));
     String scoped(String key) => tester
@@ -156,18 +179,32 @@ void main() {
     );
     expect(tester.takeException(), isNull);
 
-    // Leaving full screen returns to the Writer with play along still open
-    // as the inline panel; closing that ends play along.
+    // The top button closes play along entirely: orientations restored
+    // (all 4), playback stopped, panel gone — no invisible audio.
+    transport.put(
+      const SongwriterPlaybackState(
+        status: SongwriterPlaybackStatus.playing,
+        currentTick: 4,
+        totalTicks: 32,
+        measureTicks: 16,
+      ),
+    );
+    await tester.pump();
     await tester.tap(find.byKey(const Key('playAlongFullScreenClose')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('playAlongFullScreenView')), findsNothing);
-    expect(find.byKey(const Key('playAlongPanel')), findsOneWidget);
-    expect(_text(tester, 'playAlongCurrent'), 'C');
-
-    await tester.tap(find.byKey(const Key('playAlongClose')));
-    await tester.pumpAndSettle();
     expect(find.byKey(const Key('playAlongPanel')), findsNothing);
     expect(container.read(songwriterPracticeProvider).open, isFalse);
+    expect(
+      container.read(songwriterPlaybackProvider).status,
+      SongwriterPlaybackStatus.idle,
+    );
+    expect(
+      orientationCalls.last.method,
+      'SystemChrome.setPreferredOrientations',
+    );
+    expect((orientationCalls.last.arguments as List).length, 4);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('the first play-along opening on a phone shows the coach '
@@ -195,10 +232,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Practice controls'), findsNothing);
 
+    // Closing the mobile full screen closes play along (and stops).
     await tester.tap(find.byKey(const Key('playAlongFullScreenClose')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('playAlongClose')));
-    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('playAlongPanel')), findsNothing);
     expect(container.read(songwriterPracticeProvider).open, isFalse);
 
     // Second opening: full screen again, but no automatic tour.
@@ -287,9 +324,21 @@ void main() {
     await tester.tap(find.byKey(const Key('practiceTempo_75')));
     await tester.pumpAndSettle();
 
+    // The loop-zone selector appears under the toggles once loop is on;
+    // picking a section makes it the loop zone (whole song is checked
+    // until then).
+    await tester.ensureVisible(find.byKey(const Key('practiceLoopSection')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('practiceLoopSection')));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.check), findsOneWidget);
+    await tester.tap(find.byKey(Key('practiceLoopSection_chorus')));
+    await tester.pumpAndSettle();
+
     final practice = container.read(songwriterPracticeProvider);
     expect(practice.countIn, isTrue);
     expect(practice.loopSection, isTrue);
+    expect(practice.loopSectionId, 'chorus');
     expect(practice.muteChords, isTrue);
     expect(practice.tempoPercent, 75);
     expect(find.text('75%'), findsOneWidget);
@@ -329,6 +378,25 @@ void main() {
     );
     await tester.pump();
     expect(_text(tester, 'playAlongBarPosition'), 'Bar 2 of 2');
+
+    // Pause is enabled while playing and freezes the transport; the
+    // Play/Stop button then resumes.
+    OutlinedButton pauseButton() =>
+        tester.widget<OutlinedButton>(find.byKey(const Key('practicePause')));
+    expect(pauseButton().onPressed, isNotNull);
+    await tester.tap(find.byKey(const Key('practicePause')));
+    await tester.pump();
+    expect(
+      container.read(songwriterPlaybackProvider).status,
+      SongwriterPlaybackStatus.paused,
+    );
+    expect(find.text('Resume'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('playAlongPlay')));
+    await tester.pump();
+    expect(
+      container.read(songwriterPlaybackProvider).status,
+      SongwriterPlaybackStatus.playing,
+    );
     expect(tester.takeException(), isNull);
 
     await tester.tap(find.byKey(const Key('playAlongFullScreenClose')));
@@ -340,6 +408,69 @@ void main() {
       container.read(songwriterPlaybackProvider).status,
       SongwriterPlaybackStatus.playing,
     );
+  });
+
+  testWidgets('menu triggers are filled surfaces with icon, value and '
+      'chevron', (tester) async {
+    final (container, _) = await _pump(tester);
+    container.read(songwriterPracticeProvider.notifier).setOpen(true);
+    await tester.pumpAndSettle();
+
+    void checkTrigger(String key) {
+      final finder = find.byKey(Key(key));
+      expect(finder, findsOneWidget, reason: key);
+      expect(
+        tester.getSize(finder).height,
+        greaterThanOrEqualTo(44),
+        reason: key,
+      );
+      final surface = tester
+          .widgetList<Material>(
+            find.descendant(of: finder, matching: find.byType(Material)),
+          )
+          .single;
+      expect(surface.color, isNotNull, reason: key);
+      expect(surface.color, isNot(Colors.transparent), reason: key);
+      expect(
+        find.descendant(
+          of: finder,
+          matching: find.byIcon(Icons.arrow_drop_down),
+        ),
+        findsOneWidget,
+        reason: key,
+      );
+    }
+
+    checkTrigger('practiceTempo');
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('practiceTempo')),
+        matching: find.byIcon(Icons.speed),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('practiceTempo')),
+        matching: find.text('100%'),
+      ),
+      findsOneWidget,
+    );
+
+    // Turning loop on reveals the same trigger style for the loop zone.
+    await tester.ensureVisible(find.byKey(const Key('practiceLoop')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('practiceLoop')));
+    await tester.pumpAndSettle();
+    checkTrigger('practiceLoopSection');
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('practiceLoopSection')),
+        matching: find.byIcon(Icons.repeat),
+      ),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('a project with two Harmony lanes chooses the one to follow', (

@@ -479,6 +479,84 @@ Map<int, int> practiceLoopJumps(
       pass.globalEndBar * measureTicks: pass.globalStartBar * measureTicks,
 };
 
+/// One section the play-along loop can repeat, by its stable section id.
+/// Bars are the global expanded bars of its first occurrence (0-based,
+/// end exclusive); the label falls back to `Section N` like elsewhere.
+class PracticeLoopZoneOption {
+  const PracticeLoopZoneOption({
+    required this.sectionId,
+    required this.label,
+    required this.startBar,
+    required this.endBar,
+  });
+
+  final String sectionId;
+  final String label;
+  final int startBar;
+  final int endBar;
+
+  /// Human range, 1-based inclusive: `bars 5–8`.
+  String get rangeLabel => 'bars ${startBar + 1}–$endBar';
+}
+
+/// The sections a loop zone can be picked from, in timeline order: one
+/// option per section that occupies at least one expanded bar, whatever
+/// lanes or source file the section came from.
+List<PracticeLoopZoneOption> practiceLoopZoneOptions(
+  List<SongSection> sections,
+) {
+  final firstById = <String, ExpandedSection>{};
+  for (final pass in expandSections(sections)) {
+    if (pass.lengthBars > 0) firstById.putIfAbsent(pass.sectionId, () => pass);
+  }
+  return [
+    for (var i = 0; i < sections.length; i++)
+      if (firstById[sections[i].id] case final pass?)
+        PracticeLoopZoneOption(
+          sectionId: sections[i].id,
+          label: sections[i].label?.trim().isNotEmpty == true
+              ? sections[i].label!.trim()
+              : 'Section ${i + 1}',
+          startBar: pass.globalStartBar,
+          endBar: pass.globalEndBar,
+        ),
+  ];
+}
+
+/// The tick range of the loop zone for [sectionId] (null or unknown means
+/// the whole song). When the section occurs several times in the expanded
+/// timeline (repeats), the occurrence containing [atTick] wins; when the
+/// playhead is outside every occurrence, the first occurrence is used, so
+/// the zone is always well-defined and never crashes on an empty timeline.
+({int startTick, int endTick}) resolvePracticeLoopZone(
+  List<SongSection> sections, {
+  required String? sectionId,
+  required int atTick,
+  required int measureTicks,
+}) {
+  final whole = (
+    startTick: 0,
+    endTick: measureTicks <= 0 ? 0 : flattenedBarCount(sections) * measureTicks,
+  );
+  if (sectionId == null || measureTicks <= 0) return whole;
+  for (final pass in expandSections(sections)) {
+    if (pass.sectionId != sectionId || pass.lengthBars <= 0) continue;
+    final zone = (
+      startTick: pass.globalStartBar * measureTicks,
+      endTick: pass.globalEndBar * measureTicks,
+    );
+    if (atTick >= zone.startTick && atTick < zone.endTick) return zone;
+  }
+  for (final pass in expandSections(sections)) {
+    if (pass.sectionId != sectionId || pass.lengthBars <= 0) continue;
+    return (
+      startTick: pass.globalStartBar * measureTicks,
+      endTick: pass.globalEndBar * measureTicks,
+    );
+  }
+  return whole;
+}
+
 /// The tick length at [percent] of [tempo], clamped to the practice range.
 Duration practiceTickDuration(int tempo, int percent) {
   final clamped = percent.clamp(

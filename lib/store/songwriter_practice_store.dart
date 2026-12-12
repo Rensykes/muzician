@@ -14,6 +14,7 @@ class PracticeOptions {
     this.countIn = false,
     this.tempoPercent = kPracticeTempoMaxPercent,
     this.loopSection = false,
+    this.loopSectionId,
     this.muteChords = false,
     this.followedLaneKind = SongLaneKind.harmony,
     this.followedLaneIndex = 0,
@@ -29,8 +30,14 @@ class PracticeOptions {
   /// Practice tempo, in percent of the project tempo.
   final int tempoPercent;
 
-  /// Repeat the section pass being played until stop.
+  /// Repeat the loop zone (see [loopSectionId]) until stop.
   final bool loopSection;
+
+  /// The section the loop repeats, by stable section id; null loops the
+  /// whole song. Session-only and independent of the followed lane/source:
+  /// repeats resolve to the occurrence holding the playhead (see
+  /// `resolvePracticeLoopZone`).
+  final String? loopSectionId;
 
   /// Silence the lanes that play chords, so the player supplies them.
   final bool muteChords;
@@ -61,6 +68,7 @@ class PracticeOptions {
     bool? countIn,
     int? tempoPercent,
     bool? loopSection,
+    String? Function()? loopSectionId,
     bool? muteChords,
     SongLaneKind? followedLaneKind,
     int? followedLaneIndex,
@@ -70,6 +78,7 @@ class PracticeOptions {
     countIn: countIn ?? this.countIn,
     tempoPercent: tempoPercent ?? this.tempoPercent,
     loopSection: loopSection ?? this.loopSection,
+    loopSectionId: loopSectionId != null ? loopSectionId() : this.loopSectionId,
     muteChords: muteChords ?? this.muteChords,
     followedLaneKind: followedLaneKind ?? this.followedLaneKind,
     followedLaneIndex: followedLaneIndex ?? this.followedLaneIndex,
@@ -84,6 +93,8 @@ class PracticeNotifier extends Notifier<PracticeOptions> {
   void setOpen(bool open) => state = state.copyWith(open: open);
   void setCountIn(bool value) => state = state.copyWith(countIn: value);
   void setLoopSection(bool value) => state = state.copyWith(loopSection: value);
+  void setLoopSectionId(String? sectionId) =>
+      state = state.copyWith(loopSectionId: () => sectionId);
   void setMuteChords(bool value) => state = state.copyWith(muteChords: value);
   void setFollowedLane(SongLaneKind kind, int index) => state = state.copyWith(
     followedLaneKind: kind,

@@ -170,7 +170,7 @@ final songwriterGuitarStrokeSinkProvider = Provider<SongwriterGuitarStrokeSink>(
 
 // ─── Transport State ─────────────────────────────────────────────────────────
 
-enum SongwriterPlaybackStatus { idle, playing, completed }
+enum SongwriterPlaybackStatus { idle, playing, paused, completed }
 
 class SongwriterPlaybackState {
   const SongwriterPlaybackState({
@@ -214,6 +214,11 @@ class SongwriterPlaybackState {
 class SongwriterPlaybackNotifier extends Notifier<SongwriterPlaybackState> {
   int _version = 0;
   int _profileRunId = 0;
+
+  /// Completed by [resumePlayback]/[stopPlayback] to release a loop parked
+  /// in [pausePlayback]; the pacer of the live run, shifted on pause/resume.
+  Completer<void>? _pauseGate;
+  TickPacer? _activePacer;
 
   @override
   SongwriterPlaybackState build() {
@@ -275,6 +280,11 @@ class SongwriterPlaybackNotifier extends Notifier<SongwriterPlaybackState> {
     int? scoreTickLimit,
   }) async {
     if (state.status == SongwriterPlaybackStatus.playing) return;
+    // Play while paused resumes the same run from the current tick.
+    if (state.status == SongwriterPlaybackStatus.paused) {
+      resumePlayback();
+      return;
+    }
     final runId = playbackProfilingEnabled ? ++_profileRunId : 0;
     final runTrace = playbackProfilingEnabled
         ? PlaybackProfileTask.begin(
@@ -588,6 +598,19 @@ class SongwriterPlaybackNotifier extends Notifier<SongwriterPlaybackState> {
       // absolute tick — otherwise a mid-song start would wait tickDuration*start
       // before the first tick.
       final pacer = TickPacer(tickDuration);
+      _activePacer = pacer;
+      // Parks the loop while paused (status paused, gate held by
+      // pausePlayback); false when the run was stopped meanwhile.
+      Future<bool> awaitIfPaused() async {
+        while (state.status == SongwriterPlaybackStatus.paused &&
+            _version == version) {
+          final gate = _pauseGate;
+          if (gate == null) break;
+          await gate.future;
+        }
+        return _version == version;
+      }
+
       // Play-along practice tempo is read live: changing it mid-run re-prices
       // the pacer (and the voice durations dispatched below) from the next
       // tick, without restarting playback. An explicit test/profile override
@@ -637,6 +660,10 @@ class SongwriterPlaybackNotifier extends Notifier<SongwriterPlaybackState> {
           runTrace?.finish(arguments: {'result': 'stopped_during_count_in'});
           return;
         }
+        if (!await awaitIfPaused()) {
+          runTrace?.finish(arguments: {'result': 'stopped_during_count_in'});
+          return;
+        }
         if (pre % beatTicks == 0) {
           state = state.copyWith(
             countInBeatsLeft: () => (countInTicks - pre) ~/ beatTicks,
@@ -645,10 +672,6 @@ class SongwriterPlaybackNotifier extends Notifier<SongwriterPlaybackState> {
         }
         elapsedTicks++;
       }
-      final loopJumps = practiceLoopJumps(
-        project.sections,
-        measureTicks: measureTicks,
-      );
       int? lastDispatchedTick;
       int? lastTickDeadlineUs;
       int? lastTickObservedUs;
@@ -662,6 +685,12 @@ class SongwriterPlaybackNotifier extends Notifier<SongwriterPlaybackState> {
         refreshLiveTickDuration();
         if (elapsedTicks > 0) await pacer.awaitBoundary(elapsedTicks);
         if (_version != version) {
+          runTrace?.finish(
+            arguments: {'result': 'stopped', 'dispatch_count': elapsedTicks},
+          );
+          return;
+        }
+        if (!await awaitIfPaused()) {
           runTrace?.finish(
             arguments: {'result': 'stopped', 'dispatch_count': elapsedTicks},
           );
@@ -836,19 +865,30 @@ class SongwriterPlaybackNotifier extends Notifier<SongwriterPlaybackState> {
         }
         fireAudio(tick, elapsedTicks);
         elapsedTicks++;
-        // Play-along loop: at the end of a section pass, go back to its
-        // start. Read live, so the toggle works mid-run.
-        final loopStart = loopJumps[tick + 1];
-        if (loopStart != null &&
-            ref.read(songwriterPracticeProvider).loopActive) {
-          tick = loopStart - 1;
-          eventIndex = events.indexWhere((event) => event.tick >= loopStart);
-          if (eventIndex < 0) eventIndex = events.length;
-          for (final p in pendingAudioStops) {
-            unawaited(audioSink.stopClip(asset: p.$1));
+        // Play-along loop zone: read live each tick, so toggling the loop
+        // or changing its zone mid-run applies from the next zone boundary.
+        // The zone is a pure transport range (resolvePracticeLoopZone), so
+        // every lane sounding in it repeats together, whatever the source.
+        final practiceNow = ref.read(songwriterPracticeProvider);
+        if (practiceNow.loopActive) {
+          final zone = resolvePracticeLoopZone(
+            project.sections,
+            sectionId: practiceNow.loopSectionId,
+            atTick: tick,
+            measureTicks: measureTicks,
+          );
+          if (tick + 1 == zone.endTick && zone.endTick > zone.startTick) {
+            tick = zone.startTick - 1;
+            eventIndex = events.indexWhere(
+              (event) => event.tick >= zone.startTick,
+            );
+            if (eventIndex < 0) eventIndex = events.length;
+            for (final p in pendingAudioStops) {
+              unawaited(audioSink.stopClip(asset: p.$1));
+            }
+            pendingAudioStops.clear();
+            nextClip = 0;
           }
-          pendingAudioStops.clear();
-          nextClip = 0;
         }
       }
       if (_version != version) {
@@ -943,8 +983,31 @@ class SongwriterPlaybackNotifier extends Notifier<SongwriterPlaybackState> {
     }
   }
 
+  /// Freezes the transport clock at the current tick (the run stays alive;
+  /// sounding voices ring out). No-op unless playing.
+  void pausePlayback() {
+    if (state.status != SongwriterPlaybackStatus.playing) return;
+    _pauseGate = Completer<void>();
+    _activePacer?.beginPause();
+    state = state.copyWith(status: SongwriterPlaybackStatus.paused);
+  }
+
+  /// Resumes a paused run from the frozen tick, without count-in again.
+  void resumePlayback() {
+    if (state.status != SongwriterPlaybackStatus.paused) return;
+    _activePacer?.endPause();
+    state = state.copyWith(status: SongwriterPlaybackStatus.playing);
+    final gate = _pauseGate;
+    _pauseGate = null;
+    gate?.complete();
+  }
+
   void stopPlayback() {
     _version++;
+    _activePacer?.endPause();
+    final gate = _pauseGate;
+    _pauseGate = null;
+    gate?.complete();
     ref.read(songwriterSequencedNoteStopSinkProvider)();
     unawaited(ref.read(songwriterAudioClipSinkProvider).stopAll());
     state = state.copyWith(
