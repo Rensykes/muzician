@@ -351,10 +351,14 @@ void main() {
 
     await tester.tap(find.byKey(const Key('playAlongLane')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('playAlongLane_1')).last);
+    await tester.tap(find.byKey(const Key('playAlongLane_harmony_1')).last);
     await tester.pumpAndSettle();
 
-    expect(container.read(songwriterPracticeProvider).harmonyLaneIndex, 1);
+    expect(
+      container.read(songwriterPracticeProvider).followedLaneKind,
+      SongLaneKind.harmony,
+    );
+    expect(container.read(songwriterPracticeProvider).followedLaneIndex, 1);
     expect(_text(tester, 'playAlongLaneLabel'), 'Keys · Piano');
     expect(_text(tester, 'playAlongCurrent'), 'Am');
     expect(find.byType(PianoChordDiagram), findsOneWidget);
