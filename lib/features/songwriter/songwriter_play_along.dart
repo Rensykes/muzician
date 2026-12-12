@@ -2214,23 +2214,26 @@ class _DrumColumnOverlay extends ConsumerWidget {
   }
 }
 
-/// Shared trigger surface for every play-along menu (tempo, Lane, View,
-/// loop zone): a filled contrasting Material chip — accent icon at left,
-/// the current value in the foreground, chevron at right — instead of a
-/// transparent outlined box. The enclosing PopupMenuButton supplies the
-/// InkWell (hover/pressed/focus) and tap handling; this only draws.
+/// Shared trigger for every play-along menu (tempo, Lane, View, loop
+/// zone): text only — a small sky icon, the current value in the
+/// foreground and a small muted chevron — with no surface, border or
+/// radius around it. The 44px minimum height is hit area only (padding),
+/// so the row reads like the surrounding text controls. Press feedback is
+/// deliberately the PopupMenuButton's own InkWell ripple, bounded to this
+/// text row (square-clipped, sound/haptics off via `enableFeedback`) —
+/// the most discreet feedback that is reliable without capturing a
+/// NoSplash theme into the menu route (which would also silence the menu
+/// items' own feedback); this widget only draws.
 class _PlayAlongTrigger extends StatelessWidget {
   const _PlayAlongTrigger({
     required this.icon,
     required this.value,
-    required this.selected,
     required this.semanticsLabel,
     this.valueKey,
   });
 
   final IconData icon;
   final String value;
-  final bool selected;
   final String semanticsLabel;
   final Key? valueKey;
 
@@ -2241,42 +2244,31 @@ class _PlayAlongTrigger extends StatelessWidget {
       button: true,
       label: semanticsLabel,
       excludeSemantics: true,
-      child: Material(
-        color: selected
-            ? palette.sky.withValues(alpha: 0.16)
-            : palette.dialogBg,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10),
-          side: BorderSide(
-            color: selected ? palette.sky : palette.glassBorder,
-            width: selected ? 1.5 : 1,
-          ),
-        ),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 44),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(icon, size: 18, color: palette.sky),
-                const SizedBox(width: 6),
-                Flexible(
-                  child: Text(
-                    value,
-                    key: valueKey,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: palette.textPrimary,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                    ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 44),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 16, color: palette.sky),
+              const SizedBox(width: 4),
+              Flexible(
+                child: Text(
+                  value,
+                  key: valueKey,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: palette.textPrimary,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
-                Icon(Icons.arrow_drop_down, size: 18, color: palette.textMuted),
-              ],
-            ),
+              ),
+              const SizedBox(width: 2),
+              Icon(Icons.arrow_drop_down, size: 16, color: palette.textMuted),
+            ],
           ),
         ),
       ),
@@ -2330,6 +2322,8 @@ class PracticeControls extends ConsumerWidget {
       ),
       PopupMenuButton<int>(
         key: const Key('practiceTempo'),
+        enableFeedback: false,
+        borderRadius: BorderRadius.zero,
         tooltip: 'Practice tempo — applies live while playing',
         initialValue: practice.tempoPercent,
         onSelected: notifier.setTempoPercent,
@@ -2352,7 +2346,6 @@ class PracticeControls extends ConsumerWidget {
           icon: Icons.speed,
           value: '${practice.tempoPercent}%',
           semanticsLabel: 'Practice tempo ${practice.tempoPercent}%',
-          selected: practice.tempoPercent != kPracticeTempoMaxPercent,
         ),
       ),
       _PracticeToggle(
@@ -2445,7 +2438,9 @@ class PlayAlongLoopZoneSelector extends ConsumerWidget {
     }
     return PopupMenuButton<String?>(
       key: const Key('practiceLoopSection'),
-      tooltip: 'Loop zone — changing it applies from the next zone boundary',
+      enableFeedback: false,
+      borderRadius: BorderRadius.zero,
+      tooltip: '$value — applies from the next zone boundary',
       initialValue: practice.loopSectionId,
       onSelected: (sectionId) {
         final notifier = ref.read(songwriterPracticeProvider.notifier);
@@ -2480,7 +2475,6 @@ class PlayAlongLoopZoneSelector extends ConsumerWidget {
       child: _PlayAlongTrigger(
         icon: Icons.repeat,
         value: value,
-        selected: true,
         semanticsLabel: 'Loop zone: $value',
       ),
     );
@@ -2602,6 +2596,8 @@ class PlayAlongLaneSelector extends ConsumerWidget {
     if (current == null) return const SizedBox.shrink();
     return PopupMenuButton<(SongLaneKind, int)>(
       key: const Key('playAlongLane'),
+      enableFeedback: false,
+      borderRadius: BorderRadius.zero,
       tooltip: 'Lane to play along with',
       initialValue: (current.kind, current.index),
       onSelected: (selection) => ref
@@ -2628,7 +2624,6 @@ class PlayAlongLaneSelector extends ConsumerWidget {
         icon: _icon(current),
         value: _label(current),
         valueKey: const Key('playAlongLaneLabel'),
-        selected: false,
         semanticsLabel: 'Lane to play along with: ${_label(current)}',
       ),
     );
@@ -2657,6 +2652,8 @@ class PlayAlongViewSelector extends ConsumerWidget {
     final current = ref.watch(playAlongEffectiveViewProvider);
     return PopupMenuButton<PlayAlongView>(
       key: const Key('playAlongView'),
+      enableFeedback: false,
+      borderRadius: BorderRadius.zero,
       tooltip: 'View',
       initialValue: current,
       onSelected: ref.read(songwriterPracticeProvider.notifier).setFollowedView,
@@ -2679,7 +2676,6 @@ class PlayAlongViewSelector extends ConsumerWidget {
         icon: Icons.visibility,
         value: 'View · ${_label(current)}',
         valueKey: const Key('playAlongViewLabel'),
-        selected: false,
         semanticsLabel: 'View: ${_label(current)}',
       ),
     );

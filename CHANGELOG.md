@@ -27,6 +27,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- Writer: **Play along** dropdown triggers (tempo, Lane, View, loop zone) are now plain text rows — small accent icon, current value, chevron, no box around them; menus and their checked choices are unchanged (#68).
 - Writer: **Play along** on a phone now opens landscape-only full screen (rotating the phone if needed) and its ✕ closes play along and stops playback; the loop repeats a selectable section zone (with bar ranges, for every lane and source, whole song as fallback), the menu triggers are filled surfaces with icon + current value, and a **Pause** button freezes/resumes the transport (#63, #64, #65, #66).
 - Writer: **Play along** practice tempo and chord mute now act live while playing — changing the tempo re-prices the following ticks and toggling Mute silences/resumes only the chord lanes (Harmony, Voicing, Guitar Strum) from that tick, with melody, drums and audio untouched; the first time play along opens, a short coach tour explains the controls, and on a phone play along opens straight into full screen (#58, #60).
 - Writer: the play-along **Piano roll** view highlights the notes sounding now in the accent colour (#59).

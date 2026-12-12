@@ -502,7 +502,7 @@ never change the project:
 The options are four equal 44px toggles — **Count-in**, the tempo (`100%`, a
 menu), **Loop** and **Mute** — filled with the accent colour while on; the
 tempo toggle lights up below 100 %. The Lane, View, tempo and loop-zone
-menus are filled triggers (icon, current value, chevron) and check the
+menus are plain text triggers (icon, current value, chevron) and check the
 current choice. On a phone they sit under the chords; on
 wider screens they sit in the panel's title row. The diagrams shrink on short
 screens, and the label rows grow with the text size, so the Writer stays
