@@ -901,6 +901,9 @@ class AppSettings {
   final bool recordMonitorMetronome; // click per beat while recording
   final bool recordCountIn; // one bar of clicks before the mic arms
 
+  /// Whether the first-open play-along coach tour has already been shown.
+  final bool playAlongTutorialSeen;
+
   /// Last content workspace; Settings is deliberately not persisted here.
   final String? lastContentWorkspace;
   final HarmonyLaneInstrument? defaultNewProjectHarmonyInstrument;
@@ -918,6 +921,7 @@ class AppSettings {
     this.recordMonitorBacking = false,
     this.recordMonitorMetronome = false,
     this.recordCountIn = false,
+    this.playAlongTutorialSeen = false,
     this.lastContentWorkspace,
     this.defaultNewProjectHarmonyInstrument,
   });
@@ -935,6 +939,7 @@ class AppSettings {
     bool? recordMonitorBacking,
     bool? recordMonitorMetronome,
     bool? recordCountIn,
+    bool? playAlongTutorialSeen,
     String? Function()? lastContentWorkspace,
     HarmonyLaneInstrument? Function()? defaultNewProjectHarmonyInstrument,
   }) => AppSettings(
@@ -951,6 +956,7 @@ class AppSettings {
     recordMonitorMetronome:
         recordMonitorMetronome ?? this.recordMonitorMetronome,
     recordCountIn: recordCountIn ?? this.recordCountIn,
+    playAlongTutorialSeen: playAlongTutorialSeen ?? this.playAlongTutorialSeen,
     lastContentWorkspace: lastContentWorkspace != null
         ? lastContentWorkspace()
         : this.lastContentWorkspace,
@@ -973,6 +979,7 @@ class AppSettings {
     'recordMonitorBacking': recordMonitorBacking,
     'recordMonitorMetronome': recordMonitorMetronome,
     'recordCountIn': recordCountIn,
+    'playAlongTutorialSeen': playAlongTutorialSeen,
     'lastContentWorkspace': lastContentWorkspace,
     'defaultNewProjectHarmonyInstrument':
         defaultNewProjectHarmonyInstrument?.name,
@@ -997,6 +1004,7 @@ class AppSettings {
     recordMonitorBacking: json['recordMonitorBacking'] as bool? ?? false,
     recordMonitorMetronome: json['recordMonitorMetronome'] as bool? ?? false,
     recordCountIn: json['recordCountIn'] as bool? ?? false,
+    playAlongTutorialSeen: json['playAlongTutorialSeen'] as bool? ?? false,
     lastContentWorkspace: json['lastContentWorkspace'] as String?,
     defaultNewProjectHarmonyInstrument: HarmonyLaneInstrument.fromJson(
       json['defaultNewProjectHarmonyInstrument'] as String?,

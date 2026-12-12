@@ -73,7 +73,7 @@ const _project = SongwriterProjectSnapshot(
 
 /// Records metronome clicks ('m+' accented, 'm' plain) and chord stabs (the
 /// chord's lowest pitch class) in the order they reach the sinks.
-(ProviderContainer, List<String>) _setUp() {
+(ProviderContainer, List<String>) _setUp({SongwriterProjectSnapshot? project}) {
   final log = <String>[];
   void add(String entry) => log.add(entry);
 
@@ -97,7 +97,7 @@ const _project = SongwriterProjectSnapshot(
       ),
     ],
   );
-  container.read(songwriterProvider.notifier).loadProject(_project);
+  container.read(songwriterProvider.notifier).loadProject(project ?? _project);
   // The metronome is on by default; keep it off so only count-in clicks.
   unawaited(
     container.read(settingsProvider.notifier).setMetronomeEnabled(false),
@@ -145,6 +145,92 @@ void main() {
     expect(log, ['m+', 'm', 'm', 'm', 'C', 'G']);
     expect(countdown, [4, 3, 2, 1]);
     expect(container.read(songwriterPlaybackProvider).countInBeatsLeft, isNull);
+  });
+
+  test('muting chords mid-run silences subsequent chord stabs', () async {
+    final (container, log) = _setUp();
+    addTearDown(container.dispose);
+    final practice = container.read(songwriterPracticeProvider.notifier)
+      ..setOpen(true);
+    container.listen(songwriterPlaybackProvider.select((s) => s.currentTick), (
+      _,
+      tick,
+    ) {
+      if (tick == 8) practice.setMuteChords(true);
+    });
+
+    await container
+        .read(songwriterPlaybackProvider.notifier)
+        .startPlayback(tickDurationOverride: _tick);
+
+    // C sounded at tick 0; G at tick 16 is silenced by the mid-run mute.
+    expect(log, ['C']);
+  });
+
+  test('unmuting chords mid-run resumes chord stabs', () async {
+    final (container, log) = _setUp();
+    addTearDown(container.dispose);
+    final practice = container.read(songwriterPracticeProvider.notifier)
+      ..setOpen(true)
+      ..setMuteChords(true);
+    container.listen(songwriterPlaybackProvider.select((s) => s.currentTick), (
+      _,
+      tick,
+    ) {
+      if (tick == 8) practice.setMuteChords(false);
+    });
+
+    await container
+        .read(songwriterPlaybackProvider.notifier)
+        .startPlayback(tickDurationOverride: _tick);
+
+    // C was muted at tick 0; G sounds after the mid-run unmute.
+    expect(log, ['G']);
+  });
+
+  test('practice tempo changed mid-run applies to subsequent ticks', () async {
+    // 1200 BPM: one tick is 12.5ms at 100%, 25ms at the starting 50%.
+    // Switching to 100% at tick 16 lands the 32-tick run near 600ms;
+    // staying at 50% would take ~800ms.
+    final (container, log) = _setUp(
+      project: SongwriterProjectSnapshot(
+        config: const SongwriterConfig(
+          tempo: 1200,
+          beatsPerBar: 4,
+          beatUnit: 4,
+        ),
+        sections: _project.sections,
+      ),
+    );
+    addTearDown(container.dispose);
+    final practice = container.read(songwriterPracticeProvider.notifier)
+      ..setOpen(true)
+      ..setTempoPercent(50);
+    var switched = false;
+    container.listen(songwriterPlaybackProvider.select((s) => s.currentTick), (
+      _,
+      tick,
+    ) {
+      if (!switched && tick != null && tick >= 16) {
+        switched = true;
+        practice.setTempoPercent(100);
+      }
+    });
+
+    final watch = Stopwatch()..start();
+    await container.read(songwriterPlaybackProvider.notifier).startPlayback();
+    watch.stop();
+
+    expect(switched, isTrue);
+    expect(log, ['C', 'G']);
+    expect(
+      watch.elapsedMilliseconds,
+      lessThan(760),
+      reason:
+          'mid-run tempo change did not re-price ticks: '
+          '${watch.elapsedMilliseconds}ms (50% throughout would be ~800ms)',
+    );
+    expect(watch.elapsedMilliseconds, greaterThan(450));
   });
 
   test('mute chords silences the Harmony lanes for that run only', () async {

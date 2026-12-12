@@ -8,6 +8,7 @@ import 'package:muzician/features/piano/piano_chord_diagram.dart';
 import 'package:muzician/features/songwriter/songwriter_screen_sheet.dart';
 import 'package:muzician/models/harmony_lane_instrument.dart';
 import 'package:muzician/models/songwriter.dart';
+import 'package:muzician/store/settings_store.dart';
 import 'package:muzician/store/songwriter_playback_store.dart';
 import 'package:muzician/store/songwriter_practice_store.dart';
 import 'package:muzician/store/songwriter_store.dart';
@@ -80,6 +81,7 @@ Future<(ProviderContainer, _FakeTransport)> _pump(
   WidgetTester tester, {
   HarmonyLaneInstrument instrument = HarmonyLaneInstrument.piano,
   Size size = const Size(390, 844),
+  bool tutorialSeen = true,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -97,6 +99,12 @@ Future<(ProviderContainer, _FakeTransport)> _pump(
   await container
       .read(songwriterProvider.notifier)
       .loadProject(_project(instrument));
+  if (tutorialSeen) {
+    // Keep the first-opening coach tour out of unrelated widget tests.
+    await container
+        .read(settingsProvider.notifier)
+        .setPlayAlongTutorialSeen(true);
+  }
   await tester.pumpWidget(
     UncontrolledProviderScope(
       container: container,
@@ -114,9 +122,8 @@ String _text(WidgetTester tester, String key) =>
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  testWidgets('the Writer menu opens a panel that shows what Play starts on', (
-    tester,
-  ) async {
+  testWidgets('on a phone the Writer menu opens play along straight into '
+      'full screen', (tester) async {
     final (container, _) = await _pump(tester);
     expect(find.byKey(const Key('playAlongPanel')), findsNothing);
     // A narrow header has no room for the button: play along is in the menu.
@@ -131,19 +138,74 @@ void main() {
     await tester.tap(find.byKey(const Key('writerMenuTile_play_along')));
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const Key('playAlongPanel')), findsOneWidget);
+    // Below 600 wide the opening lands directly in the in-app full screen.
+    expect(find.byKey(const Key('playAlongFullScreenView')), findsOneWidget);
     expect(container.read(songwriterPracticeProvider).open, isTrue);
-    expect(_text(tester, 'playAlongTitle'), 'Play along · Verse');
-    expect(_text(tester, 'playAlongCurrent'), 'C');
-    expect(_text(tester, 'playAlongNext'), 'G');
-    expect(_text(tester, 'playAlongNextLabel'), 'Next · in 4 beats');
-    expect(find.byType(PianoChordDiagram), findsNWidgets(2));
+    final fullScreen = find.byKey(const Key('playAlongFullScreenView'));
+    String scoped(String key) => tester
+        .widget<Text>(
+          find.descendant(of: fullScreen, matching: find.byKey(Key(key))),
+        )
+        .data!;
+    expect(scoped('playAlongCurrent'), 'C');
+    expect(scoped('playAlongNext'), 'G');
+    expect(scoped('playAlongNextLabel'), 'Next · in 4 beats');
+    expect(
+      find.descendant(of: fullScreen, matching: find.byType(PianoChordDiagram)),
+      findsNWidgets(2),
+    );
     expect(tester.takeException(), isNull);
+
+    // Leaving full screen returns to the Writer with play along still open
+    // as the inline panel; closing that ends play along.
+    await tester.tap(find.byKey(const Key('playAlongFullScreenClose')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('playAlongFullScreenView')), findsNothing);
+    expect(find.byKey(const Key('playAlongPanel')), findsOneWidget);
+    expect(_text(tester, 'playAlongCurrent'), 'C');
 
     await tester.tap(find.byKey(const Key('playAlongClose')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('playAlongPanel')), findsNothing);
     expect(container.read(songwriterPracticeProvider).open, isFalse);
+  });
+
+  testWidgets('the first play-along opening on a phone shows the coach '
+      'tour once only', (tester) async {
+    final (container, _) = await _pump(tester, tutorialSeen: false);
+    expect(container.read(settingsProvider).playAlongTutorialSeen, isFalse);
+
+    Future<void> openViaMenu() async {
+      await tester.tap(find.byKey(const Key('writerMenuButton')).first);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.byKey(const Key('writerMenuTile_play_along')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('writerMenuTile_play_along')));
+      await tester.pumpAndSettle();
+    }
+
+    await openViaMenu();
+    expect(find.byKey(const Key('playAlongFullScreenView')), findsOneWidget);
+    expect(find.text('Practice controls'), findsOneWidget);
+    expect(container.read(settingsProvider).playAlongTutorialSeen, isTrue);
+
+    await tester.tap(find.text('Skip'));
+    await tester.pumpAndSettle();
+    expect(find.text('Practice controls'), findsNothing);
+
+    await tester.tap(find.byKey(const Key('playAlongFullScreenClose')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('playAlongClose')));
+    await tester.pumpAndSettle();
+    expect(container.read(songwriterPracticeProvider).open, isFalse);
+
+    // Second opening: full screen again, but no automatic tour.
+    await openViaMenu();
+    expect(find.byKey(const Key('playAlongFullScreenView')), findsOneWidget);
+    expect(find.text('Practice controls'), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('the panel follows the playhead and the count-in', (
@@ -220,6 +282,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('practiceTempo')));
     await tester.pumpAndSettle();
+    // The current tempo (100%) is the checked item.
+    expect(find.byIcon(Icons.check), findsOneWidget);
     await tester.tap(find.byKey(const Key('practiceTempo_75')));
     await tester.pumpAndSettle();
 
@@ -246,6 +310,9 @@ void main() {
     await tester.tap(find.byKey(const Key('songwriterPlayAlong')));
     await tester.pumpAndSettle();
     expect(container.read(songwriterPracticeProvider).open, isTrue);
+    // On a wide surface the button opens the inline panel, not full screen.
+    expect(find.byKey(const Key('playAlongPanel')), findsOneWidget);
+    expect(find.byKey(const Key('playAlongFullScreenView')), findsNothing);
 
     await tester.tap(find.byKey(const Key('playAlongFullScreen')));
     await tester.pumpAndSettle();
@@ -351,6 +418,8 @@ void main() {
 
     await tester.tap(find.byKey(const Key('playAlongLane')));
     await tester.pumpAndSettle();
+    // The followed lane is the checked item.
+    expect(find.byIcon(Icons.check), findsOneWidget);
     await tester.tap(find.byKey(const Key('playAlongLane_harmony_1')).last);
     await tester.pumpAndSettle();
 

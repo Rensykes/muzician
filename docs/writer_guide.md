@@ -446,7 +446,8 @@ landscape phone has only the menu entry.
   range are folded by octaves and named under the board (for example `2
   notes -1 octave`), counting only the notes sounding at that moment; on
   **Piano roll**, the lane's notes in a window from one bar before the
-  playhead to three bars after it.
+  playhead to three bars after it, with the notes sounding now highlighted
+  in the accent colour over the rest.
 - A followed **Drum** lane shows its block's pattern as a read-only step
   sequencer: the current column advances with playback (wrapping when the
   pattern is shorter than the block), nothing is edited from the panel, and
@@ -458,7 +459,13 @@ landscape phone has only the menu entry.
 - **Full screen** shows the same chords as large as the screen allows — side by
   side in landscape, stacked in portrait — under the section name and the bar
   position, with a large **Play/Stop** button and the practice options.
-  Leaving full screen does not stop playback.
+  Leaving full screen does not stop playback. On a phone (under 600 wide)
+  opening play along goes straight into full screen — there is no inline
+  panel layout; the full-screen exit button returns to the Writer.
+- The **first time** play along opens, a short coach tour points at the
+  practice controls and at leaving play along (on a phone, at the full-screen
+  exit). It is shown once per device; the header's `?` tour still works and
+  includes the same steps when the panel is open.
 - Imported chord names stay exactly as the file writes them (`Ebsus2`, not
   `D#sus2`), in play along as in the preview.
 
@@ -466,18 +473,24 @@ Practice options apply only while play-along is open, last for the session and
 never change the project:
 
 - **Count-in** — one bar of metronome clicks before the music, counted down
-  over the current chord, even with the metronome off.
-- **Tempo** — 50 to 100 % of the project tempo, from the next Play. Below 100 %
-  recorded audio lanes stay silent, because a recording cannot follow the
-  slower tempo.
+  over the current chord, even with the metronome off. It applies from the
+  next Play (it cannot be added mid-run).
+- **Tempo** — 50 to 100 % of the project tempo. This is a live speed control:
+  changing it while playing re-prices the following ticks at once, no new
+  Play needed. Recorded audio clips are scheduled when Play starts, so below
+  100 % at Play they stay silent (a recording cannot follow the slower tempo),
+  and changing the tempo mid-run does not start or stop clips.
 - **Loop** (loop section) — at the end of the section pass being played, playback goes
-  back to its start, until you stop or turn the loop off.
-- **Mute** (mute chords) — silences the Harmony, Voicing and Guitar Strum lanes for the
-  run; drums, melody and audio keep playing. The lanes' own mute is untouched.
+  back to its start, until you stop or turn the loop off. Live, as before.
+- **Mute** (mute chords) — silences the chord lanes only (Harmony, Voicing
+  and Guitar Strum chords/strums), never the whole mix: melody, drums and
+  audio keep playing, and the lanes' own mute is untouched. It is live:
+  toggling it mid-run silences/resumes the chords from that tick on.
 
 The options are four equal 44px toggles — **Count-in**, the tempo (`100%`, a
 menu), **Loop** and **Mute** — filled with the accent colour while on; the
-tempo toggle lights up below 100 %. On a phone they sit under the chords; on
+tempo toggle lights up below 100 %. The Lane, View and tempo menus check the
+current choice. On a phone they sit under the chords; on
 wider screens they sit in the panel's title row. The diagrams shrink on short
 screens, and the label rows grow with the text size, so the Writer stays
 usable.

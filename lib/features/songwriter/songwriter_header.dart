@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../models/project_config.dart';
 import '../../models/save_system.dart';
 import '../../theme/studio_theme.dart';
@@ -17,6 +18,7 @@ import '../../ui/project_picker_sheet.dart';
 import '../../ui/core/update_project_key_dialog.dart';
 import '../../utils/note_utils.dart';
 import '../_mockup_shell.dart';
+import 'songwriter_play_along.dart';
 
 class SongwriterHeader extends ConsumerWidget {
   const SongwriterHeader({
@@ -251,17 +253,15 @@ class SongwriterHeader extends ConsumerWidget {
                                         Icon(
                                           Icons.circle,
                                           size: 8,
-                                          color: StudioPalette.of(
-                                            context,
-                                          ).orange,
+                                          color: StudioPalette.of(context)
+                                              .orange,
                                         ),
                                         SizedBox(width: 4),
                                         Text(
                                           'Unsaved',
                                           style: TextStyle(
-                                            color: StudioPalette.of(
-                                              context,
-                                            ).orange,
+                                            color: StudioPalette.of(context)
+                                                .orange,
                                             fontSize: 11,
                                             fontWeight: FontWeight.w600,
                                           ),
@@ -370,9 +370,7 @@ class SongwriterHeader extends ConsumerWidget {
               keyboardAccessible: true,
               onTap: () {
                 Navigator.pop(context);
-                ref
-                    .read(songwriterPracticeProvider.notifier)
-                    .setOpen(!ref.read(songwriterPracticeProvider).open);
+                togglePlayAlongOpen(context, ref);
               },
             ),
             _MenuTile(
@@ -658,8 +656,7 @@ class _PlayAlongButton extends ConsumerWidget {
       isSelected: open,
       color: open ? palette.sky : palette.textSecondary,
       icon: const Icon(Icons.queue_music, size: 20),
-      onPressed: () =>
-          ref.read(songwriterPracticeProvider.notifier).setOpen(!open),
+      onPressed: () => togglePlayAlongOpen(context, ref),
     );
   }
 }

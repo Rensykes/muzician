@@ -312,6 +312,25 @@ abstract final class StudioTheme {
       iconButtonTheme: IconButtonThemeData(
         style: IconButton.styleFrom(minimumSize: const Size(44, 44)),
       ),
+      // App-wide popup menus inherit the glass surfaces instead of the
+      // framework defaults; items add their own current-choice check.
+      popupMenuTheme: PopupMenuThemeData(
+        color: p.dialogBg,
+        elevation: 8,
+        shadowColor: Colors.black54,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(color: p.glassBorder),
+        ),
+        textStyle: TextStyle(
+          color: p.textPrimary,
+          fontSize: 13,
+          fontWeight: FontWeight.w500,
+        ),
+        iconColor: p.textSecondary,
+        iconSize: 18,
+      ),
     );
   }
 

@@ -152,6 +152,10 @@ Future<(ProviderContainer, _FakeTransport)> _pump(
   );
   addTearDown(container.dispose);
   await container.read(songwriterProvider.notifier).loadProject(project);
+  // Keep the first-opening coach tour out of unrelated scene tests.
+  await container
+      .read(settingsProvider.notifier)
+      .setPlayAlongTutorialSeen(true);
   container.read(songwriterPracticeProvider.notifier).setOpen(true);
   await tester.pumpWidget(
     UncontrolledProviderScope(
@@ -232,6 +236,41 @@ void main() {
     await _chooseView(tester, 'piano');
     expect(find.byType(PianoKeyboard), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the Piano roll highlights the sounding note only', (
+    tester,
+  ) async {
+    final (_, transport) = await _pump(
+      tester,
+      _melodyProject([60, 64, 67, 71]),
+    );
+    await _chooseView(tester, 'pianoRoll');
+    expect(find.byKey(const Key('playAlongPianoRoll')), findsOneWidget);
+
+    Set<String> activeIds() {
+      // The notes painter is the first CustomPaint under the roll scene
+      // (the playhead painter follows it in tree order).
+      final paints = tester
+          .widgetList<CustomPaint>(
+            find.descendant(
+              of: find.byKey(const Key('playAlongPianoRoll')),
+              matching: find.byType(CustomPaint),
+            ),
+          )
+          .toList();
+      final painter = paints.first.painter as dynamic;
+      return (painter.activeNoteIds as Set).cast<String>();
+    }
+
+    // Notes are 8 ticks long back to back from tick 0.
+    _play(tester, transport, 4);
+    await tester.pump();
+    expect(activeIds(), {'n0'});
+
+    _play(tester, transport, 12);
+    await tester.pump();
+    expect(activeIds(), {'n1'});
   });
 
   testWidgets('fretboard wording counts only the sounding folded notes', (
