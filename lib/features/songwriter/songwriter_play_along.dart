@@ -7,6 +7,7 @@ import 'dart:async' show unawaited;
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/arrangement_content.dart';
@@ -430,7 +431,7 @@ class SongwriterPlayAlongPanel extends ConsumerWidget {
                 key: const Key('playAlongFullScreen'),
                 tooltip: 'Full screen',
                 icon: const Icon(Icons.fullscreen),
-                onPressed: () => showPlayAlongFullScreen(context),
+                onPressed: () => showPlayAlongFullScreen(context, ref),
               ),
               KeyedSubtree(
                 key: playAlongPanelCoachKeys.close,
@@ -501,9 +502,17 @@ void _schedulePlayAlongTutorial(
   });
 }
 
+/// Restores every orientation after the mobile landscape lock. Best
+/// effort: desktop/web embedders may ignore the call.
+Future<void> _restoreOrientations() =>
+    SystemChrome.setPreferredOrientations(DeviceOrientation.values)
+        .onError((_, _) {});
+
 /// Toggles play-along from the Writer header button/menu. On a narrow
 /// surface (< 600 wide, the full-screen breakpoint) opening goes straight
-/// to the in-app full-screen dialog — no inline panel layout — pushed
+/// to the in-app full-screen dialog — no inline panel layout — with the
+/// device forced to landscape while it is open (restored by
+/// [showPlayAlongFullScreen]'s cleanup on every exit path). Pushed
 /// post-frame so it never lands mid-build; on wide surfaces the panel
 /// opens and the first-opening coach tour targets it.
 void togglePlayAlongOpen(BuildContext context, WidgetRef ref) {
@@ -512,9 +521,15 @@ void togglePlayAlongOpen(BuildContext context, WidgetRef ref) {
   notifier.setOpen(opening);
   if (!opening) return;
   if (MediaQuery.sizeOf(context).width < 600) {
+    unawaited(
+      SystemChrome.setPreferredOrientations(const [
+        DeviceOrientation.landscapeLeft,
+        DeviceOrientation.landscapeRight,
+      ]).onError((_, _) {}),
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!context.mounted) return;
-      unawaited(showPlayAlongFullScreen(context));
+      unawaited(showPlayAlongFullScreen(context, ref, mobileForced: true));
     });
   } else {
     _schedulePlayAlongTutorial(
@@ -526,23 +541,49 @@ void togglePlayAlongOpen(BuildContext context, WidgetRef ref) {
   }
 }
 
-/// Opens play-along full screen; closing it keeps playback running.
-/// Guarded by route currency — once the dialog is up, the caller's route
-/// is no longer current — so a build-time double call cannot stack dialogs.
-Future<void> showPlayAlongFullScreen(BuildContext context) async {
+/// Opens play-along full screen. Guarded by route currency — once the
+/// dialog is up, the caller's route is no longer current — so a
+/// build-time double call cannot stack dialogs.
+///
+/// Desktop (manual full screen): closing returns to the panel and keeps
+/// playback running, as before. Mobile-forced ([mobileForced]): the
+/// dialog IS play-along, so every exit path (close button, back/pop,
+/// error) runs the same cleanup in `finally`: orientations restored,
+/// playback stopped, play-along closed — no invisible audio left behind.
+Future<void> showPlayAlongFullScreen(
+  BuildContext context,
+  WidgetRef ref, {
+  bool mobileForced = false,
+}) async {
   final route = ModalRoute.of(context);
   if (route != null && !route.isCurrent) return;
-  await showStudioDialog<void>(
-    context: context,
-    builder: (context) => const Dialog.fullscreen(
-      key: Key('playAlongFullScreenView'),
-      child: _PlayAlongFullScreen(),
-    ),
-  );
+  try {
+    await showStudioDialog<void>(
+      context: context,
+      builder: (context) => Dialog.fullscreen(
+        key: const Key('playAlongFullScreenView'),
+        child: _PlayAlongFullScreen(mobileForced: mobileForced),
+      ),
+    );
+  } finally {
+    // State cleanup first, synchronously: a slow/hung platform orientation
+    // call must never leave playback running invisibly behind a closed
+    // dialog. Orientation restore is best-effort and awaited last.
+    if (mobileForced) {
+      ref.read(songwriterPlaybackProvider.notifier).stopPlayback();
+      ref.read(songwriterPracticeProvider.notifier).setOpen(false);
+    }
+    await _restoreOrientations();
+  }
 }
 
 class _PlayAlongFullScreen extends ConsumerWidget {
-  const _PlayAlongFullScreen();
+  const _PlayAlongFullScreen({this.mobileForced = false});
+
+  /// True when a phone opened play-along straight here: the top button
+  /// then closes play-along entirely (cleanup in showPlayAlongFullScreen)
+  /// instead of returning to the panel.
+  final bool mobileForced;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -616,8 +657,12 @@ class _PlayAlongFullScreen extends ConsumerWidget {
                     key: playAlongFullScreenCoachKeys.close,
                     child: IconButton(
                       key: const Key('playAlongFullScreenClose'),
-                      tooltip: 'Exit full screen',
-                      icon: const Icon(Icons.fullscreen_exit),
+                      tooltip: mobileForced
+                          ? 'Close play along'
+                          : 'Exit full screen',
+                      icon: Icon(
+                        mobileForced ? Icons.close : Icons.fullscreen_exit,
+                      ),
                       onPressed: () => Navigator.of(context).pop(),
                     ),
                   ),
@@ -649,6 +694,8 @@ class _PlayAlongFullScreen extends ConsumerWidget {
                     ? Row(
                         children: [
                           const SizedBox(width: 180, child: _PlayButton()),
+                          const SizedBox(width: 12),
+                          const SizedBox(width: 124, child: _PauseButton()),
                           const SizedBox(width: 16),
                           Expanded(
                             child: KeyedSubtree(
@@ -666,7 +713,13 @@ class _PlayAlongFullScreen extends ConsumerWidget {
                             child: const PracticeControls(),
                           ),
                           const SizedBox(height: 10),
-                          const _PlayButton(),
+                          Row(
+                            children: [
+                              const Expanded(child: _PlayButton()),
+                              const SizedBox(width: 10),
+                              const SizedBox(width: 124, child: _PauseButton()),
+                            ],
+                          ),
                         ],
                       ),
               ),
@@ -678,17 +731,18 @@ class _PlayAlongFullScreen extends ConsumerWidget {
   }
 }
 
-/// Starts the Writer from the parked start, or stops it.
+/// Play/Stop of the transport; while paused it reads Resume and continues
+/// the frozen run (startPlayback resumes a paused transport).
 class _PlayButton extends ConsumerWidget {
   const _PlayButton();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final playing = ref.watch(
-      songwriterPlaybackProvider.select(
-        (p) => p.status == SongwriterPlaybackStatus.playing,
-      ),
+    final status = ref.watch(
+      songwriterPlaybackProvider.select((p) => p.status),
     );
+    final playing = status == SongwriterPlaybackStatus.playing;
+    final paused = status == SongwriterPlaybackStatus.paused;
     return SizedBox(
       height: 52,
       child: FilledButton.icon(
@@ -711,7 +765,37 @@ class _PlayButton extends ConsumerWidget {
           playing ? Icons.stop_rounded : Icons.play_arrow_rounded,
           size: 28,
         ),
-        label: Text(playing ? 'Stop' : 'Play'),
+        label: Text(playing ? 'Stop' : (paused ? 'Resume' : 'Play')),
+      ),
+    );
+  }
+}
+
+/// Pauses the transport at the current tick; enabled only while playing.
+class _PauseButton extends ConsumerWidget {
+  const _PauseButton();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final playing = ref.watch(
+      songwriterPlaybackProvider.select(
+        (p) => p.status == SongwriterPlaybackStatus.playing,
+      ),
+    );
+    return SizedBox(
+      height: 52,
+      child: OutlinedButton.icon(
+        key: const Key('practicePause'),
+        style: OutlinedButton.styleFrom(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+          textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+        ),
+        onPressed: playing
+            ? () =>
+                  ref.read(songwriterPlaybackProvider.notifier).pausePlayback()
+            : null,
+        icon: const Icon(Icons.pause_rounded, size: 24),
+        label: const Text('Pause'),
       ),
     );
   }
@@ -737,6 +821,9 @@ class _FullScreenChords extends ConsumerWidget {
           );
         }
         // Label rows grow with the text size; padding and the strip do not.
+        // The stacked (portrait) variant is only reachable from a narrow
+        // desktop window: phones are locked to landscape while the
+        // mobile-forced full screen is open, so they never settle here.
         final text = MediaQuery.textScalerOf(context);
         final stacked = constraints.maxHeight > constraints.maxWidth;
         if (stacked) {
@@ -2127,6 +2214,76 @@ class _DrumColumnOverlay extends ConsumerWidget {
   }
 }
 
+/// Shared trigger surface for every play-along menu (tempo, Lane, View,
+/// loop zone): a filled contrasting Material chip — accent icon at left,
+/// the current value in the foreground, chevron at right — instead of a
+/// transparent outlined box. The enclosing PopupMenuButton supplies the
+/// InkWell (hover/pressed/focus) and tap handling; this only draws.
+class _PlayAlongTrigger extends StatelessWidget {
+  const _PlayAlongTrigger({
+    required this.icon,
+    required this.value,
+    required this.selected,
+    required this.semanticsLabel,
+    this.valueKey,
+  });
+
+  final IconData icon;
+  final String value;
+  final bool selected;
+  final String semanticsLabel;
+  final Key? valueKey;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = StudioPalette.of(context);
+    return Semantics(
+      button: true,
+      label: semanticsLabel,
+      excludeSemantics: true,
+      child: Material(
+        color: selected
+            ? palette.sky.withValues(alpha: 0.16)
+            : palette.dialogBg,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(10),
+          side: BorderSide(
+            color: selected ? palette.sky : palette.glassBorder,
+            width: selected ? 1.5 : 1,
+          ),
+        ),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 44),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 18, color: palette.sky),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    value,
+                    key: valueKey,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: palette.textPrimary,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                Icon(Icons.arrow_drop_down, size: 18, color: palette.textMuted),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// A menu item label with the current choice checked and accented; the
 /// 24px gutter keeps unmarked labels aligned with marked ones.
 Widget _checkedMenuLabel(
@@ -2191,19 +2348,19 @@ class PracticeControls extends ConsumerWidget {
               ),
           ];
         },
-        child: _PracticeToggle(
+        child: _PlayAlongTrigger(
           icon: Icons.speed,
-          label: '${practice.tempoPercent}%',
+          value: '${practice.tempoPercent}%',
           semanticsLabel: 'Practice tempo ${practice.tempoPercent}%',
           selected: practice.tempoPercent != kPracticeTempoMaxPercent,
-          trailing: Icons.arrow_drop_down,
         ),
       ),
       _PracticeToggle(
         toggleKey: const Key('practiceLoop'),
         icon: Icons.repeat,
         label: 'Loop',
-        tooltip: 'Repeat the section being played — applies live',
+        tooltip:
+            'Repeat the loop zone — applies live from the next zone boundary',
         semanticsLabel: 'Loop section',
         selected: practice.loopSection,
         onTap: () => notifier.setLoopSection(!practice.loopSection),
@@ -2218,14 +2375,114 @@ class PracticeControls extends ConsumerWidget {
         onTap: () => notifier.setMuteChords(!practice.muteChords),
       ),
     ];
-    return Row(
-      key: const Key('practiceControlsRow'),
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (var i = 0; i < controls.length; i++) ...[
-          if (i > 0) const SizedBox(width: 6),
-          Expanded(child: controls[i]),
+        Row(
+          key: const Key('practiceControlsRow'),
+          children: [
+            for (var i = 0; i < controls.length; i++) ...[
+              if (i > 0) const SizedBox(width: 6),
+              Expanded(child: controls[i]),
+            ],
+          ],
+        ),
+        if (practice.loopSection) ...[
+          const SizedBox(height: 8),
+          const PlayAlongLoopZoneSelector(),
         ],
       ],
+    );
+  }
+}
+
+/// Picks the section the loop repeats (or the whole song), shown under the
+/// practice toggles while loop is on. The menu lists every section of the
+/// expanded timeline with its bar range — the visual zone selection — and
+/// the trigger names the effective zone for the playhead's occurrence.
+/// Session-only; valid for every followed lane and source timeline.
+class PlayAlongLoopZoneSelector extends ConsumerWidget {
+  const PlayAlongLoopZoneSelector({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final practice = ref.watch(songwriterPracticeProvider);
+    final sections = ref.watch(songwriterProvider.select((p) => p.sections));
+    final measureTicks = ref.watch(
+      songwriterProvider.select((p) => p.config.measureTicks),
+    );
+    final bar = ref.watch(
+      playAlongTickProvider.select(
+        (tick) => measureTicks <= 0 ? 0 : tick ~/ measureTicks,
+      ),
+    );
+    final options = practiceLoopZoneOptions(sections);
+    final totalBars = flattenedBarCount(sections);
+    final wholeSong = totalBars > 0
+        ? 'Whole song (bars 1–$totalBars)'
+        : 'Whole song';
+    final chosen = options
+        .where((o) => o.sectionId == practice.loopSectionId)
+        .firstOrNull;
+    final String value;
+    if (chosen == null) {
+      value = 'Loop: $wholeSong';
+    } else {
+      final zone = resolvePracticeLoopZone(
+        sections,
+        sectionId: chosen.sectionId,
+        atTick: bar * measureTicks,
+        measureTicks: measureTicks,
+      );
+      final startBar = measureTicks > 0
+          ? zone.startTick ~/ measureTicks
+          : chosen.startBar;
+      final endBar = measureTicks > 0
+          ? zone.endTick ~/ measureTicks
+          : chosen.endBar;
+      value = 'Loop: ${chosen.label} (bars ${startBar + 1}–$endBar)';
+    }
+    return PopupMenuButton<String?>(
+      key: const Key('practiceLoopSection'),
+      tooltip: 'Loop zone — changing it applies from the next zone boundary',
+      initialValue: practice.loopSectionId,
+      onSelected: (sectionId) {
+        final notifier = ref.read(songwriterPracticeProvider.notifier);
+        notifier
+          ..setLoopSectionId(sectionId)
+          ..setLoopSection(true);
+      },
+      itemBuilder: (context) {
+        final palette = StudioPalette.of(context);
+        return [
+          PopupMenuItem<String?>(
+            key: const Key('practiceLoopSection_all'),
+            value: null,
+            child: _checkedMenuLabel(
+              palette,
+              wholeSong,
+              current: practice.loopSectionId == null,
+            ),
+          ),
+          for (final option in options)
+            PopupMenuItem<String?>(
+              key: Key('practiceLoopSection_${option.sectionId}'),
+              value: option.sectionId,
+              child: _checkedMenuLabel(
+                palette,
+                '${option.label} (${option.rangeLabel})',
+                current: option.sectionId == practice.loopSectionId,
+              ),
+            ),
+        ];
+      },
+      child: _PlayAlongTrigger(
+        icon: Icons.repeat,
+        value: value,
+        selected: true,
+        semanticsLabel: 'Loop zone: $value',
+      ),
     );
   }
 }
@@ -2241,7 +2498,6 @@ class _PracticeToggle extends StatelessWidget {
     this.tooltip,
     this.semanticsLabel,
     this.onTap,
-    this.trailing,
   });
 
   final Key? toggleKey;
@@ -2251,7 +2507,6 @@ class _PracticeToggle extends StatelessWidget {
   final String? tooltip;
   final String? semanticsLabel;
   final VoidCallback? onTap;
-  final IconData? trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -2282,8 +2537,6 @@ class _PracticeToggle extends StatelessWidget {
                 fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
-            if (trailing != null)
-              Icon(trailing, size: 18, color: palette.textMuted),
           ],
         ),
       ),
@@ -2332,7 +2585,6 @@ class PlayAlongLaneSelector extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final palette = StudioPalette.of(context);
     final options = ref.watch(playAlongFollowOptionsProvider);
     final effectiveKind = ref.watch(playAlongEffectiveKindProvider);
     final chosenIndex = ref.watch(
@@ -2372,39 +2624,12 @@ class PlayAlongLaneSelector extends ConsumerWidget {
             ),
         ];
       },
-      child: Semantics(
-        button: true,
-        label: 'Lane to play along with: ${_label(current)}',
-        excludeSemantics: true,
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 44, maxWidth: 200),
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: palette.glassBorder),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(_icon(current), size: 16, color: palette.sky),
-              const SizedBox(width: 6),
-              Flexible(
-                child: Text(
-                  _label(current),
-                  key: const Key('playAlongLaneLabel'),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: palette.textPrimary,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-              Icon(Icons.arrow_drop_down, size: 18, color: palette.textMuted),
-            ],
-          ),
-        ),
+      child: _PlayAlongTrigger(
+        icon: _icon(current),
+        value: _label(current),
+        valueKey: const Key('playAlongLaneLabel'),
+        selected: false,
+        semanticsLabel: 'Lane to play along with: ${_label(current)}',
       ),
     );
   }
@@ -2425,7 +2650,6 @@ class PlayAlongViewSelector extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final palette = StudioPalette.of(context);
     final kind =
         ref.watch(playAlongEffectiveKindProvider) ?? SongLaneKind.harmony;
     final views = playAlongViewsForKind(kind);
@@ -2451,39 +2675,12 @@ class PlayAlongViewSelector extends ConsumerWidget {
             ),
         ];
       },
-      child: Semantics(
-        button: true,
-        label: 'View: ${_label(current)}',
-        excludeSemantics: true,
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 44, maxWidth: 210),
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: palette.glassBorder),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.visibility, size: 16, color: palette.sky),
-              const SizedBox(width: 6),
-              Flexible(
-                child: Text(
-                  'View · ${_label(current)}',
-                  key: const Key('playAlongViewLabel'),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: palette.textPrimary,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-              Icon(Icons.arrow_drop_down, size: 18, color: palette.textMuted),
-            ],
-          ),
-        ),
+      child: _PlayAlongTrigger(
+        icon: Icons.visibility,
+        value: 'View · ${_label(current)}',
+        valueKey: const Key('playAlongViewLabel'),
+        selected: false,
+        semanticsLabel: 'View: ${_label(current)}',
       ),
     );
   }

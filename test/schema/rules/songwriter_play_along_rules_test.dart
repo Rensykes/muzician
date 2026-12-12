@@ -146,6 +146,81 @@ void main() {
     );
   });
 
+  group('loop zone', () {
+    final sections = [
+      _section('a', 0, 2, const [], repeat: 2),
+      _section('b', 1, 1, const []),
+    ];
+
+    test('options list sections with first-occurrence bar ranges', () {
+      expect(practiceLoopZoneOptions(sections), [
+        isA<PracticeLoopZoneOption>()
+            .having((o) => o.sectionId, 'id', 'a')
+            .having((o) => o.startBar, 'start', 0)
+            .having((o) => o.endBar, 'end', 2)
+            .having((o) => o.rangeLabel, 'range', 'bars 1–2'),
+        isA<PracticeLoopZoneOption>()
+            .having((o) => o.sectionId, 'id', 'b')
+            .having((o) => o.startBar, 'start', 4)
+            .having((o) => o.endBar, 'end', 5),
+      ]);
+    });
+
+    test('resolves the occurrence containing the playhead', () {
+      // Section a plays bars 0-2 and again 2-4 (repeat).
+      expect(
+        resolvePracticeLoopZone(
+          sections,
+          sectionId: 'a',
+          atTick: 3 * _m,
+          measureTicks: _m,
+        ),
+        (startTick: 2 * _m, endTick: 4 * _m),
+      );
+      expect(
+        resolvePracticeLoopZone(
+          sections,
+          sectionId: 'b',
+          atTick: 0,
+          measureTicks: _m,
+        ),
+        (startTick: 4 * _m, endTick: 5 * _m),
+      );
+    });
+
+    test('falls back to the first occurrence, then the whole song', () {
+      expect(
+        resolvePracticeLoopZone(
+          sections,
+          sectionId: 'a',
+          atTick: 4 * _m,
+          measureTicks: _m,
+        ),
+        (startTick: 0, endTick: 2 * _m),
+      );
+      for (final id in [null, 'missing']) {
+        expect(
+          resolvePracticeLoopZone(
+            sections,
+            sectionId: id,
+            atTick: 0,
+            measureTicks: _m,
+          ),
+          (startTick: 0, endTick: 5 * _m),
+        );
+      }
+      expect(
+        resolvePracticeLoopZone(
+          const [],
+          sectionId: 'a',
+          atTick: 0,
+          measureTicks: _m,
+        ),
+        (startTick: 0, endTick: 0),
+      );
+    });
+  });
+
   test('practiceTickDuration slows the tick and clamps the percent', () {
     final full = timing.tickDuration(120);
     expect(practiceTickDuration(120, 100), full);

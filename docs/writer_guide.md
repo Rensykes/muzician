@@ -457,11 +457,14 @@ landscape phone has only the menu entry.
   taken from the playhead tick itself, so it also reads in a silent bar or
   in a project without a Harmony lane.
 - **Full screen** shows the same chords as large as the screen allows — side by
-  side in landscape, stacked in portrait — under the section name and the bar
-  position, with a large **Play/Stop** button and the practice options.
-  Leaving full screen does not stop playback. On a phone (under 600 wide)
-  opening play along goes straight into full screen — there is no inline
-  panel layout; the full-screen exit button returns to the Writer.
+  side in landscape (stacked in portrait only in a narrow desktop window) —
+  under the section name and the bar position, with large **Play/Stop** and
+  **Pause** buttons and the practice options. Leaving full screen does not
+  stop playback. On a phone (under 600 wide) opening play along goes straight
+  into full screen **in landscape** — the phone is rotated if needed, there
+  is no inline panel layout, and the top **✕** closes play along entirely
+  (playback stops, orientations are restored). On wide screens the top
+  button still just exits full screen back to the panel.
 - The **first time** play along opens, a short coach tour points at the
   practice controls and at leaving play along (on a phone, at the full-screen
   exit). It is shown once per device; the header's `?` tour still works and
@@ -480,8 +483,17 @@ never change the project:
   Play needed. Recorded audio clips are scheduled when Play starts, so below
   100 % at Play they stay silent (a recording cannot follow the slower tempo),
   and changing the tempo mid-run does not start or stop clips.
-- **Loop** (loop section) — at the end of the section pass being played, playback goes
-  back to its start, until you stop or turn the loop off. Live, as before.
+- **Loop** — repeats a chosen zone of the timeline (a section, by its bars)
+  until you stop or turn it off. With Loop on, a **Loop: \<section\>
+  (bars A–B)** selector under the toggles lists every section with its bar
+  range; tap one to make it the zone. The zone is a transport range, so it
+  repeats whatever lanes sound in it (chords, melody, drums) from any
+  source (native sections, MIDI/Guitar Pro imports, repeats — a repeated
+  section loops the pass holding the playhead). Changing the zone mid-run
+  applies from the next zone boundary. **Whole song** is the fallback when
+  no zone is chosen. **Pause** freezes playback at the current tick (also
+  mid count-in); Play then reads Resume and continues from there, while
+  Stop resets.
 - **Mute** (mute chords) — silences the chord lanes only (Harmony, Voicing
   and Guitar Strum chords/strums), never the whole mix: melody, drums and
   audio keep playing, and the lanes' own mute is untouched. It is live:
@@ -489,7 +501,8 @@ never change the project:
 
 The options are four equal 44px toggles — **Count-in**, the tempo (`100%`, a
 menu), **Loop** and **Mute** — filled with the accent colour while on; the
-tempo toggle lights up below 100 %. The Lane, View and tempo menus check the
+tempo toggle lights up below 100 %. The Lane, View, tempo and loop-zone
+menus are filled triggers (icon, current value, chevron) and check the
 current choice. On a phone they sit under the chords; on
 wider screens they sit in the panel's title row. The diagrams shrink on short
 screens, and the label rows grow with the text size, so the Writer stays

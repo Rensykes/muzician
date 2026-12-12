@@ -41,6 +41,24 @@ class TickPacer {
   /// boundaries already awaited keep the timing they were paced with.
   void setTickDuration(Duration duration) => _tickDuration = duration;
 
+  /// Wall-clock microseconds spent paused (between [beginPause] and
+  /// [endPause]); subtracted in [awaitBoundary] so a pause shifts every
+  /// later boundary by the paused span instead of bursting catch-up ticks
+  /// on resume.
+  int _pausedUs = 0;
+  int? _pauseStartUs;
+
+  /// Freezes the pacing clock; pair with [endPause] on resume.
+  void beginPause() => _pauseStartUs ??= _clock.elapsedMicroseconds;
+
+  /// Unfreezes the pacing clock, absorbing the paused span into the offset.
+  void endPause() {
+    final start = _pauseStartUs;
+    if (start == null) return;
+    _pausedUs += _clock.elapsedMicroseconds - start;
+    _pauseStartUs = null;
+  }
+
   /// Waits until boundary [n] — i.e. `n` ticks from the clock start — is due.
   ///
   /// [n] must be monotonically non-decreasing across calls. For loops that
@@ -52,7 +70,7 @@ class TickPacer {
         _idealUsAtLastBoundary + delta * _tickDuration.inMicroseconds;
     _lastBoundary = n;
     _idealUsAtLastBoundary = idealUs;
-    final lagUs = idealUs - _clock.elapsedMicroseconds;
+    final lagUs = idealUs - (_clock.elapsedMicroseconds - _pausedUs);
     return Future<void>.delayed(
       lagUs > 0 ? Duration(microseconds: lagUs) : Duration.zero,
     );

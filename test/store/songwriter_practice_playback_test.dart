@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:muzician/models/arrangement_content.dart';
 import 'package:muzician/models/harmony_lane_instrument.dart';
 import 'package:muzician/models/songwriter.dart';
 import 'package:muzician/store/drum_pattern_playback_store.dart';
@@ -92,8 +93,17 @@ const _project = SongwriterProjectSnapshot(
       songwriterGuitarNoteSinkProvider.overrideWithValue(
         (notes, volume, pan, {duration}) => add('guitar'),
       ),
+      songwriterSequencedNoteSinkProvider.overrideWithValue(
+        ({
+          required midiNote,
+          required duration,
+          required onsetDelay,
+          required volume,
+          required pan,
+        }) => add('n$midiNote'),
+      ),
       drumPatternPlaybackSinkProvider.overrideWithValue(
-        (lanes, volume, pan) async {},
+        (lanes, volume, pan) async => add('d${lanes.first.name}'),
       ),
     ],
   );
@@ -260,7 +270,8 @@ void main() {
     addTearDown(container.dispose);
     container.read(songwriterPracticeProvider.notifier)
       ..setOpen(true)
-      ..setLoopSection(true);
+      ..setLoopSection(true)
+      ..setLoopSectionId('b');
     container.listen(songwriterPlaybackProvider.select((s) => s.currentTick), (
       _,
       tick,
@@ -286,7 +297,8 @@ void main() {
     addTearDown(container.dispose);
     final practice = container.read(songwriterPracticeProvider.notifier)
       ..setOpen(true)
-      ..setLoopSection(true);
+      ..setLoopSection(true)
+      ..setLoopSectionId('a');
     container.listen(songwriterPlaybackProvider.select((s) => s.currentTick), (
       _,
       tick,
@@ -305,5 +317,252 @@ void main() {
       container.read(songwriterPlaybackProvider).status,
       SongwriterPlaybackStatus.completed,
     );
+  });
+
+  test(
+    'loop zone repeats the chosen section for melody and drum lanes',
+    () async {
+      // GP-style multi-section timeline: section A melody C, section B
+      // melody E plus a kick. Looping zone B must repeat B's melody/drum
+      // events, never A's — the zone is a transport range, lane-independent.
+      NotePattern pattern(String id, int midi) => NotePattern(
+        id: id,
+        name: id,
+        lengthTicks: 16,
+        notes: [
+          NotePatternNote(
+            id: '$id-n',
+            midiNote: midi,
+            startTick: 0,
+            durationTicks: 16,
+          ),
+        ],
+        pitchRangeStart: 0,
+        pitchRangeEnd: 127,
+        snapTicks: 1,
+        highlightedNotes: const [],
+      );
+      final project = SongwriterProjectSnapshot(
+        config: const SongwriterConfig(tempo: 120, beatsPerBar: 4, beatUnit: 4),
+        sections: [
+          SongSection(
+            id: 'a',
+            lengthBars: 1,
+            order: 0,
+            lanes: [
+              SongLane(
+                id: 'ma',
+                kind: SongLaneKind.melody,
+                order: 0,
+                blocks: const [
+                  SongBlock(
+                    id: 'ba',
+                    startBar: 0,
+                    spanBars: 1,
+                    patternId: 'pa',
+                  ),
+                ],
+              ),
+            ],
+          ),
+          SongSection(
+            id: 'b',
+            lengthBars: 1,
+            order: 1,
+            lanes: [
+              SongLane(
+                id: 'mb',
+                kind: SongLaneKind.melody,
+                order: 0,
+                blocks: const [
+                  SongBlock(
+                    id: 'bb',
+                    startBar: 0,
+                    spanBars: 1,
+                    patternId: 'pb',
+                  ),
+                ],
+              ),
+              SongLane(
+                id: 'db',
+                kind: SongLaneKind.drum,
+                order: 1,
+                blocks: const [
+                  SongBlock(
+                    id: 'bd',
+                    startBar: 0,
+                    spanBars: 1,
+                    patternId: 'dr',
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ],
+        melodyPatterns: [pattern('pa', 60), pattern('pb', 64)],
+        drumPatterns: const [
+          DrumPattern(
+            id: 'dr',
+            name: 'dr',
+            lengthTicks: 16,
+            lanes: [
+              DrumLaneSequence(laneId: DrumLaneId.kick, activeTicks: [0]),
+            ],
+          ),
+        ],
+      );
+      final (container, log) = _setUp(project: project);
+      addTearDown(container.dispose);
+      container.read(songwriterPracticeProvider.notifier)
+        ..setOpen(true)
+        ..setLoopSection(true)
+        ..setLoopSectionId('b');
+      container.listen(
+        songwriterPlaybackProvider.select((s) => s.currentTick),
+        (_, tick) {
+          if (log.where((e) => e == 'n64').length >= 3) {
+            container.read(songwriterPlaybackProvider.notifier).stopPlayback();
+          }
+        },
+      );
+
+      await container
+          .read(songwriterPlaybackProvider.notifier)
+          .startPlayback(startTick: 16, tickDurationOverride: _tick);
+
+      expect(log.where((e) => e == 'n60'), isEmpty);
+      expect(log.where((e) => e == 'n64').length, 3);
+      expect(log.where((e) => e == 'dkick').length, 3);
+    },
+  );
+
+  test(
+    'changing the loop zone mid-run applies from the next boundary',
+    () async {
+      final (container, log) = _setUp();
+      addTearDown(container.dispose);
+      final practice = container.read(songwriterPracticeProvider.notifier)
+        ..setOpen(true)
+        ..setLoopSection(true);
+      container.listen(
+        songwriterPlaybackProvider.select((s) => s.currentTick),
+        (_, tick) {
+          if (tick == 8) practice.setLoopSectionId('b');
+          if (log.where((e) => e == 'G').length >= 3) {
+            container.read(songwriterPlaybackProvider.notifier).stopPlayback();
+          }
+        },
+      );
+
+      await container
+          .read(songwriterPlaybackProvider.notifier)
+          .startPlayback(tickDurationOverride: _tick);
+
+      // Whole song until the change at tick 8, then zone b (G) from tick 16.
+      expect(log, ['C', 'G', 'G', 'G']);
+    },
+  );
+
+  test('loop with an unknown zone falls back to the whole song', () async {
+    final (container, log) = _setUp();
+    addTearDown(container.dispose);
+    container.read(songwriterPracticeProvider.notifier)
+      ..setOpen(true)
+      ..setLoopSection(true)
+      ..setLoopSectionId('missing');
+    container.listen(songwriterPlaybackProvider.select((s) => s.currentTick), (
+      _,
+      tick,
+    ) {
+      if (log.contains('C')) {
+        container.read(songwriterPlaybackProvider.notifier).stopPlayback();
+      }
+    });
+
+    await container
+        .read(songwriterPlaybackProvider.notifier)
+        .startPlayback(startTick: 16, tickDurationOverride: _tick);
+
+    expect(log, ['G', 'C']);
+  });
+
+  Future<void> untilTick(ProviderContainer container, int tick) {
+    final done = Completer<void>();
+    container.listen(songwriterPlaybackProvider.select((s) => s.currentTick), (
+      _,
+      current,
+    ) {
+      if (current != null && current >= tick && !done.isCompleted) {
+        done.complete();
+      }
+    });
+    return done.future;
+  }
+
+  test('pause freezes the tick; resume continues; stop resets', () async {
+    final (container, log) = _setUp();
+    addTearDown(container.dispose);
+    final transport = container.read(songwriterPlaybackProvider.notifier);
+    final run = transport.startPlayback(tickDurationOverride: _tick);
+    await untilTick(container, 4);
+
+    transport.pausePlayback();
+    expect(
+      container.read(songwriterPlaybackProvider).status,
+      SongwriterPlaybackStatus.paused,
+    );
+    final frozenTick = container.read(songwriterPlaybackProvider).currentTick;
+    await Future<void>.delayed(const Duration(milliseconds: 40));
+    expect(container.read(songwriterPlaybackProvider).currentTick, frozenTick);
+    expect(log, ['C']);
+
+    transport.resumePlayback();
+    await run;
+    expect(log, ['C', 'G']);
+    expect(
+      container.read(songwriterPlaybackProvider).status,
+      SongwriterPlaybackStatus.completed,
+    );
+
+    final run2 = transport.startPlayback(tickDurationOverride: _tick);
+    await untilTick(container, 4);
+    transport.pausePlayback();
+    transport.stopPlayback();
+    await run2;
+    final stopped = container.read(songwriterPlaybackProvider);
+    expect(stopped.status, SongwriterPlaybackStatus.idle);
+    expect(stopped.currentTick, isNull);
+    expect(stopped.countInBeatsLeft, isNull);
+  });
+
+  test('pause during count-in freezes the countdown', () async {
+    final (container, log) = _setUp();
+    addTearDown(container.dispose);
+    container.read(songwriterPracticeProvider.notifier)
+      ..setOpen(true)
+      ..setCountIn(true);
+    final countdown = <int>[];
+    final firstBeat = Completer<void>();
+    container.listen(
+      songwriterPlaybackProvider.select((s) => s.countInBeatsLeft),
+      (_, beats) {
+        if (beats != null) {
+          countdown.add(beats);
+          if (!firstBeat.isCompleted) firstBeat.complete();
+        }
+      },
+    );
+    final transport = container.read(songwriterPlaybackProvider.notifier);
+    final run = transport.startPlayback(tickDurationOverride: _tick);
+    await firstBeat.future;
+    transport.pausePlayback();
+    await Future<void>.delayed(const Duration(milliseconds: 40));
+    expect(countdown, [4]);
+    expect(log, ['m+']);
+
+    transport.resumePlayback();
+    await run;
+    expect(countdown, [4, 3, 2, 1]);
+    expect(log, ['m+', 'm', 'm', 'm', 'C', 'G']);
   });
 }

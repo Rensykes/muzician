@@ -43,7 +43,6 @@ class _CoachTour extends StatefulWidget {
 
 class _CoachTourState extends State<_CoachTour> {
   int _index = 0;
-  Size? _startSize;
 
   Rect? _rectFor(CoachStep step) {
     final ctx = step.key.currentContext;
@@ -76,12 +75,10 @@ class _CoachTourState extends State<_CoachTour> {
   @override
   Widget build(BuildContext context) {
     final size = MediaQuery.sizeOf(context);
-    _startSize ??= size;
-    if (_startSize != size) {
-      // Layout changed (e.g. rotation): bail rather than show stale rects.
-      WidgetsBinding.instance.addPostFrameCallback((_) => widget.onDismiss());
-      return const SizedBox.shrink();
-    }
+    // A size change (e.g. the forced landscape rotation when play-along
+    // opens on a phone) must not kill the tour: the spotlight rect is
+    // recomputed from the target on every build, so keep going with the
+    // new size instead of showing stale rects.
     final step = widget.steps[_index];
     final rect = _rectFor(step);
     if (rect == null) {
