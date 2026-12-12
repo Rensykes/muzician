@@ -55,6 +55,8 @@ import 'songwriter_lane_delete_control.dart';
 import 'songwriter_section_ruler.dart';
 import 'songwriter_melody_pattern_editor.dart';
 import 'songwriter_melody_timeline.dart';
+import 'songwriter_move_bars_dialog.dart';
+import '../../store/songwriter_view_store.dart';
 
 class SongwriterScreenSheet extends ConsumerStatefulWidget {
   const SongwriterScreenSheet({
@@ -198,9 +200,8 @@ class _SongwriterScreenSheetState extends ConsumerState<SongwriterScreenSheet> {
             if (reconciliationConflicts.isNotEmpty && selectedProjectId != null)
               MaterialBanner(
                 key: const Key('writerReconciliationConflictBanner'),
-                backgroundColor: StudioPalette.of(
-                  context,
-                ).orange.withValues(alpha: 0.10),
+                backgroundColor: StudioPalette.of(context).orange
+                    .withValues(alpha: 0.10),
                 forceActionsBelow: true,
                 content: Text(
                   reconciliationConflicts.length == 1
@@ -249,6 +250,48 @@ class _SongwriterScreenSheetState extends ConsumerState<SongwriterScreenSheet> {
                             key: const Key('songwriterEmptyHint'),
                             onAddSection: () =>
                                 notifier.addSection(label: null, lengthBars: 8),
+                          ),
+                        if (project.sections.length > 1)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: Row(
+                              children: [
+                                TextButton.icon(
+                                  key: const Key('writerCollapseAllSections'),
+                                  style: TextButton.styleFrom(
+                                    minimumSize: const Size(44, 44),
+                                    foregroundColor: StudioPalette.of(context)
+                                        .textSecondary,
+                                  ),
+                                  icon: const Icon(Icons.unfold_less, size: 18),
+                                  label: const Text('Collapse all'),
+                                  onPressed: () => ref
+                                      .read(
+                                        writerCollapsedSectionsProvider
+                                            .notifier,
+                                      )
+                                      .collapseAll(
+                                        project.sections.map((s) => s.id),
+                                      ),
+                                ),
+                                TextButton.icon(
+                                  key: const Key('writerExpandAllSections'),
+                                  style: TextButton.styleFrom(
+                                    minimumSize: const Size(44, 44),
+                                    foregroundColor: StudioPalette.of(context)
+                                        .textSecondary,
+                                  ),
+                                  icon: const Icon(Icons.unfold_more, size: 18),
+                                  label: const Text('Expand all'),
+                                  onPressed: () => ref
+                                      .read(
+                                        writerCollapsedSectionsProvider
+                                            .notifier,
+                                      )
+                                      .expandAll(),
+                                ),
+                              ],
+                            ),
                           ),
                         if (twoColumns)
                           // Wide layout: sections flow in two columns.
@@ -336,6 +379,21 @@ class _SectionSheet extends ConsumerWidget {
     if (section.id.isEmpty) return const SizedBox.shrink();
     final notifier = ref.read(songwriterProvider.notifier);
     final config = ref.watch(songwriterProvider.select((p) => p.config));
+    final collapsed = ref.watch(
+      writerCollapsedSectionsProvider.select((ids) => ids.contains(sectionId)),
+    );
+    // Playback entering a folded section unfolds it, so the playhead never
+    // runs inside a hidden section.
+    ref.listen(
+      songwriterActivePositionProvider.select(
+        (p) => p != null && p.sectionId == sectionId,
+      ),
+      (prev, next) {
+        if (next && collapsed) {
+          ref.read(writerCollapsedSectionsProvider.notifier).expand(sectionId);
+        }
+      },
+    );
 
     var harmonyLanes = section.lanes
         .where((l) => l.kind == SongLaneKind.harmony)
@@ -346,6 +404,40 @@ class _SectionSheet extends ConsumerWidget {
       harmonyLanes = const [
         SongLane(id: '', kind: SongLaneKind.harmony, order: 0),
       ];
+    }
+
+    if (collapsed) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _SectionHeading(section: section),
+          const SizedBox(height: 4),
+          GestureDetector(
+            key: Key('writerSectionCollapsedSummary_${section.id}'),
+            behavior: HitTestBehavior.opaque,
+            onTap: () => ref
+                .read(writerCollapsedSectionsProvider.notifier)
+                .expand(section.id),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 44),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  '${section.lengthBars} bars'
+                  '${section.repeat > 1 ? ' ×${section.repeat}' : ''}'
+                  ' · ${section.lanes.length} '
+                  '${section.lanes.length == 1 ? 'lane' : 'lanes'}'
+                  ' — tap to expand',
+                  style: TextStyle(
+                    color: StudioPalette.of(context).textMuted,
+                    fontSize: 12,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
     }
 
     return Column(
@@ -995,6 +1087,9 @@ class _SectionHeading extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final notifier = ref.read(songwriterProvider.notifier);
+    final collapsed = ref.watch(
+      writerCollapsedSectionsProvider.select((ids) => ids.contains(section.id)),
+    );
     final canAddGuitarStrumLane = notifier.canAddGuitarStrumLane(section.id);
     final studio = StudioPalette.of(context).isStudio;
     final disclosureStyle = TextButton.styleFrom(
@@ -1014,6 +1109,20 @@ class _SectionHeading extends ConsumerWidget {
           crossAxisAlignment: WrapCrossAlignment.center,
           spacing: 4,
           children: [
+            IconButton(
+              key: Key('writerSectionFold_${section.id}'),
+              tooltip: collapsed ? 'Expand section' : 'Collapse section',
+              constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+              padding: EdgeInsets.zero,
+              icon: Icon(
+                collapsed ? Icons.expand_more : Icons.expand_less,
+                size: 20,
+                color: StudioPalette.of(context).textSecondary,
+              ),
+              onPressed: () => ref
+                  .read(writerCollapsedSectionsProvider.notifier)
+                  .toggle(section.id),
+            ),
             SizedBox(
               width: studio ? 96 : double.infinity,
               child: GestureDetector(
@@ -1165,7 +1274,15 @@ class _SectionHeading extends ConsumerWidget {
                 if (value == 'removeSection') {
                   _removeSection(context, ref, notifier);
                 }
+                if (value == 'moveBars') {
+                  await showMoveBarsToNewSectionDialog(
+                    context,
+                    ref,
+                    sectionId: section.id,
+                  );
+                }
                 if (value == 'addHarmonyLane') {
+                  if (!context.mounted) return;
                   final instrument = await _promptHarmonyLaneInstrument(
                     context,
                   );
@@ -1278,6 +1395,16 @@ class _SectionHeading extends ConsumerWidget {
                     child: const ListTile(
                       leading: Icon(Icons.close_rounded),
                       title: Text('Remove section'),
+                      dense: true,
+                    ),
+                  ),
+                if (section.lengthBars >= 2)
+                  PopupMenuItem(
+                    key: Key('moveBarsToNewSection_${section.id}'),
+                    value: 'moveBars',
+                    child: const ListTile(
+                      leading: Icon(Icons.call_split),
+                      title: Text('Move bars to new section…'),
                       dense: true,
                     ),
                   ),
@@ -1545,9 +1672,8 @@ class _SplitPatternPicker extends StatelessWidget {
   bool _isCurrent(List<int> beats) =>
       current != null &&
       current!.length == beats.length &&
-      Iterable<int>.generate(
-        beats.length,
-      ).every((i) => current![i] == beats[i]);
+      Iterable<int>.generate(beats.length)
+          .every((i) => current![i] == beats[i]);
 
   @override
   Widget build(BuildContext context) {
@@ -3072,9 +3198,7 @@ class _BarRow extends ConsumerWidget {
       showGlassSnackbar(
         context,
         title: 'Chord not updated',
-        message:
-            notifier.lastHarmonyMutationError ??
-            'Could not update this chord. Change the Fretboard tuning, capo, or fret range and try again.',
+        message: notifier.lastHarmonyMutationError ?? 'Could not update this chord. Change the Fretboard tuning, capo, or fret range and try again.',
         contentType: ContentType.warning,
       );
     }
@@ -3701,9 +3825,8 @@ class _BarCell extends StatelessWidget {
             decoration: StudioPalette.of(context).isStudio
                 ? BoxDecoration(
                     color: isActive
-                        ? StudioPalette.of(
-                            context,
-                          ).violet.withValues(alpha: .20)
+                        ? StudioPalette.of(context).violet
+                              .withValues(alpha: .20)
                         : StudioPalette.of(context).surface,
                     borderRadius: BorderRadius.circular(8),
                     border: Border.all(
@@ -3715,41 +3838,34 @@ class _BarCell extends StatelessWidget {
                   )
                 : BoxDecoration(
                     color: isActive
-                        ? StudioPalette.of(
-                            context,
-                          ).violet.withValues(alpha: 0.34)
+                        ? StudioPalette.of(context).violet
+                              .withValues(alpha: 0.34)
                         : (block != null
-                              ? StudioPalette.of(
-                                  context,
-                                ).violet.withValues(alpha: 0.18)
+                              ? StudioPalette.of(context).violet
+                                    .withValues(alpha: 0.18)
                               : _isSaveOnly
-                              ? StudioPalette.of(
-                                  context,
-                                ).sky.withValues(alpha: 0.14)
+                              ? StudioPalette.of(context).sky
+                                    .withValues(alpha: 0.14)
                               : Colors.transparent),
                     border: Border(
                       left: BorderSide(
                         color: isActive
                             ? StudioPalette.of(context).violet
                             : _isSaveOnly
-                            ? StudioPalette.of(
-                                context,
-                              ).sky.withValues(alpha: 0.5)
-                            : StudioPalette.of(
-                                context,
-                              ).textMuted.withValues(alpha: 0.4),
+                            ? StudioPalette.of(context).sky
+                                  .withValues(alpha: 0.5)
+                            : StudioPalette.of(context).textMuted
+                                  .withValues(alpha: 0.4),
                         width: 1.5,
                       ),
                       right: BorderSide(
                         color: isActive
                             ? StudioPalette.of(context).violet
                             : _isSaveOnly
-                            ? StudioPalette.of(
-                                context,
-                              ).sky.withValues(alpha: 0.5)
-                            : StudioPalette.of(
-                                context,
-                              ).textMuted.withValues(alpha: 0.4),
+                            ? StudioPalette.of(context).sky
+                                  .withValues(alpha: 0.5)
+                            : StudioPalette.of(context).textMuted
+                                  .withValues(alpha: 0.4),
                         width: 1.5,
                       ),
                     ),
@@ -4142,13 +4258,11 @@ class _DrumLaneRow extends ConsumerWidget {
                           vertical: 6,
                         ),
                         decoration: BoxDecoration(
-                          color: StudioPalette.of(
-                            context,
-                          ).orange.withValues(alpha: 0.18),
+                          color: StudioPalette.of(context).orange
+                              .withValues(alpha: 0.18),
                           border: Border.all(
-                            color: StudioPalette.of(
-                              context,
-                            ).orange.withValues(alpha: 0.5),
+                            color: StudioPalette.of(context).orange
+                                .withValues(alpha: 0.5),
                           ),
                           borderRadius: BorderRadius.circular(6),
                         ),
@@ -4971,9 +5085,8 @@ class _PatternLaneRow extends ConsumerWidget {
                               Text(
                                 'Duration: $duration',
                                 style: TextStyle(
-                                  color: StudioPalette.of(
-                                    context,
-                                  ).textSecondary,
+                                  color: StudioPalette.of(context)
+                                      .textSecondary,
                                   fontSize: 10,
                                 ),
                               ),
@@ -4981,9 +5094,8 @@ class _PatternLaneRow extends ConsumerWidget {
                               Text(
                                 'Placement: bars ${block.startBar + 1}–${block.endBar} · $summary',
                                 style: TextStyle(
-                                  color: StudioPalette.of(
-                                    context,
-                                  ).textSecondary,
+                                  color: StudioPalette.of(context)
+                                      .textSecondary,
                                   fontSize: 10,
                                 ),
                               ),
@@ -5045,15 +5157,14 @@ class _PatternLaneRow extends ConsumerWidget {
                                     (b) => b.id == block.id,
                                   ) ??
                                   false) {
-                                ScaffoldMessenger.maybeOf(
-                                  context,
-                                )?.showSnackBar(
-                                  const SnackBar(
-                                    content: Text(
-                                      'This deletion conflicts with automatic repeats. Adjust the lane repeat first.',
-                                    ),
-                                  ),
-                                );
+                                ScaffoldMessenger.maybeOf(context)
+                                    ?.showSnackBar(
+                                      const SnackBar(
+                                        content: Text(
+                                          'This deletion conflicts with automatic repeats. Adjust the lane repeat first.',
+                                        ),
+                                      ),
+                                    );
                               }
                             }
                             if (action == 'performance' &&
@@ -5339,9 +5450,8 @@ class _PatternLaneRow extends ConsumerWidget {
                                       ? StudioPalette.of(context).surface
                                       : (isMelody
                                                 ? StudioPalette.of(context).sky
-                                                : StudioPalette.of(
-                                                    context,
-                                                  ).emerald)
+                                                : StudioPalette.of(context)
+                                                      .emerald)
                                             .withValues(alpha: .14),
                                   border: Border.all(
                                     color:
@@ -5349,12 +5459,10 @@ class _PatternLaneRow extends ConsumerWidget {
                                             !isMelody
                                         ? StudioPalette.of(context).glassBorder
                                         : (isMelody
-                                                  ? StudioPalette.of(
-                                                      context,
-                                                    ).sky
-                                                  : StudioPalette.of(
-                                                      context,
-                                                    ).emerald)
+                                                  ? StudioPalette.of(context)
+                                                        .sky
+                                                  : StudioPalette.of(context)
+                                                        .emerald)
                                               .withValues(alpha: .45),
                                   ),
                                   borderRadius: BorderRadius.circular(6),
@@ -5377,9 +5485,8 @@ class _PatternLaneRow extends ConsumerWidget {
                                               overflow: TextOverflow.ellipsis,
                                               style: TextStyle(
                                                 fontSize: 12,
-                                                color: StudioPalette.of(
-                                                  context,
-                                                ).textSecondary,
+                                                color: StudioPalette.of(context)
+                                                    .textSecondary,
                                               ),
                                             ),
                                           ),
@@ -5492,18 +5599,16 @@ class _PatternLaneRow extends ConsumerWidget {
                                             Text(
                                               'Duration: $patternDuration',
                                               style: TextStyle(
-                                                color: StudioPalette.of(
-                                                  context,
-                                                ).textSecondary,
+                                                color: StudioPalette.of(context)
+                                                    .textSecondary,
                                                 fontSize: 10,
                                               ),
                                             ),
                                             Text(
                                               'Placement: bars ${owner.startBar + 1}–${owner.endBar} · $playbackSummary',
                                               style: TextStyle(
-                                                color: StudioPalette.of(
-                                                  context,
-                                                ).textSecondary,
+                                                color: StudioPalette.of(context)
+                                                    .textSecondary,
                                                 fontSize: 10,
                                               ),
                                             ),
@@ -5546,9 +5651,8 @@ class _PatternLaneRow extends ConsumerWidget {
                                 height: 44,
                                 decoration: BoxDecoration(
                                   border: Border.all(
-                                    color: StudioPalette.of(
-                                      context,
-                                    ).glassBorder,
+                                    color: StudioPalette.of(context)
+                                        .glassBorder,
                                   ),
                                   borderRadius: BorderRadius.circular(6),
                                 ),

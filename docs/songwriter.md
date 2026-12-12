@@ -36,7 +36,22 @@ middle-click are ignored on web and desktop.
 
 Sections keep their name, bars, repeat count, Mixer icon, and **Section actions**
 menu in a compact row, reflowing when space is limited. **Remove section** lives
-in that menu and remains recoverable with Undo. Harmony lane headers identify
+in that menu and remains recoverable with Undo. The chevron at the start of the
+row folds a section to its heading plus a one-line summary (bars, repeats,
+lane count); **Collapse all** / **Expand all** above the sections do the same
+for every section. Folding is session view state only — it is not saved with
+the project, does not dirty the draft and does not enter Undo — and playback
+entering a folded section unfolds it. **Move bars to new section…** in the
+same menu moves a chosen bar interval, with every lane's content, into a new
+section right after this one: blocks crossing a boundary are split there
+(harmony sub-bar segments and pattern notes/steps are partitioned, clipped at
+the cut as an import cut would), blocks after the interval shift left, and
+lane anchors are remapped onto the new section's lanes. The new section
+plays once; the source keeps its repeat count and per-verse lyrics. A move
+that would cut an audio clip or a pattern-repeating lane is refused with the
+reason shown in the dialog, and a successful move is one Undo step. This is
+how a long import with no section marks gets broken into manageable
+sections: move an interval out, fold the rest. Harmony lane headers identify
 the source instrument and keep rename, instrument change, duplicate, and delete controls.
 Fretboard Harmony also exposes **Sound: Clean / Distorted**, shared with Fretboard
 audition, Writer Harmony and Guitar Strum, and legacy Melody guitar playback on

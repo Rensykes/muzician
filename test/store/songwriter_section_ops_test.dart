@@ -33,10 +33,68 @@ void main() {
     n.addSection(label: 'B', lengthBars: 4);
     n.addSection(label: 'C', lengthBars: 4);
     n.reorderSections(2, 0);
-    expect(c.read(songwriterProvider).sections.map((s) => s.label).toList(),
-        ['C', 'A', 'B']);
-    expect(c.read(songwriterProvider).sections.map((s) => s.order).toList(),
-        [0, 1, 2]);
+    expect(c.read(songwriterProvider).sections.map((s) => s.label).toList(), [
+      'C',
+      'A',
+      'B',
+    ]);
+    expect(c.read(songwriterProvider).sections.map((s) => s.order).toList(), [
+      0,
+      1,
+      2,
+    ]);
+  });
+
+  test(
+    'moveBarsToNewSection splits the section and undo restores it',
+    () async {
+      final c = ProviderContainer();
+      addTearDown(c.dispose);
+      final n = c.read(songwriterProvider.notifier);
+      n.addSection(label: 'Song', lengthBars: 8);
+      await pumpEventQueue();
+      final id = c.read(songwriterProvider).sections.single.id;
+
+      expect(
+        n.moveBarsToNewSection(
+          sectionId: id,
+          fromBar: 2,
+          toBarExclusive: 5,
+          label: 'Middle',
+        ),
+        isTrue,
+      );
+      await pumpEventQueue();
+      var sections = c.read(songwriterProvider).sections;
+      expect(sections.map((s) => (s.label, s.lengthBars, s.order)), [
+        ('Song', 5, 0),
+        ('Middle', 3, 1),
+      ]);
+      // Every lane travelled with the moved bars.
+      expect(sections.last.lanes, isNotEmpty);
+
+      expect(n.undo(), isTrue);
+      await pumpEventQueue();
+      sections = c.read(songwriterProvider).sections;
+      expect(sections, hasLength(1));
+      expect(sections.single.lengthBars, 8);
+    },
+  );
+
+  test('moveBarsToNewSection refuses the whole section', () async {
+    final c = ProviderContainer();
+    addTearDown(c.dispose);
+    final n = c.read(songwriterProvider.notifier);
+    n.addSection(label: 'Song', lengthBars: 8);
+    await pumpEventQueue();
+    final id = c.read(songwriterProvider).sections.single.id;
+
+    expect(
+      n.moveBarsToNewSection(sectionId: id, fromBar: 0, toBarExclusive: 8),
+      isFalse,
+    );
+    expect(n.lastBarMoveError, contains('empty'));
+    expect(c.read(songwriterProvider).sections.single.lengthBars, 8);
   });
 
   test('renameSection(null) clears the label', () {

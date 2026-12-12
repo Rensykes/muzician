@@ -1,0 +1,550 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:muzician/models/arrangement_content.dart';
+import 'package:muzician/models/harmony_lane_instrument.dart';
+import 'package:muzician/models/songwriter.dart';
+import 'package:muzician/schema/rules/songwriter_section_split_rules.dart';
+
+const _config = SongwriterConfig(
+  tempo: 120,
+  beatsPerBar: 4,
+  beatUnit: 4,
+  keyRoot: 0,
+  keyScaleName: 'major',
+);
+
+SongwriterProjectSnapshot _project({
+  required SongSection section,
+  List<NotePattern> melodyPatterns = const [],
+  List<DrumPattern> drumPatterns = const [],
+  List<GuitarStrumPattern> strumPatterns = const [],
+  Map<String, WriterMelodyPerformance> performances = const {},
+}) => SongwriterProjectSnapshot(
+  config: _config,
+  sections: [section],
+  melodyPatterns: melodyPatterns,
+  drumPatterns: drumPatterns,
+  guitarStrumPatterns: strumPatterns,
+  melodyPerformancesByPatternId: performances,
+);
+
+void main() {
+  final measure = _config.measureTicks;
+
+  SongSection eightBarSection() => SongSection(
+    id: 's1',
+    label: 'Song',
+    lengthBars: 8,
+    order: 0,
+    repeat: 2,
+    lanes: [
+      SongLane(
+        id: 'h1',
+        kind: SongLaneKind.harmony,
+        order: 0,
+        harmonyInstrument: HarmonyLaneInstrument.fretboard,
+        blocks: [
+          SongBlock(
+            id: 'bC',
+            startBar: 0,
+            spanBars: 3,
+            chordSymbol: 'C',
+            lyrics: ['la'],
+          ),
+          SongBlock(
+            id: 'bG',
+            startBar: 3,
+            spanBars: 2,
+            chordSymbol: 'G',
+            saveId: 'saveG',
+          ),
+          SongBlock(
+            id: 'bD',
+            startBar: 5,
+            spanBars: 3,
+            chordSymbol: 'D',
+            lyrics: ['hey', 'hey2'],
+          ),
+        ],
+      ),
+      SongLane(
+        id: 'sv1',
+        kind: SongLaneKind.save,
+        order: 1,
+        anchorLaneId: 'h1',
+        blocks: [
+          SongBlock(id: 'bSave', startBar: 4, spanBars: 1, saveId: 'saveX'),
+        ],
+      ),
+      SongLane(
+        id: 'm1',
+        kind: SongLaneKind.melody,
+        order: 2,
+        label: 'Lead',
+        blocks: [
+          SongBlock(id: 'bMel', startBar: 0, spanBars: 8, patternId: 'mel1'),
+        ],
+      ),
+      SongLane(
+        id: 'd1',
+        kind: SongLaneKind.drum,
+        order: 3,
+        blocks: [
+          SongBlock(id: 'bDrum', startBar: 0, spanBars: 8, patternId: 'drum1'),
+        ],
+      ),
+      SongLane(
+        id: 'st1',
+        kind: SongLaneKind.guitarStrum,
+        order: 4,
+        anchorLaneId: 'h1',
+        blocks: [
+          SongBlock(id: 'bStrum', startBar: 1, spanBars: 4, patternId: 'str1'),
+        ],
+      ),
+      SongLane(
+        id: 'a1',
+        kind: SongLaneKind.audio,
+        order: 5,
+        blocks: [
+          SongBlock(id: 'bAudio', startBar: 3, spanBars: 2, audioClipId: 'c1'),
+        ],
+      ),
+    ],
+  );
+
+  SongwriterProjectSnapshot fullProject() => _project(
+    section: eightBarSection(),
+    melodyPatterns: [
+      NotePattern(
+        id: 'mel1',
+        name: 'Lead',
+        lengthTicks: 8 * measure,
+        notes: [
+          NotePatternNote(
+            id: 'a',
+            midiNote: 60,
+            startTick: 0,
+            durationTicks: measure,
+          ),
+          NotePatternNote(
+            id: 'b',
+            midiNote: 62,
+            startTick: measure,
+            durationTicks: measure,
+          ),
+          // Crosses the bar-2 boundary: clipped on both sides.
+          NotePatternNote(
+            id: 'c',
+            midiNote: 64,
+            startTick: 2 * measure - 4,
+            durationTicks: 8,
+          ),
+          NotePatternNote(
+            id: 'e',
+            midiNote: 67,
+            startTick: 3 * measure,
+            durationTicks: measure,
+          ),
+          NotePatternNote(
+            id: 'd',
+            midiNote: 69,
+            startTick: 5 * measure,
+            durationTicks: measure,
+          ),
+        ],
+        pitchRangeStart: 48,
+        pitchRangeEnd: 84,
+        snapTicks: 1,
+        highlightedNotes: const [],
+      ),
+    ],
+    drumPatterns: [
+      DrumPattern(
+        id: 'drum1',
+        name: 'Drums',
+        lengthTicks: 8 * measure,
+        lanes: [
+          DrumLaneSequence(
+            laneId: DrumLaneId.kick,
+            activeTicks: [0, 2 * measure + 2, 6 * measure],
+          ),
+          DrumLaneSequence(
+            laneId: DrumLaneId.snare,
+            activeTicks: [3 * measure],
+          ),
+        ],
+      ),
+    ],
+    strumPatterns: [
+      GuitarStrumPattern(
+        id: 'str1',
+        name: 'Strum',
+        lengthTicks: 4 * measure,
+        events: [
+          GuitarStrumEvent(tick: 0, direction: GuitarStrumDirection.down),
+          GuitarStrumEvent(tick: measure, direction: GuitarStrumDirection.up),
+        ],
+      ),
+    ],
+    performances: {
+      'mel1': WriterMelodyPerformance(
+        instrument: HarmonyLaneInstrument.fretboard,
+        fretboardPositionsByNoteId: {
+          'a': FretboardNotePosition(stringIndex: 0, fret: 1),
+          'c': FretboardNotePosition(stringIndex: 1, fret: 2),
+          'e': FretboardNotePosition(stringIndex: 2, fret: 3),
+        },
+      ),
+    },
+  );
+
+  test('moving bars 3–5 splits blocks and patterns without loss', () {
+    var counter = 0;
+    String nextId() => 'new${counter++}';
+    final result = moveBarIntervalToNewSection(
+      fullProject(),
+      sectionId: 's1',
+      fromBar: 2,
+      toBarExclusive: 5,
+      label: 'Chorus',
+      idFactory: nextId,
+    );
+    expect(result, isNotNull);
+    final project = result!;
+    expect(project.sections, hasLength(2));
+    final source = project.sections[0];
+    final moved = project.sections[1];
+    expect(source.lengthBars, 5);
+    expect(source.repeat, 2, reason: 'the source keeps its repeat count');
+    expect(moved.lengthBars, 3);
+    expect(moved.repeat, 1);
+    expect(moved.label, 'Chorus');
+    expect(project.sections.map((s) => s.order), [0, 1]);
+
+    SongLane laneOf(SongSection s, SongLaneKind kind) =>
+        s.lanes.firstWhere((l) => l.kind == kind);
+
+    // Harmony: C split at bar 2, G wholly inside, D shifted left.
+    final sourceHarmony = laneOf(source, SongLaneKind.harmony).blocks;
+    expect(sourceHarmony.map((b) => (b.startBar, b.spanBars, b.chordSymbol)), [
+      (0, 2, 'C'),
+      (2, 3, 'D'),
+    ]);
+    expect(sourceHarmony.last.lyrics, ['hey', 'hey2']);
+    final movedHarmony = laneOf(moved, SongLaneKind.harmony).blocks;
+    expect(movedHarmony.map((b) => (b.startBar, b.spanBars, b.chordSymbol)), [
+      (0, 1, 'C'),
+      (1, 2, 'G'),
+    ]);
+    expect(movedHarmony.first.lyrics, ['la']);
+
+    // Anchors remap onto the cloned lanes; the source keeps its own.
+    expect(laneOf(source, SongLaneKind.save).anchorLaneId, 'h1');
+    expect(
+      laneOf(moved, SongLaneKind.save).anchorLaneId,
+      laneOf(moved, SongLaneKind.harmony).id,
+    );
+    expect(
+      laneOf(moved, SongLaneKind.guitarStrum).anchorLaneId,
+      laneOf(moved, SongLaneKind.harmony).id,
+    );
+    expect(laneOf(moved, SongLaneKind.harmony).id, isNot('h1'));
+
+    // Melody pattern sliced at both cuts; the crossing note is clipped on
+    // both sides, and the original shared pattern is untouched.
+    final original = project.melodyPatterns.firstWhere((p) => p.id == 'mel1');
+    expect(original.notes, hasLength(5));
+    // The source keeps two pieces of the spanning melody block: the part
+    // before the interval and the part after it, each with its own slice.
+    final sourceMelodyBlocks = laneOf(source, SongLaneKind.melody).blocks;
+    expect(sourceMelodyBlocks.map((b) => (b.startBar, b.spanBars)), [
+      (0, 2),
+      (2, 3),
+    ]);
+    final sourceMelodyBlock = sourceMelodyBlocks.first;
+    final movedMelodyBlock = laneOf(moved, SongLaneKind.melody).blocks.single;
+    expect(sourceMelodyBlock.patternId, isNot('mel1'));
+    expect(movedMelodyBlock.patternId, isNot('mel1'));
+    expect(sourceMelodyBlock.saveId, isNull);
+    final sourcePattern = project.melodyPatterns.firstWhere(
+      (p) => p.id == sourceMelodyBlock.patternId,
+    );
+    final movedPattern = project.melodyPatterns.firstWhere(
+      (p) => p.id == movedMelodyBlock.patternId,
+    );
+    expect(sourcePattern.notes.map((n) => n.id), ['a', 'b', 'c']);
+    expect(sourcePattern.notes.last.durationTicks, 4);
+    expect(movedPattern.notes.map((n) => n.id), ['c', 'e']);
+    expect(movedPattern.notes.first.startTick, 0);
+    expect(movedPattern.notes.first.durationTicks, 4);
+    expect(movedPattern.lengthTicks, 3 * measure);
+    // Fretboard positions follow only the notes each slice kept.
+    final movedPerformance =
+        project.melodyPerformancesByPatternId[movedMelodyBlock.patternId];
+    expect(movedPerformance?.fretboardPositionsByNoteId.keys, ['c', 'e']);
+    final sourcePerformance =
+        project.melodyPerformancesByPatternId[sourceMelodyBlock.patternId];
+    expect(sourcePerformance?.fretboardPositionsByNoteId.keys, ['a', 'c']);
+
+    // Drum steps partition at the cuts.
+    final sourceDrum = project.drumPatterns.firstWhere(
+      (p) => p.id == laneOf(source, SongLaneKind.drum).blocks.first.patternId,
+    );
+    final movedDrum = project.drumPatterns.firstWhere(
+      (p) => p.id == laneOf(moved, SongLaneKind.drum).blocks.single.patternId,
+    );
+    Map<DrumLaneId, List<int>> ticksOf(DrumPattern p) => {
+      for (final l in p.lanes) l.laneId: l.activeTicks,
+    };
+    expect(ticksOf(sourceDrum)[DrumLaneId.kick], [0]);
+    expect(ticksOf(movedDrum)[DrumLaneId.kick], [2]);
+    expect(ticksOf(movedDrum)[DrumLaneId.snare], [measure]);
+    expect(
+      ticksOf(sourceDrum)[DrumLaneId.kick],
+      isNot(contains(2 * measure + 2)),
+    );
+
+    // Strum events partition relative to the block that references them.
+    final movedStrum = project.guitarStrumPatterns.firstWhere(
+      (p) =>
+          p.id ==
+          laneOf(moved, SongLaneKind.guitarStrum).blocks.single.patternId,
+    );
+    expect(movedStrum.events.map((e) => e.tick), [0]);
+
+    // The audio block wholly inside the interval moved as-is.
+    final movedAudio = laneOf(moved, SongLaneKind.audio).blocks.single;
+    expect(
+      (movedAudio.startBar, movedAudio.spanBars, movedAudio.audioClipId),
+      (1, 2, 'c1'),
+    );
+    expect(laneOf(source, SongLaneKind.audio).blocks, isEmpty);
+
+    // Every block id in the project is still unique, and the result
+    // survives a JSON round-trip (the persisted form).
+    final blockIds = [
+      for (final s in project.sections)
+        for (final l in s.lanes)
+          for (final b in l.blocks) b.id,
+    ];
+    expect(blockIds.toSet(), hasLength(blockIds.length));
+    final roundTripped = SongwriterProjectSnapshot.fromJson(project.toJson());
+    expect(roundTripped.sections.map((s) => s.lengthBars), [5, 3]);
+  });
+
+  test('a 200-bar section moves its middle interval intact', () {
+    final measureTicks = measure;
+    final project = _project(
+      section: SongSection(
+        id: 'long',
+        lengthBars: 200,
+        order: 0,
+        lanes: [
+          SongLane(
+            id: 'm',
+            kind: SongLaneKind.melody,
+            order: 0,
+            blocks: [
+              SongBlock(id: 'bm', startBar: 0, spanBars: 200, patternId: 'p'),
+            ],
+          ),
+        ],
+      ),
+      melodyPatterns: [
+        NotePattern(
+          id: 'p',
+          name: 'Track',
+          lengthTicks: 200 * measureTicks,
+          notes: [
+            for (final bar in [0, 63, 64, 127, 128, 199])
+              NotePatternNote(
+                id: 'n$bar',
+                midiNote: 60,
+                startTick: bar * measureTicks,
+                durationTicks: measureTicks,
+              ),
+          ],
+          pitchRangeStart: 48,
+          pitchRangeEnd: 84,
+          snapTicks: 1,
+          highlightedNotes: const [],
+        ),
+      ],
+    );
+    final result = moveBarIntervalToNewSection(
+      project,
+      sectionId: 'long',
+      fromBar: 64,
+      toBarExclusive: 128,
+    )!;
+    expect(result.sections.map((s) => s.lengthBars), [136, 64]);
+    final movedPatternId =
+        result.sections[1].lanes.single.blocks.single.patternId;
+    final movedPattern = result.melodyPatterns.firstWhere(
+      (p) => p.id == movedPatternId,
+    );
+    expect(movedPattern.notes.map((n) => n.id), ['n64', 'n127']);
+    expect(movedPattern.notes.map((n) => n.startTick), [0, 63 * measureTicks]);
+    // The source melody emerges as two blocks (before and after the moved
+    // interval); together their notes are exactly the unmoved ones, shifted.
+    final sourceBlocks = result.sections[0].lanes.single.blocks;
+    expect(sourceBlocks.map((b) => (b.startBar, b.spanBars)), [
+      (0, 64),
+      (64, 72),
+    ]);
+    final sourceNotes = [
+      for (final block in sourceBlocks)
+        ...result.melodyPatterns
+            .firstWhere((p) => p.id == block.patternId)
+            .notes,
+    ];
+    expect(sourceNotes.map((n) => n.id), ['n0', 'n63', 'n128', 'n199']);
+    expect(sourceNotes.map((n) => n.startTick), [
+      0,
+      63 * measureTicks,
+      0,
+      71 * measureTicks,
+    ]);
+  });
+
+  test('sub-bar chord segments partition at the cut', () {
+    final project = _project(
+      section: SongSection(
+        id: 's',
+        lengthBars: 6,
+        order: 0,
+        lanes: [
+          SongLane(
+            id: 'h',
+            kind: SongLaneKind.harmony,
+            order: 0,
+            blocks: [
+              SongBlock(
+                id: 'seg',
+                startBar: 0,
+                spanBars: 4,
+                chordSegments: [
+                  ChordSegment(id: 'sa', startTick: 0, spanTicks: measure),
+                  ChordSegment(
+                    id: 'sb',
+                    startTick: measure,
+                    spanTicks: 2 * measure,
+                  ),
+                  ChordSegment(
+                    id: 'sc',
+                    startTick: 3 * measure,
+                    spanTicks: measure,
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+    var counter = 0;
+    final result = moveBarIntervalToNewSection(
+      project,
+      sectionId: 's',
+      fromBar: 2,
+      toBarExclusive: 6,
+      idFactory: () => 'new${counter++}',
+    )!;
+    final sourceBlock = result.sections[0].lanes.single.blocks.single;
+    final movedBlock = result.sections[1].lanes.single.blocks.single;
+    expect(sourceBlock.chordSegments.map((s) => s.id), ['sa', 'sb']);
+    expect(sourceBlock.chordSegments.last.spanTicks, measure);
+    expect(movedBlock.chordSegments.map((s) => (s.startTick, s.spanTicks)), [
+      (0, measure),
+      (measure, measure),
+    ]);
+    expect(movedBlock.chordSegments.first.id, isNot('sb'));
+  });
+
+  test('refusals explain themselves and leave the project alone', () {
+    final project = fullProject();
+    String? problem(int from, int to) => barIntervalMoveProblem(
+      project,
+      sectionId: 's1',
+      fromBar: from,
+      toBarExclusive: to,
+    );
+    expect(problem(0, 8), contains('empty'));
+    expect(problem(3, 3), isNotNull);
+    expect(problem(-1, 3), isNotNull);
+    expect(problem(6, 9), isNotNull);
+    expect(
+      barIntervalMoveProblem(
+        project,
+        sectionId: 'missing',
+        fromBar: 0,
+        toBarExclusive: 1,
+      ),
+      isNotNull,
+    );
+    expect(
+      moveBarIntervalToNewSection(
+        project,
+        sectionId: 's1',
+        fromBar: 0,
+        toBarExclusive: 8,
+      ),
+      isNull,
+    );
+
+    // An audio clip crossing a boundary refuses the move.
+    final audioProject = _project(
+      section: SongSection(
+        id: 's',
+        lengthBars: 8,
+        order: 0,
+        lanes: [
+          SongLane(
+            id: 'a',
+            kind: SongLaneKind.audio,
+            order: 0,
+            blocks: [
+              SongBlock(id: 'ba', startBar: 0, spanBars: 8, audioClipId: 'c'),
+            ],
+          ),
+        ],
+      ),
+    );
+    expect(
+      barIntervalMoveProblem(
+        audioProject,
+        sectionId: 's',
+        fromBar: 2,
+        toBarExclusive: 5,
+      ),
+      contains('audio clip'),
+    );
+
+    // A pattern-repeating lane refuses: its stored blocks are one tile.
+    final repeating = _project(
+      section: SongSection(
+        id: 's',
+        lengthBars: 8,
+        order: 0,
+        lanes: [
+          SongLane(
+            id: 'm',
+            kind: SongLaneKind.melody,
+            order: 0,
+            repeat: 4,
+            blocks: [SongBlock(id: 'bm', startBar: 0, spanBars: 2)],
+          ),
+        ],
+      ),
+    );
+    expect(
+      barIntervalMoveProblem(
+        repeating,
+        sectionId: 's',
+        fromBar: 2,
+        toBarExclusive: 5,
+      ),
+      contains('repeats its pattern'),
+    );
+  });
+}

@@ -7,6 +7,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart'
     show ErrorDescription, FlutterError, FlutterErrorDetails, ValueListenable;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../models/fretboard.dart';
 import '../models/harmony_lane_instrument.dart';
 import '../models/piano.dart';
@@ -22,6 +23,7 @@ import '../schema/rules/songwriter_playback_rules.dart'
     show harmonyBlockMidiNotes, snapshotMidiNotes;
 import '../schema/rules/songwriter_rules.dart';
 import '../schema/rules/songwriter_melody_instrument_rules.dart';
+import '../schema/rules/songwriter_section_split_rules.dart';
 import '../schema/rules/songwriter_segment_rules.dart';
 import '../schema/rules/songwriter_slice_rules.dart';
 import '../schema/rules/songwriter_third_above_rules.dart';
@@ -2410,6 +2412,40 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
       sections: state.sections.where((s) => s.id != sectionId).toList(),
     ),
   );
+
+  /// Why the last [moveBarsToNewSection] refused, in user-facing words.
+  String? lastBarMoveError;
+
+  /// Moves bars `[fromBar, toBarExclusive)` of a section into a new section
+  /// right after it (see `moveBarIntervalToNewSection` for the exact
+  /// semantics). One undo step, like every other Writer edit.
+  bool moveBarsToNewSection({
+    required String sectionId,
+    required int fromBar,
+    required int toBarExclusive,
+    String? label,
+  }) {
+    lastBarMoveError = barIntervalMoveProblem(
+      state,
+      sectionId: sectionId,
+      fromBar: fromBar,
+      toBarExclusive: toBarExclusive,
+    );
+    if (lastBarMoveError != null) return false;
+    final next = moveBarIntervalToNewSection(
+      state,
+      sectionId: sectionId,
+      fromBar: fromBar,
+      toBarExclusive: toBarExclusive,
+      label: label,
+    );
+    if (next == null) {
+      lastBarMoveError = 'Those bars cannot move to a new section.';
+      return false;
+    }
+    _set(next);
+    return true;
+  }
 
   void reorderSections(int oldIndex, int newIndex) {
     final list = [...state.sections];
@@ -5226,8 +5262,7 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
         if (section == null ||
             lane == null ||
             linkedHarmonyInstrument != result.snapshot!.harmonyInstrument) {
-          lastHarmonyMutationError =
-              'Every linked Harmony Lane and Save / Voicing anchor must use the save’s instrument.';
+          lastHarmonyMutationError = 'Every linked Harmony Lane and Save / Voicing anchor must use the save’s instrument.';
           return false;
         }
       }

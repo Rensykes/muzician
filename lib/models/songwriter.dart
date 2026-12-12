@@ -85,6 +85,7 @@ class ChordSegment {
   });
 
   ChordSegment copyWith({
+    String? id,
     int? startTick,
     int? spanTicks,
     String? chordSymbol,
@@ -100,7 +101,7 @@ class ChordSegment {
     bool clearSaveId = false,
     bool clearChordIdentity = false,
   }) => ChordSegment(
-    id: id,
+    id: id ?? this.id,
     startTick: startTick ?? this.startTick,
     spanTicks: spanTicks ?? this.spanTicks,
     chordSymbol: chordSymbol ?? this.chordSymbol,
@@ -357,6 +358,7 @@ class SongBlock {
   int get endBar => startBar + spanBars;
 
   SongBlock copyWith({
+    String? id,
     int? startBar,
     int? spanBars,
     String? saveId,
@@ -380,7 +382,7 @@ class SongBlock {
     bool clearPatternId = false,
     bool clearAudioClipId = false,
   }) => SongBlock(
-    id: id,
+    id: id ?? this.id,
     startBar: startBar ?? this.startBar,
     spanBars: spanBars ?? this.spanBars,
     saveId: clearSaveId ? null : (saveId ?? this.saveId),
@@ -543,6 +545,7 @@ class SongLane {
   });
 
   SongLane copyWith({
+    String? id,
     SongLaneKind? kind,
     String? label,
     int? order,
@@ -558,7 +561,7 @@ class SongLane {
     bool clearAnchorLaneId = false,
     bool clearHarmonyInstrument = false,
   }) => SongLane(
-    id: id,
+    id: id ?? this.id,
     kind: kind ?? this.kind,
     label: clearLabel ? null : (label ?? this.label),
     order: order ?? this.order,
