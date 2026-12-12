@@ -8,10 +8,10 @@
 /// * `.mid` / `.midi` — a Standard MIDI File, converted by
 ///   [importMidiFile] into a Writer project of Melody and Drum lanes, followed
 ///   by a summary of what the Writer model could not keep;
-/// * `.gp` / `.gpx` — a Guitar Pro 6/7/8 score, converted by
-///   [importGuitarProFile] with the string and fret of its guitar notes, and
-///   the same kind of summary. Guitar Pro 3/4/5 files (`.gp3`, `.gp4`, `.gp5`)
-///   are accepted by the picker only to be refused with an explanation.
+/// * `.gp` / `.gpx` / `.gp3` / `.gp4` / `.gp5` — a Guitar Pro 3 to 8 score,
+///   converted by [importGuitarProFile] with the string and fret of its
+///   guitar notes, and the same kind of summary. A version it does not read
+///   is refused with an explanation naming it.
 ///
 /// Refusals (wrong format, wrong version, schema violations, corrupt or
 /// unreadable files) are shown in a dialog and leave the current project
@@ -45,7 +45,7 @@ const writerImportExtensions = [
   'midi',
   'gp',
   'gpx',
-  // Guitar Pro 3/4/5: picked only so the refusal can explain what to do.
+  // Guitar Pro 3/4/5 (binary): imported like `.gp` / `.gpx`.
   'gp3',
   'gp4',
   'gp5',
@@ -89,7 +89,7 @@ bool isMidiImportFile(String fileName, Uint8List bytes) {
 }
 
 /// Whether [bytes] named [fileName] is a Guitar Pro file: by extension
-/// (`.gp`, `.gpx`, and the older `.gp3`–`.gp5`, which get a refusal), or by a
+/// (`.gp`, `.gpx`, `.gp3`, `.gp4`, `.gp5`), or by a
 /// `BCFZ` / `BCFS` / `FICHIER GUITAR PRO` header when the name says nothing.
 bool isGuitarProImportFile(String fileName, Uint8List bytes) {
   final lower = fileName.toLowerCase();

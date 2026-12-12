@@ -269,8 +269,8 @@ error dialogs).
 
 ### Import a Guitar Pro file
 
-**Import** also opens a Guitar Pro 6, 7 or 8 file: `.gpx` (Guitar Pro 6) or `.gp`
-(Guitar Pro 7 and 8). It creates a new project like the MIDI import above, with
+**Import** also opens a Guitar Pro file: `.gpx` (Guitar Pro 6), `.gp` (Guitar Pro 7
+and 8) or the older binary `.gp3`, `.gp4` and `.gp5` (Guitar Pro 3, 4 and 5). It creates a new project like the MIDI import above, with
 the same sections, limits and a dialog that lists what the Writer could not keep,
 and adds what a tab has and MIDI does not: **the string and fret of each note**.
 
@@ -295,9 +295,14 @@ and adds what a tab has and MIDI does not: **the string and fret of each note**.
   section's repeat count (at most 32; a larger count is limited and the dialog
   says so); a longer one, or one split by a rehearsal mark, plays once, and the
   dialog says so. Alternate endings (1st/2nd time) are not modelled. **Caution:**
-  the import reads a repeat's count as the total number of plays (2 = twice), but
-  that was only checked on files made for the tests — the sample Guitar Pro files
-  have no repeat — so verify a repeated passage after importing one.
+  for Guitar Pro 6/7/8 the import reads a repeat's count as the total number of
+  plays (2 = twice), checked only on files made for the tests, so verify a
+  repeated passage after importing one. Guitar Pro 3/4/5 files store the count
+  differently per version; the import reads it as repeats after the first in 3
+  and 4 and as total plays in 5, an assumption **not confirmed against Guitar
+  Pro's own play count** (only that the same one-repeat test bar, saved in the
+  three versions, comes out as twice). The dialog lists each repeat's final count
+  (for example “Verse” plays 2 times), so check it against the tab.
 - **The dialog** lists what came across with a difference (the Fretboard tuning
   change, notes kept by pitch only, ties, repeats) apart from **Not carried over**
   (the losses). The Fretboard tuning is a global setting: the import sets it to
@@ -312,13 +317,19 @@ and adds what a tab has and MIDI does not: **the string and fret of each note**.
   vibrato, dead notes, dynamics, lyrics, mixer and effects are not imported, the
   voices of a bar are merged, **no chords are detected**, and lane volume and pan
   are not read.
-- **Not supported yet:** Guitar Pro 3, 4 and 5 files (`.gp3`, `.gp4`, `.gp5`).
-  The dialog says so and tells you to save the tab as `.gp` in Guitar Pro or
-  export MIDI. A file that is empty, damaged or not Guitar Pro is refused in a
+- **Guitar Pro 3, 4 and 5 (`.gp3`, `.gp4`, `.gp5`)** import the same way, with the
+  same dialog: versions 3.00, 4.00, 4.06, 5.00 and 5.10 are read. Chord diagrams,
+  text, lyrics, mixer changes (except a tempo change on a beat, which counts as a
+  tempo change) and the note effects are skipped; the two voices of a Guitar Pro
+  5 bar are merged. A file of another version (the dialog names it), a truncated
+  or corrupt one, or one with no notes is refused and the current project stays
+  as it was. A file that is empty, damaged or not Guitar Pro is refused in a
   dialog that says **Your current project is unchanged.**
 
-**Code:** `lib/schema/rules/guitar_pro_import_rules.dart` (the score and its
-mapping), `lib/schema/rules/guitar_pro_container_rules.dart` (the `.gp` zip and
+**Code:** `lib/schema/rules/guitar_pro_import_rules.dart` (the XML score and the
+mapping shared by every version), `lib/schema/rules/guitar_pro_binary_rules.dart`
+(Guitar Pro 3/4/5), `lib/schema/rules/guitar_pro_score_rules.dart` (the score both
+readers fill), `lib/schema/rules/guitar_pro_container_rules.dart` (the `.gp` zip and
 the `.gpx` `BCFZ`/`BCFS` container), the shared step in
 `lib/schema/rules/writer_note_tracks_import_rules.dart`, and
 `lib/features/songwriter/songwriter_import_flow.dart`.

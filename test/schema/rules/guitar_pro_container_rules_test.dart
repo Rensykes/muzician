@@ -60,7 +60,7 @@ void main() {
       );
     });
 
-    test('a Guitar Pro 5 file says it is not supported yet', () {
+    test('a binary Guitar Pro 5 file is not unpacked as a score', () {
       final gp5 = Uint8List.fromList([
         24,
         ...'FICHIER GUITAR PRO v5.00'.codeUnits,
@@ -68,7 +68,7 @@ void main() {
       ]);
       expect(
         () => readGuitarProScore(gp5),
-        refusedWith('Guitar Pro 3, 4 or 5'),
+        refusedWith('binary Guitar Pro 3, 4 or 5'),
       );
     });
 

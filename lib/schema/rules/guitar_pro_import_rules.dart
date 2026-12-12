@@ -60,12 +60,17 @@ import 'package:xml/xml.dart';
 import '../../models/fretboard.dart' show TuningName;
 import '../../models/songwriter.dart';
 import 'fretboard_rules.dart' show defaultFretboardFrets, tunings;
+import 'guitar_pro_binary_rules.dart';
 import 'guitar_pro_container_rules.dart';
+import 'guitar_pro_score_rules.dart';
 import 'muzician_exchange_import_rules.dart' show muzicianExchangeTuning;
 import 'writer_note_tracks_import_rules.dart';
 
 export 'guitar_pro_container_rules.dart'
-    show GuitarProImportException, guitarProImportMaxBytes;
+    show
+        GuitarProImportException,
+        guitarProImportMaxBytes,
+        guitarProMaxRawNotes;
 
 /// What the conversion kept, changed and dropped.
 class GuitarProImportReport {
@@ -256,7 +261,8 @@ class GuitarProImportReport {
     if (notes.repeatsKept > 0) {
       lines.add(
         '${notes.repeatsKept} ${plural(notes.repeatsKept, 'repeat became', 'repeats became')} '
-        'a section repeat count.',
+        'a section repeat count: '
+        '${[for (final (label, plays) in notes.repeatPlays) '“$label” plays $plays times'].join(', ')}.',
       );
     }
     return lines;
@@ -367,8 +373,8 @@ class GuitarProImportReport {
     );
     lines.add(
       'Bends, slides, hammer-ons, harmonics, vibrato, dead notes, dynamics, '
-      'lyrics, and the mixer and effects are not imported; voices are merged '
-      'into one lane.',
+      'chord diagrams, lyrics, and the mixer and effects are not imported; '
+      'voices are merged into one lane.',
     );
     return lines;
   }
@@ -399,14 +405,25 @@ class GuitarProImport {
   final TuningName? fretboardTuning;
 }
 
-/// Reads [bytes] as a Guitar Pro 6, 7 or 8 file and maps it onto a Writer
-/// project named [name]. Throws [GuitarProImportException] when the file is
-/// empty, not a Guitar Pro file, a Guitar Pro 3/4/5 file, damaged, or holds no
-/// notes the Writer can import.
+/// Reads [bytes] as a Guitar Pro file and maps it onto a Writer project named
+/// [name]: a binary Guitar Pro 3, 4 or 5 file ([readGuitarProBinary]) or a
+/// Guitar Pro 6, 7 or 8 one ([readGuitarProScore] and the XML score). Both are
+/// read into the same [GuitarProScore] and mapped by [mapGuitarProScore].
+/// Throws [GuitarProImportException] when the file is empty, too large, not a
+/// Guitar Pro file, of a version that is not read, damaged, or holds no notes
+/// the Writer can import.
 GuitarProImport importGuitarProFile(
   List<int> bytes, {
   String name = 'Imported Guitar Pro',
+  int maxNotes = guitarProMaxRawNotes,
 }) {
+  if (isGuitarProBinary(bytes)) {
+    checkGuitarProFileSize(bytes);
+    return mapGuitarProScore(
+      readGuitarProBinary(bytes, maxNotes: maxNotes),
+      name,
+    );
+  }
   final scoreBytes = readGuitarProScore(bytes);
   final XmlDocument document;
   try {
@@ -423,13 +440,10 @@ GuitarProImport importGuitarProFile(
     );
   }
   final score = _Score.read(root);
-  return _map(score, name);
+  return mapGuitarProScore(_walk(score, maxNotes), name);
 }
 
 // ── Reading the score ────────────────────────────────────────────────────────
-
-/// Guitar Pro's resolution: ticks per quarter note.
-const _gpTicksPerQuarter = 960;
 
 XmlElement? _child(XmlElement? e, String name) => e?.getElement(name);
 
@@ -457,81 +471,12 @@ Map<String, String> _properties(XmlElement? properties) {
   return result;
 }
 
-class _MasterBar {
-  _MasterBar({
-    required this.numerator,
-    required this.denominator,
-    required this.key,
-    required this.marker,
-    required this.repeatStart,
-    required this.repeatEnd,
-    required this.repeatCount,
-    required this.alternateEnding,
-    required this.barIds,
-  });
-
-  final int numerator;
-  final int denominator;
-  final WriterKey? key;
-  final String? marker;
-  final bool repeatStart;
-  final bool repeatEnd;
-  final int repeatCount;
-  final bool alternateEnding;
-  final List<String> barIds;
-
-  /// Start of the bar on the file's own timeline, in 960 ticks per quarter.
-  int start = 0;
-
-  /// Length of the bar on that timeline.
-  int get length => numerator * (4 * _gpTicksPerQuarter) ~/ denominator;
-}
-
-class _Track {
-  _Track({
-    required this.label,
-    required this.drumKit,
-    required this.program,
-    required this.tuning,
-    required this.capo,
-    required this.staffCount,
-    required this.articulationMidi,
-  });
-
-  final String label;
-
-  /// Declared a percussion track by its instrument.
-  final bool drumKit;
-
-  /// General MIDI program of the track's sound, when the file says.
-  final int? program;
-
-  /// Open strings, low to high; null when the track has no tuning.
-  final List<int>? tuning;
-  final int capo;
-  final int staffCount;
-
-  /// `OutputMidiNumber` of each percussion articulation, by index (GP 7/8).
-  final List<int?> articulationMidi;
-
-  /// Index of this track's first staff in a master bar's `Bars` list.
-  int firstStaff = 0;
-}
-
-class _Tempo {
-  const _Tempo(this.tick, this.bpm, this.quarterUnit);
-
-  final int tick;
-  final double bpm;
-  final bool quarterUnit;
-}
-
 class _Score {
   _Score(this.tracks, this.bars, this.tempos);
 
-  final List<_Track> tracks;
-  final List<_MasterBar> bars;
-  final List<_Tempo> tempos;
+  final List<GuitarProTrack> tracks;
+  final List<GuitarProBar> bars;
+  final List<GuitarProTempo> tempos;
 
   late final Map<String, XmlElement> barById;
   late final Map<String, XmlElement> voiceById;
@@ -554,7 +499,7 @@ class _Score {
     final trackElements = _index(root, 'Tracks');
     final order = _words(_child(_child(root, 'MasterTrack'), 'Tracks'));
     final trackIds = order.isEmpty ? trackElements.keys.toList() : order;
-    final tracks = <_Track>[];
+    final tracks = <GuitarProTrack>[];
     var staff = 0;
     for (final id in trackIds) {
       final element = trackElements[id];
@@ -570,7 +515,7 @@ class _Score {
       );
     }
 
-    final masterBars = <_MasterBar>[];
+    final masterBars = <GuitarProBar>[];
     final masterBarList = root.getElement('MasterBars');
     if (masterBarList == null || masterBarList.childElements.isEmpty) {
       throw const GuitarProImportException('This Guitar Pro file has no bars.');
@@ -591,7 +536,7 @@ class _Score {
       final markerText = _text(_child(section, 'Text'));
       final markerLetter = _text(_child(section, 'Letter'));
       final repeat = _child(element, 'Repeat');
-      final bar = _MasterBar(
+      final bar = GuitarProBar(
         numerator: numerator,
         denominator: denominator,
         key: sharps == null
@@ -611,7 +556,7 @@ class _Score {
       masterBars.add(bar);
     }
 
-    final tempos = <_Tempo>[];
+    final tempos = <GuitarProTempo>[];
     final automations = _child(_child(root, 'MasterTrack'), 'Automations');
     if (automations != null) {
       for (final automation in automations.childElements) {
@@ -626,7 +571,7 @@ class _Score {
         final unit = value.length > 1 ? value[1] : '2';
         final master = masterBars[barIndex];
         tempos.add(
-          _Tempo(
+          GuitarProTempo(
             master.start + (position.clamp(0, 1) * master.length).round(),
             bpm,
             unit == '2',
@@ -644,7 +589,7 @@ class _Score {
     return score;
   }
 
-  static _Track _readTrack(XmlElement element, int index) {
+  static GuitarProTrack _readTrack(XmlElement element, int index) {
     final name = _text(_child(element, 'Name'));
     final staves = _child(
       element,
@@ -711,7 +656,7 @@ class _Score {
       program = _int(_text(_child(_child(sound, 'MIDI'), 'Program')));
     }
 
-    return _Track(
+    return GuitarProTrack(
       label: name.isEmpty ? 'Track ${index + 1}' : clipWriterLabel(name),
       drumKit: drumKit,
       program: program,
@@ -726,18 +671,18 @@ class _Score {
 /// Duration of [rhythm] in 960-ticks-per-quarter units: note value, dots and
 /// tuplets.
 int _rhythmTicks(XmlElement? rhythm) {
-  if (rhythm == null) return _gpTicksPerQuarter;
+  if (rhythm == null) return guitarProTicksPerQuarter;
   final base = switch (_text(_child(rhythm, 'NoteValue'))) {
-    'Whole' => 4 * _gpTicksPerQuarter,
-    'Half' => 2 * _gpTicksPerQuarter,
-    'Quarter' => _gpTicksPerQuarter,
-    'Eighth' => _gpTicksPerQuarter ~/ 2,
-    '16th' => _gpTicksPerQuarter ~/ 4,
-    '32nd' => _gpTicksPerQuarter ~/ 8,
-    '64th' => _gpTicksPerQuarter ~/ 16,
-    '128th' => _gpTicksPerQuarter ~/ 32,
-    '256th' => _gpTicksPerQuarter ~/ 64,
-    _ => _gpTicksPerQuarter,
+    'Whole' => 4 * guitarProTicksPerQuarter,
+    'Half' => 2 * guitarProTicksPerQuarter,
+    'Quarter' => guitarProTicksPerQuarter,
+    'Eighth' => guitarProTicksPerQuarter ~/ 2,
+    '16th' => guitarProTicksPerQuarter ~/ 4,
+    '32nd' => guitarProTicksPerQuarter ~/ 8,
+    '64th' => guitarProTicksPerQuarter ~/ 16,
+    '128th' => guitarProTicksPerQuarter ~/ 32,
+    '256th' => guitarProTicksPerQuarter ~/ 64,
+    _ => guitarProTicksPerQuarter,
   };
   var ticks = base;
   final dots =
@@ -752,41 +697,6 @@ int _rhythmTicks(XmlElement? rhythm) {
     if (num > 1 && den >= 1) ticks = (ticks * den + num ~/ 2) ~/ num;
   }
   return math.max(1, ticks);
-}
-
-/// One note as the file states it, before pitch and drum are resolved.
-class _RawNote {
-  _RawNote({
-    required this.bar,
-    required this.offset,
-    required this.duration,
-    required this.voice,
-    required this.midi,
-    required this.octave,
-    required this.tone,
-    required this.string,
-    required this.fret,
-    required this.element,
-    required this.variation,
-    required this.articulation,
-    required this.tieDestination,
-  });
-
-  final int bar;
-
-  /// Offset in the bar and length, in 960 ticks per quarter.
-  final int offset;
-  int duration;
-  final int voice;
-  final int? midi;
-  final int? octave;
-  final int? tone;
-  final int? string;
-  final int? fret;
-  final int? element;
-  final int? variation;
-  final int? articulation;
-  final bool tieDestination;
 }
 
 /// GP 6 percussion `Element`/`Variation` → General MIDI drum note, for the
@@ -811,15 +721,15 @@ const _gp6Percussion = <(int, int), int>{
 
 // ── Mapping ──────────────────────────────────────────────────────────────────
 
-GuitarProImport _map(_Score score, String name) {
+/// Walks every track's bars of an XML score into raw notes.
+GuitarProScore _walk(_Score score, int maxNotes) {
   final bars = score.bars;
-
-  // ── Walk every track's bars into raw notes ──────────────────────────────
   var graceNotes = 0;
+  var noteCount = 0;
   var lastBarWithNotes = -1;
-  final rawByTrack = <List<_RawNote>>[];
+  final rawByTrack = <List<GuitarProRawNote>>[];
   for (final track in score.tracks) {
-    final notes = <_RawNote>[];
+    final notes = <GuitarProRawNote>[];
     for (var m = 0; m < bars.length; m++) {
       final master = bars[m];
       for (var s = 0; s < track.staffCount; s++) {
@@ -844,6 +754,7 @@ GuitarProImport _map(_Score score, String name) {
             for (final noteId in noteIds) {
               final note = score.noteById[noteId];
               if (note == null) continue;
+              if (++noteCount > maxNotes) throw guitarProTooManyNotes();
               if (grace) {
                 graceNotes++;
                 continue;
@@ -851,7 +762,7 @@ GuitarProImport _map(_Score score, String name) {
               final props = _properties(_child(note, 'Properties'));
               final tie = _child(note, 'Tie');
               notes.add(
-                _RawNote(
+                GuitarProRawNote(
                   bar: m,
                   offset: offset,
                   duration: duration,
@@ -878,6 +789,24 @@ GuitarProImport _map(_Score score, String name) {
     }
     rawByTrack.add(notes);
   }
+  return GuitarProScore(
+    tracks: score.tracks,
+    bars: bars,
+    tempos: score.tempos,
+    notesByTrack: rawByTrack,
+    graceNotes: graceNotes,
+    lastBarWithNotes: lastBarWithNotes,
+  );
+}
+
+/// Maps a [GuitarProScore], whichever file format it was read from, onto a
+/// Writer project named [name]: the one mapper behind the Guitar Pro 3/4/5
+/// and 6/7/8 imports.
+GuitarProImport mapGuitarProScore(GuitarProScore score, String name) {
+  final bars = score.bars;
+  final graceNotes = score.graceNotes;
+  final lastBarWithNotes = score.lastBarWithNotes;
+  final rawByTrack = score.notesByTrack;
 
   var rawCount = graceNotes;
   for (final notes in rawByTrack) {
@@ -922,12 +851,14 @@ GuitarProImport _map(_Score score, String name) {
   );
   final measureTicks = config.measureTicks;
   // The project's bar in file ticks: the same length as [measureTicks] steps.
-  final projectBarLength = meter.beats * (4 * _gpTicksPerQuarter) ~/ meter.unit;
+  final projectBarLength =
+      meter.beats * (4 * guitarProTicksPerQuarter) ~/ meter.unit;
   final gridPerQuarter = config.ticksPerBeat * config.beatUnit ~/ 4;
   int grid(int tick) =>
-      (tick * gridPerQuarter * 2 + _gpTicksPerQuarter) ~/
-      (2 * _gpTicksPerQuarter);
-  bool onGrid(int tick) => (tick * gridPerQuarter) % _gpTicksPerQuarter == 0;
+      (tick * gridPerQuarter * 2 + guitarProTicksPerQuarter) ~/
+      (2 * guitarProTicksPerQuarter);
+  bool onGrid(int tick) =>
+      (tick * gridPerQuarter) % guitarProTicksPerQuarter == 0;
 
   var barsInOtherMeter = 0;
   for (final bar in bars) {
@@ -1197,7 +1128,7 @@ GuitarProImport _map(_Score score, String name) {
 class _ResolvedNote {
   _ResolvedNote(this.raw, this.pitch, this.position, this.endAbs);
 
-  final _RawNote raw;
+  final GuitarProRawNote raw;
   final int pitch;
   final FretboardNotePosition? position;
 

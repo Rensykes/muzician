@@ -36,6 +36,20 @@ const guitarProImportMaxBytes = 32 * 1024 * 1024;
 /// its size is refused as soon as it passes the cap.
 const guitarProScoreMaxBytes = 32 * 1024 * 1024;
 
+/// Most notes one file may hold (counted as read, before anything is merged). The real scores seen
+/// have a few thousand (`Demo v5.gp5`: 1925; an 11-track, 96-bar GP 8 song:
+/// about 8000) and a 100-track, 1000-bar score would still stay under 200,000;
+/// 1,000,000 leaves a wide margin. It bounds what a hostile file of the
+/// largest allowed size could make the reader allocate (tens of millions of
+/// note records) on the UI isolate: past it the file is refused, not read.
+const guitarProMaxRawNotes = 1000000;
+
+/// The refusal for a score with more than [guitarProMaxRawNotes] notes.
+GuitarProImportException guitarProTooManyNotes() =>
+    const GuitarProImportException(
+      'This Guitar Pro score has too many notes to import (over 1,000,000).',
+    );
+
 /// Thrown when a file cannot be imported. [message] is written for the user.
 class GuitarProImportException implements Exception {
   const GuitarProImportException(this.message);
@@ -49,21 +63,13 @@ class GuitarProImportException implements Exception {
 /// The bytes of `score.gpif` inside the Guitar Pro 6/7/8 file [bytes].
 ///
 /// Throws [GuitarProImportException] when the file is empty, too large, a
-/// binary Guitar Pro 3/4/5 file (not supported), not a Guitar Pro file, or
+/// binary Guitar Pro 3/4/5 file (read elsewhere), not a Guitar Pro file, or
 /// damaged.
 Uint8List readGuitarProScore(
   List<int> bytes, {
   int maxScoreBytes = guitarProScoreMaxBytes,
 }) {
-  if (bytes.isEmpty) {
-    throw const GuitarProImportException('This file is empty.');
-  }
-  if (bytes.length > guitarProImportMaxBytes) {
-    throw const GuitarProImportException(
-      'This file is too large to be a Guitar Pro file the Writer can import '
-      '(over 32 MB).',
-    );
-  }
+  checkGuitarProFileSize(bytes);
   if (_startsWith(bytes, const [0x50, 0x4B, 0x03, 0x04])) {
     return _readZipScore(bytes, maxScoreBytes);
   }
@@ -75,15 +81,30 @@ Uint8List readGuitarProScore(
   }
   if (bytes.length > 20 &&
       String.fromCharCodes(bytes.sublist(1, 19)) == 'FICHIER GUITAR PRO') {
+    // The binary formats are read by `readGuitarProBinary` (through
+    // `importGuitarProFile`), not unpacked into an XML score.
     throw const GuitarProImportException(
-      'This is a Guitar Pro 3, 4 or 5 file (.gp3, .gp4, .gp5), which the '
-      'Writer cannot import yet. Open it in Guitar Pro and save it as .gp '
-      '(Guitar Pro 7/8), or export it as MIDI.',
+      'This is a binary Guitar Pro 3, 4 or 5 file (.gp3, .gp4, .gp5), which '
+      'has no score.gpif inside; it is read by importGuitarProFile.',
     );
   }
   throw const GuitarProImportException(
     'This is not a Guitar Pro 6, 7 or 8 file (.gp or .gpx).',
   );
+}
+
+/// Throws [GuitarProImportException] when [bytes] is empty or over
+/// [guitarProImportMaxBytes].
+void checkGuitarProFileSize(List<int> bytes) {
+  if (bytes.isEmpty) {
+    throw const GuitarProImportException('This file is empty.');
+  }
+  if (bytes.length > guitarProImportMaxBytes) {
+    throw const GuitarProImportException(
+      'This file is too large to be a Guitar Pro file the Writer can import '
+      '(over 32 MB).',
+    );
+  }
 }
 
 bool _startsWith(List<int> bytes, List<int> prefix) {
