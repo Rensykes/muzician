@@ -3,6 +3,7 @@
 /// under the Writer header and a full-screen view on demand share one body.
 library;
 
+import 'dart:async' show unawaited;
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
@@ -31,8 +32,10 @@ import '../../schema/rules/songwriter_bar_split_rules.dart' show beatCountLabel;
 import '../../schema/rules/fretboard_rules.dart' show tunings;
 import '../../schema/rules/piano_rules.dart' show pianoRanges;
 import '../../store/piano_store.dart';
+import '../../ui/core/coach_overlay.dart';
 import '../../utils/note_utils.dart' as note_utils;
 import '../piano/piano_keyboard.dart';
+import 'songwriter_coach_steps.dart';
 import 'songwriter_chord_preview.dart';
 import 'songwriter_split_bar.dart';
 
@@ -405,7 +408,10 @@ class SongwriterPlayAlongPanel extends ConsumerWidget {
                     alignment: Alignment.centerLeft,
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 460),
-                      child: const PracticeControls(),
+                      child: KeyedSubtree(
+                        key: playAlongPanelCoachKeys.controls,
+                        child: const PracticeControls(),
+                      ),
                     ),
                   ),
                 ),
@@ -426,13 +432,16 @@ class SongwriterPlayAlongPanel extends ConsumerWidget {
                 icon: const Icon(Icons.fullscreen),
                 onPressed: () => showPlayAlongFullScreen(context),
               ),
-              IconButton(
-                key: const Key('playAlongClose'),
-                tooltip: 'Close play along',
-                icon: const Icon(Icons.close),
-                onPressed: () => ref
-                    .read(songwriterPracticeProvider.notifier)
-                    .setOpen(false),
+              KeyedSubtree(
+                key: playAlongPanelCoachKeys.close,
+                child: IconButton(
+                  key: const Key('playAlongClose'),
+                  tooltip: 'Close play along',
+                  icon: const Icon(Icons.close),
+                  onPressed: () => ref
+                      .read(songwriterPracticeProvider.notifier)
+                      .setOpen(false),
+                ),
               ),
             ],
           ),
@@ -453,9 +462,12 @@ class SongwriterPlayAlongPanel extends ConsumerWidget {
           ),
           if (!wide) ...[
             const SizedBox(height: 10),
-            const Padding(
-              padding: EdgeInsets.only(right: 8),
-              child: PracticeControls(),
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: KeyedSubtree(
+                key: playAlongPanelCoachKeys.controls,
+                child: const PracticeControls(),
+              ),
             ),
           ],
         ],
@@ -464,21 +476,84 @@ class SongwriterPlayAlongPanel extends ConsumerWidget {
   }
 }
 
-/// Opens play-along full screen; closing it keeps playback running.
-Future<void> showPlayAlongFullScreen(BuildContext context) =>
-    showStudioDialog<void>(
-      context: context,
-      builder: (context) => const Dialog.fullscreen(
-        key: Key('playAlongFullScreenView'),
-        child: _PlayAlongFullScreen(),
-      ),
+/// Shows the first-open play-along coach tour once, then never again: the
+/// seen flag is persisted through settings before the tour starts, so a
+/// rebuild (or a dialog opening in the same frame) cannot restart it.
+bool _playAlongTutorialScheduled = false;
+
+void _schedulePlayAlongTutorial(
+  BuildContext context,
+  WidgetRef ref,
+  PlayAlongCoachKeys keys, {
+  required bool fullScreen,
+}) {
+  if (ref.read(settingsProvider).playAlongTutorialSeen) return;
+  if (_playAlongTutorialScheduled) return;
+  _playAlongTutorialScheduled = true;
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    _playAlongTutorialScheduled = false;
+    if (!context.mounted) return;
+    if (ref.read(settingsProvider).playAlongTutorialSeen) return;
+    unawaited(
+      ref.read(settingsProvider.notifier).setPlayAlongTutorialSeen(true),
     );
+    startCoachTour(context, playAlongCoachSteps(keys, fullScreen: fullScreen));
+  });
+}
+
+/// Toggles play-along from the Writer header button/menu. On a narrow
+/// surface (< 600 wide, the full-screen breakpoint) opening goes straight
+/// to the in-app full-screen dialog — no inline panel layout — pushed
+/// post-frame so it never lands mid-build; on wide surfaces the panel
+/// opens and the first-opening coach tour targets it.
+void togglePlayAlongOpen(BuildContext context, WidgetRef ref) {
+  final notifier = ref.read(songwriterPracticeProvider.notifier);
+  final opening = !ref.read(songwriterPracticeProvider).open;
+  notifier.setOpen(opening);
+  if (!opening) return;
+  if (MediaQuery.sizeOf(context).width < 600) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!context.mounted) return;
+      unawaited(showPlayAlongFullScreen(context));
+    });
+  } else {
+    _schedulePlayAlongTutorial(
+      context,
+      ref,
+      playAlongPanelCoachKeys,
+      fullScreen: false,
+    );
+  }
+}
+
+/// Opens play-along full screen; closing it keeps playback running.
+/// Guarded by route currency — once the dialog is up, the caller's route
+/// is no longer current — so a build-time double call cannot stack dialogs.
+Future<void> showPlayAlongFullScreen(BuildContext context) async {
+  final route = ModalRoute.of(context);
+  if (route != null && !route.isCurrent) return;
+  await showStudioDialog<void>(
+    context: context,
+    builder: (context) => const Dialog.fullscreen(
+      key: Key('playAlongFullScreenView'),
+      child: _PlayAlongFullScreen(),
+    ),
+  );
+}
 
 class _PlayAlongFullScreen extends ConsumerWidget {
   const _PlayAlongFullScreen();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // First full-screen showing (phones open straight here) starts the
+    // first-opening coach tour against this surface's targets.
+    _schedulePlayAlongTutorial(
+      context,
+      ref,
+      playAlongFullScreenCoachKeys,
+      fullScreen: true,
+    );
     final palette = StudioPalette.of(context);
     final measureTicks = ref.watch(
       songwriterProvider.select((p) => p.config.measureTicks),
@@ -537,11 +612,14 @@ class _PlayAlongFullScreen extends ConsumerWidget {
                     ),
                   ),
                   const SizedBox(width: 4),
-                  IconButton(
-                    key: const Key('playAlongFullScreenClose'),
-                    tooltip: 'Exit full screen',
-                    icon: const Icon(Icons.fullscreen_exit),
-                    onPressed: () => Navigator.of(context).pop(),
+                  KeyedSubtree(
+                    key: playAlongFullScreenCoachKeys.close,
+                    child: IconButton(
+                      key: const Key('playAlongFullScreenClose'),
+                      tooltip: 'Exit full screen',
+                      icon: const Icon(Icons.fullscreen_exit),
+                      onPressed: () => Navigator.of(context).pop(),
+                    ),
                   ),
                 ],
               ),
@@ -568,19 +646,27 @@ class _PlayAlongFullScreen extends ConsumerWidget {
               Padding(
                 padding: const EdgeInsets.only(right: 8),
                 child: wide
-                    ? const Row(
+                    ? Row(
                         children: [
-                          SizedBox(width: 180, child: _PlayButton()),
-                          SizedBox(width: 16),
-                          Expanded(child: PracticeControls()),
+                          const SizedBox(width: 180, child: _PlayButton()),
+                          const SizedBox(width: 16),
+                          Expanded(
+                            child: KeyedSubtree(
+                              key: playAlongFullScreenCoachKeys.controls,
+                              child: const PracticeControls(),
+                            ),
+                          ),
                         ],
                       )
-                    : const Column(
+                    : Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          PracticeControls(),
-                          SizedBox(height: 10),
-                          _PlayButton(),
+                          KeyedSubtree(
+                            key: playAlongFullScreenCoachKeys.controls,
+                            child: const PracticeControls(),
+                          ),
+                          const SizedBox(height: 10),
+                          const _PlayButton(),
                         ],
                       ),
               ),
@@ -1573,6 +1659,14 @@ class _PianoRollScene extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     ref.watch(playAlongRollWindowProvider.select((w) => w.start));
     final window = ref.read(playAlongRollWindowProvider);
+    // The sounding set (signature only, as in the Piano scene) repaints the
+    // notes layer when a note starts/stops sounding; the playhead below
+    // still follows the tick in its own boundary.
+    ref.watch(playAlongSoundingNotesProvider.select((s) => s.signature));
+    final activeNoteIds = {
+      for (final note in ref.read(playAlongSoundingNotesProvider).notes)
+        note.noteId,
+    };
     // Watched, not read: switching the followed lane at a standstill must
     // redraw the roll on the new lane's notes right away.
     final timeline = ref.watch(playAlongMelodyTimelineProvider);
@@ -1604,6 +1698,7 @@ class _PianoRollScene extends ConsumerWidget {
                   windowEnd: window.end,
                   low: low - 1,
                   high: high + 1,
+                  activeNoteIds: activeNoteIds,
                   palette: StudioPalette.of(context),
                 ),
                 child: const SizedBox.expand(),
@@ -1630,6 +1725,7 @@ class _PlayAlongRollPainter extends CustomPainter {
     required this.windowEnd,
     required this.low,
     required this.high,
+    required this.activeNoteIds,
     required this.palette,
   });
 
@@ -1638,6 +1734,11 @@ class _PlayAlongRollPainter extends CustomPainter {
   final int windowEnd;
   final int low;
   final int high;
+
+  /// Ids of the notes sounding at the current tick
+  /// (`startTick <= tick < endTick`), drawn over the rest in the accent the
+  /// Piano/Fretboard scenes light sounding notes with.
+  final Set<String> activeNoteIds;
   final StudioPalette palette;
 
   @override
@@ -1671,6 +1772,25 @@ class _PlayAlongRollPainter extends CustomPainter {
         paint,
       );
     }
+    // Sounding notes over the top: the same sky accent the Piano/Fretboard
+    // scenes use for notes sounding now, drawn taller so the active set
+    // reads at a glance against the teal notes around it.
+    final activePaint = Paint()..color = palette.sky;
+    final activeHeight = math.min(rowHeight * 0.9, noteHeight * 2);
+    for (final note in notes) {
+      if (!activeNoteIds.contains(note.noteId)) continue;
+      final x = xOf(math.max(note.startTick, windowStart));
+      final right = xOf(math.min(note.endTick, windowEnd));
+      if (right <= x) continue;
+      final y = (high - note.midiNote + 0.5) * rowHeight - activeHeight / 2;
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTRB(x, y, right, y + activeHeight),
+          const Radius.circular(1),
+        ),
+        activePaint,
+      );
+    }
   }
 
   @override
@@ -1680,8 +1800,12 @@ class _PlayAlongRollPainter extends CustomPainter {
       oldDelegate.low != low ||
       oldDelegate.high != high ||
       oldDelegate.palette != palette ||
-      !_sameRollNotes(oldDelegate.notes, notes);
+      !_sameRollNotes(oldDelegate.notes, notes) ||
+      !_sameIds(oldDelegate.activeNoteIds, activeNoteIds);
 }
+
+bool _sameIds(Set<String> a, Set<String> b) =>
+    a.length == b.length && a.containsAll(b);
 
 bool _sameRollNotes(List<PlayAlongNote> a, List<PlayAlongNote> b) {
   if (a.length != b.length) return false;
@@ -2003,6 +2127,31 @@ class _DrumColumnOverlay extends ConsumerWidget {
   }
 }
 
+/// A menu item label with the current choice checked and accented; the
+/// 24px gutter keeps unmarked labels aligned with marked ones.
+Widget _checkedMenuLabel(
+  StudioPalette palette,
+  String label, {
+  required bool current,
+}) => Row(
+  mainAxisSize: MainAxisSize.min,
+  children: [
+    SizedBox(
+      width: 24,
+      child: current ? Icon(Icons.check, size: 16, color: palette.sky) : null,
+    ),
+    Flexible(
+      child: Text(
+        label,
+        overflow: TextOverflow.ellipsis,
+        style: current
+            ? TextStyle(color: palette.sky, fontWeight: FontWeight.w600)
+            : null,
+      ),
+    ),
+  ],
+);
+
 /// Count-in, practice tempo, section loop and chord mute as four equal
 /// toggles, each 44px tall.
 class PracticeControls extends ConsumerWidget {
@@ -2017,23 +2166,31 @@ class PracticeControls extends ConsumerWidget {
         toggleKey: const Key('practiceCountIn'),
         icon: Icons.timer_outlined,
         label: 'Count-in',
-        tooltip: 'One bar of clicks before the music',
+        tooltip:
+            'One bar of clicks before the music starts — from the next Play',
         selected: practice.countIn,
         onTap: () => notifier.setCountIn(!practice.countIn),
       ),
       PopupMenuButton<int>(
         key: const Key('practiceTempo'),
-        tooltip: 'Practice tempo, from the next Play',
+        tooltip: 'Practice tempo — applies live while playing',
         initialValue: practice.tempoPercent,
         onSelected: notifier.setTempoPercent,
-        itemBuilder: (context) => [
-          for (final percent in _tempoChoices)
-            PopupMenuItem(
-              key: Key('practiceTempo_$percent'),
-              value: percent,
-              child: Text('$percent%'),
-            ),
-        ],
+        itemBuilder: (context) {
+          final palette = StudioPalette.of(context);
+          return [
+            for (final percent in _tempoChoices)
+              PopupMenuItem(
+                key: Key('practiceTempo_$percent'),
+                value: percent,
+                child: _checkedMenuLabel(
+                  palette,
+                  '$percent%',
+                  current: percent == practice.tempoPercent,
+                ),
+              ),
+          ];
+        },
         child: _PracticeToggle(
           icon: Icons.speed,
           label: '${practice.tempoPercent}%',
@@ -2046,7 +2203,7 @@ class PracticeControls extends ConsumerWidget {
         toggleKey: const Key('practiceLoop'),
         icon: Icons.repeat,
         label: 'Loop',
-        tooltip: 'Repeat the section being played',
+        tooltip: 'Repeat the section being played — applies live',
         semanticsLabel: 'Loop section',
         selected: practice.loopSection,
         onTap: () => notifier.setLoopSection(!practice.loopSection),
@@ -2055,7 +2212,7 @@ class PracticeControls extends ConsumerWidget {
         toggleKey: const Key('practiceMuteChords'),
         icon: Icons.music_off_outlined,
         label: 'Mute',
-        tooltip: 'Silence Harmony, Voicing and Guitar Strum lanes',
+        tooltip: 'Silence the chord lanes only (Harmony, Voicing, Guitar Strum) — applies live; melody, drums and audio keep playing',
         semanticsLabel: 'Mute chords',
         selected: practice.muteChords,
         onTap: () => notifier.setMuteChords(!practice.muteChords),
@@ -2198,14 +2355,23 @@ class PlayAlongLaneSelector extends ConsumerWidget {
       onSelected: (selection) => ref
           .read(songwriterPracticeProvider.notifier)
           .setFollowedLane(selection.$1, selection.$2),
-      itemBuilder: (context) => [
-        for (final option in options)
-          PopupMenuItem(
-            key: Key('playAlongLane_${option.kind.name}_${option.index}'),
-            value: (option.kind, option.index),
-            child: Text(_label(option)),
-          ),
-      ],
+      itemBuilder: (context) {
+        final menuPalette = StudioPalette.of(context);
+        return [
+          for (final option in options)
+            PopupMenuItem(
+              key: Key('playAlongLane_${option.kind.name}_${option.index}'),
+              value: (option.kind, option.index),
+              child: _checkedMenuLabel(
+                menuPalette,
+                _label(option),
+                current:
+                    (option.kind, option.index) ==
+                    (current.kind, current.index),
+              ),
+            ),
+        ];
+      },
       child: Semantics(
         button: true,
         label: 'Lane to play along with: ${_label(current)}',
@@ -2270,14 +2436,21 @@ class PlayAlongViewSelector extends ConsumerWidget {
       tooltip: 'View',
       initialValue: current,
       onSelected: ref.read(songwriterPracticeProvider.notifier).setFollowedView,
-      itemBuilder: (context) => [
-        for (final view in views)
-          PopupMenuItem(
-            key: Key('playAlongView_${view.name}'),
-            value: view,
-            child: Text(_label(view)),
-          ),
-      ],
+      itemBuilder: (context) {
+        final menuPalette = StudioPalette.of(context);
+        return [
+          for (final view in views)
+            PopupMenuItem(
+              key: Key('playAlongView_${view.name}'),
+              value: view,
+              child: _checkedMenuLabel(
+                menuPalette,
+                _label(view),
+                current: view == current,
+              ),
+            ),
+        ];
+      },
       child: Semantics(
         button: true,
         label: 'View: ${_label(current)}',

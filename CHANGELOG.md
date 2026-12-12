@@ -27,6 +27,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- Writer: **Play along** practice tempo and chord mute now act live while playing — changing the tempo re-prices the following ticks and toggling Mute silences/resumes only the chord lanes (Harmony, Voicing, Guitar Strum) from that tick, with melody, drums and audio untouched; the first time play along opens, a short coach tour explains the controls, and on a phone play along opens straight into full screen (#58, #60).
+- Writer: the play-along **Piano roll** view highlights the notes sounding now in the accent colour (#59).
+- Menus: popup menus app-wide now use the glass surface, shape and text of the current theme, and the play-along Lane/View/tempo menus check the current choice (#61).
 - The app builds on Flutter's standalone `material_ui` package, since Material is deprecated in the framework itself; screens, dialogs and notifications look the same.
 - Web: the Writer's sound is mixed on its own audio thread, so a busy screen no longer makes it crackle.
 - Web: on the hosted app the Writer's notes sound about 28 ms sooner (a shorter audio buffer, 512 frames, now that the mixer is off the main thread); a page served without the COOP/COEP headers keeps the longer one.

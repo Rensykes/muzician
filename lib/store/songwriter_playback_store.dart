@@ -4,8 +4,10 @@
 library;
 
 import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../models/guitar_sound.dart';
 import '../models/arrangement_content.dart' show AudioAsset;
 import '../schema/rules/piano_roll_playback_rules.dart' as pr_rules;
@@ -44,13 +46,12 @@ final songwriterMetronomeSinkProvider = Provider<SongwriterMetronomeSink>((
 /// Sink that sounds one chord / voicing stab at a lane mix bucket's [volume]
 /// (0.0–1.0 lane gain, applied on top of the sink's own base level) and
 /// [pan]. Mirrors [DrumPatternPlaybackSink]'s shape. Override in tests.
-typedef SongwriterNoteSink =
-    void Function(
-      List<int> midiNotes,
-      double volume,
-      double pan, {
-      Duration? duration,
-    });
+typedef SongwriterNoteSink = void Function(
+  List<int> midiNotes,
+  double volume,
+  double pan, {
+  Duration? duration,
+});
 
 final songwriterNoteSinkProvider = Provider<SongwriterNoteSink>((ref) {
   return (midiNotes, volume, pan, {duration}) {
@@ -75,26 +76,24 @@ final songwriterGuitarNoteSinkProvider = Provider<SongwriterNoteSink>((ref) {
   };
 });
 
-typedef SongwriterSequencedNoteSink =
-    void Function({
-      required int midiNote,
-      required Duration duration,
-      required Duration onsetDelay,
-      required double volume,
-      required double pan,
-    });
+typedef SongwriterSequencedNoteSink = void Function({
+  required int midiNote,
+  required Duration duration,
+  required Duration onsetDelay,
+  required double volume,
+  required double pan,
+});
 
 typedef SongwriterSequencedNoteStopSink = void Function();
 
-typedef SongwriterGuitarSequencedNoteSink =
-    void Function({
-      required int midiNote,
-      required Duration duration,
-      required Duration onsetDelay,
-      required double volume,
-      required double pan,
-      GuitarTone? guitarTone,
-    });
+typedef SongwriterGuitarSequencedNoteSink = void Function({
+  required int midiNote,
+  required Duration duration,
+  required Duration onsetDelay,
+  required double volume,
+  required double pan,
+  GuitarTone? guitarTone,
+});
 
 final songwriterSequencedNoteSinkProvider =
     Provider<SongwriterSequencedNoteSink>((ref) {
@@ -144,13 +143,12 @@ final songwriterSequencedNoteStopSinkProvider =
 /// Sink that sounds one whole guitar strum stroke as a single voice. [strings]
 /// carry each string's onset and duration; [guitarTone] null follows the
 /// shared guitar preference. Override in tests.
-typedef SongwriterGuitarStrokeSink =
-    void Function({
-      required List<GuitarStrokeString> strings,
-      required double volume,
-      required double pan,
-      GuitarTone? guitarTone,
-    });
+typedef SongwriterGuitarStrokeSink = void Function({
+  required List<GuitarStrokeString> strings,
+  required double volume,
+  required double pan,
+  GuitarTone? guitarTone,
+});
 
 final songwriterGuitarStrokeSinkProvider = Provider<SongwriterGuitarStrokeSink>(
   (ref) {
@@ -316,8 +314,11 @@ class SongwriterPlaybackNotifier extends Notifier<SongwriterPlaybackState> {
       final flattenWatch = playbackProfilingEnabled
           ? (Stopwatch()..start())
           : null;
+      // Chord mute is applied live at dispatch (see the tick loop), so events
+      // are always flattened from the project as written; muting/unmuting
+      // mid-run then skips/resumes chord stabs and strums from that tick on.
       final events = flattenPlaybackEvents(
-        practice.muteChordsActive ? withChordLanesMuted(project) : project,
+        project,
         saveState.saves,
         projectId: saveState.selectedProjectId,
         folders: saveState.folders,
@@ -587,6 +588,23 @@ class SongwriterPlaybackNotifier extends Notifier<SongwriterPlaybackState> {
       // absolute tick — otherwise a mid-song start would wait tickDuration*start
       // before the first tick.
       final pacer = TickPacer(tickDuration);
+      // Play-along practice tempo is read live: changing it mid-run re-prices
+      // the pacer (and the voice durations dispatched below) from the next
+      // tick, without restarting playback. An explicit test/profile override
+      // always wins over the practice tempo.
+      var liveTickDuration = tickDuration;
+      void refreshLiveTickDuration() {
+        if (tickDurationOverride != null) return;
+        final percent = ref.read(songwriterPracticeProvider).activeTempoPercent;
+        final next = percent >= kPracticeTempoMaxPercent
+            ? pr_rules.tickDuration(cfg.tempo)
+            : practiceTickDuration(cfg.tempo, percent);
+        if (next != liveTickDuration) {
+          liveTickDuration = next;
+          pacer.setTickDuration(next);
+        }
+      }
+
       dispatchClock = playbackProfilingEnabled ? (Stopwatch()..start()) : null;
       final dispatchLatenessUs = playbackProfilingEnabled ? <int>[] : null;
       final dispatchErrorUs = playbackProfilingEnabled ? <int>[] : null;
@@ -613,6 +631,7 @@ class SongwriterPlaybackNotifier extends Notifier<SongwriterPlaybackState> {
       // Play-along count-in: one bar of clicks on the same clock, before the
       // first tick of music.
       for (var pre = 0; pre < countInTicks; pre++) {
+        refreshLiveTickDuration();
         if (pre > 0) await pacer.awaitBoundary(elapsedTicks);
         if (_version != version) {
           runTrace?.finish(arguments: {'result': 'stopped_during_count_in'});
@@ -640,6 +659,7 @@ class SongwriterPlaybackNotifier extends Notifier<SongwriterPlaybackState> {
           );
           return;
         }
+        refreshLiveTickDuration();
         if (elapsedTicks > 0) await pacer.awaitBoundary(elapsedTicks);
         if (_version != version) {
           runTrace?.finish(
@@ -647,7 +667,8 @@ class SongwriterPlaybackNotifier extends Notifier<SongwriterPlaybackState> {
           );
           return;
         }
-        final scheduledDeadlineUs = elapsedTicks * tickDuration.inMicroseconds;
+        final scheduledDeadlineUs =
+            elapsedTicks * liveTickDuration.inMicroseconds;
         final dispatchUs = dispatchClock?.elapsedMicroseconds;
         final rawDispatchLateUs = dispatchUs == null
             ? null
@@ -727,21 +748,29 @@ class SongwriterPlaybackNotifier extends Notifier<SongwriterPlaybackState> {
                   deadlineUs: scheduledDeadlineUs,
                   clock: dispatchClock,
                 );
-          for (final group in event.noteGroups) {
-            final sink = group.isGuitar ? guitarNoteSink : noteSink;
-            final gate = songwriterChordGate(tickDuration, measureTicks);
-            if (eventProfile == null) {
-              sink(group.midiNotes, group.volume, group.pan, duration: gate);
-            } else {
-              withPlaybackProfileEvent(
-                eventProfile,
-                () => sink(
-                  group.midiNotes,
-                  group.volume,
-                  group.pan,
-                  duration: gate,
-                ),
-              );
+          // Chord mute is read live per tick: Harmony/Save stabs and Guitar
+          // Strum strokes are skipped while it is on and resume when turned
+          // off; sequenced melody notes, drums and clips below are unaffected.
+          final muteChordsNow = ref
+              .read(songwriterPracticeProvider)
+              .muteChordsActive;
+          if (!muteChordsNow) {
+            for (final group in event.noteGroups) {
+              final sink = group.isGuitar ? guitarNoteSink : noteSink;
+              final gate = songwriterChordGate(liveTickDuration, measureTicks);
+              if (eventProfile == null) {
+                sink(group.midiNotes, group.volume, group.pan, duration: gate);
+              } else {
+                withPlaybackProfileEvent(
+                  eventProfile,
+                  () => sink(
+                    group.midiNotes,
+                    group.volume,
+                    group.pan,
+                    duration: gate,
+                  ),
+                );
+              }
             }
           }
           for (final group in event.sequencedNoteGroups) {
@@ -749,7 +778,7 @@ class SongwriterPlaybackNotifier extends Notifier<SongwriterPlaybackState> {
               final onsetOffset = Duration(milliseconds: note.onsetOffsetMs);
               void invokeSink() {
                 final duration = pr_rules.effectiveSequencedNoteDuration(
-                  tickDuration,
+                  liveTickDuration,
                   note,
                 );
                 if (group.isGuitar) {
@@ -784,16 +813,21 @@ class SongwriterPlaybackNotifier extends Notifier<SongwriterPlaybackState> {
               }
             }
           }
-          for (final group in event.strokeGroups) {
-            void invokeStroke() => strokeSink(
-              strings: strokeStrings(group, tickDuration),
-              volume: group.volume,
-              pan: group.pan,
-            );
-            if (eventProfile == null) {
-              invokeStroke();
-            } else {
-              withPlaybackProfileVoice(eventProfile.nextVoice(), invokeStroke);
+          if (!muteChordsNow) {
+            for (final group in event.strokeGroups) {
+              void invokeStroke() => strokeSink(
+                strings: strokeStrings(group, liveTickDuration),
+                volume: group.volume,
+                pan: group.pan,
+              );
+              if (eventProfile == null) {
+                invokeStroke();
+              } else {
+                withPlaybackProfileVoice(
+                  eventProfile.nextVoice(),
+                  invokeStroke,
+                );
+              }
             }
           }
           for (final group in event.drumGroups) {

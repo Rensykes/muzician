@@ -49,6 +49,26 @@ void main() {
     },
   );
 
+  test('popup menus inherit the glass surface from the theme', () {
+    for (final variant in AppThemeVariant.values) {
+      final theme = StudioTheme.data(variant);
+      final palette = theme.extension<StudioPalette>()!;
+      final popup = theme.popupMenuTheme;
+      expect(popup.color, palette.dialogBg);
+      expect(popup.elevation, 8);
+      expect(popup.surfaceTintColor, Colors.transparent);
+      expect(
+        popup.shape,
+        RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(color: palette.glassBorder),
+        ),
+      );
+      expect(popup.textStyle?.color, palette.textPrimary);
+      expect(popup.iconColor, palette.textSecondary);
+    }
+  });
+
   test('palette copy and interpolation leave canonical constants intact', () {
     final colors = <Color>[Colors.red, Colors.red, Colors.red, Colors.red];
     final copy = StudioPalette.studio.copyWith(gradientColors: colors);

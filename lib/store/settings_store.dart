@@ -2,8 +2,10 @@
 library;
 
 import 'dart:convert';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
 import '../models/app_theme_variant.dart';
 import '../models/guitar_sound.dart';
 import '../models/harmony_lane_instrument.dart';
@@ -95,6 +97,11 @@ class SettingsNotifier extends Notifier<AppSettings> {
 
   Future<void> setRecordCountIn(bool on) async {
     state = state.copyWith(recordCountIn: on);
+    await _persist();
+  }
+
+  Future<void> setPlayAlongTutorialSeen(bool seen) async {
+    state = state.copyWith(playAlongTutorialSeen: seen);
     await _persist();
   }
 
