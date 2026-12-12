@@ -499,9 +499,10 @@ never change the project:
   audio keep playing, and the lanes' own mute is untouched. It is live:
   toggling it mid-run silences/resumes the chords from that tick on.
 
-The options are four equal 44px toggles — **Count-in**, the tempo (`100%`, a
-menu), **Loop** and **Mute** — filled with the accent colour while on; the
-tempo toggle lights up below 100 %. The Lane, View, tempo and loop-zone
+The options are 44px controls in a row — **Count-in**, the tempo as a
+−/+ stepper over the presets 50–100 % (bordered like the toggles; its
+border and value light up below 100 %), **Loop** and **Mute** — filled
+with the accent colour while on. The Lane, View and loop-zone
 menus are plain text triggers (icon, current value, chevron) and check the
 current choice. On a phone they sit under the chords; on
 wider screens they sit in the panel's title row. The diagrams shrink on short

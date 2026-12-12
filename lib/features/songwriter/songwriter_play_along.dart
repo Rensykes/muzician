@@ -2301,8 +2301,129 @@ Widget _checkedMenuLabel(
   ],
 );
 
-/// Count-in, practice tempo, section loop and chord mute as four equal
-/// toggles, each 44px tall.
+/// The preset [percent] steps to in [direction] (-1/+1), or null at the
+/// clamp ends. Works off-preset too: the nearest preset in that direction.
+int? _steppedTempo(int percent, int direction) {
+  int? best;
+  for (final choice in _tempoChoices) {
+    if (direction < 0 && choice < percent) best = choice;
+    if (direction > 0 && choice > percent) return choice;
+  }
+  return best;
+}
+
+/// Practice tempo as a −/value/+ stepper in the toggles' own bordered
+/// language (44px, radius 8, glass/sky border by selected state). Steps
+/// through [_tempoChoices] via the same live `setTempoPercent`; at the
+/// clamp ends the outward button is disabled. Key `practiceTempo` sits on
+/// the box; the buttons carry `practiceTempoMinus`/`practiceTempoPlus`.
+class _PracticeTempoStepper extends StatelessWidget {
+  const _PracticeTempoStepper({required this.percent, required this.onChanged});
+
+  final int percent;
+  final ValueChanged<int> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = StudioPalette.of(context);
+    final selected = percent < kPracticeTempoMaxPercent;
+    final minusTarget = _steppedTempo(percent, -1);
+    final plusTarget = _steppedTempo(percent, 1);
+
+    Widget segment({
+      required Key key,
+      required IconData icon,
+      required int? target,
+      required String semanticsLabel,
+      required BorderRadius borderRadius,
+    }) {
+      final enabled = target != null;
+      return Expanded(
+        child: Semantics(
+          button: true,
+          enabled: enabled,
+          label: semanticsLabel,
+          excludeSemantics: true,
+          child: InkWell(
+            key: key,
+            borderRadius: borderRadius,
+            onTap: enabled ? () => onChanged(target) : null,
+            child: SizedBox(
+              height: 44,
+              child: Center(
+                child: Icon(
+                  icon,
+                  size: 18,
+                  color: enabled
+                      ? (selected ? palette.sky : palette.textPrimary)
+                      : palette.textMuted,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    final divider = Container(width: 1, height: 28, color: palette.glassBorder);
+    return Tooltip(
+      message: 'Practice tempo — applies live while playing',
+      child: Container(
+        key: const Key('practiceTempo'),
+        height: 44,
+        decoration: BoxDecoration(
+          color: selected ? palette.sky.withValues(alpha: 0.14) : null,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(
+            color: selected ? palette.sky : palette.glassBorder,
+          ),
+        ),
+        child: Row(
+          children: [
+            segment(
+              key: const Key('practiceTempoMinus'),
+              icon: Icons.remove,
+              target: minusTarget,
+              semanticsLabel: 'Decrease practice tempo',
+              borderRadius: const BorderRadius.only(
+                topLeft: Radius.circular(8),
+                bottomLeft: Radius.circular(8),
+              ),
+            ),
+            divider,
+            Expanded(
+              child: Center(
+                child: Text(
+                  '$percent%',
+                  style: TextStyle(
+                    color: selected ? palette.sky : palette.textPrimary,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+            ),
+            divider,
+            segment(
+              key: const Key('practiceTempoPlus'),
+              icon: Icons.add,
+              target: plusTarget,
+              semanticsLabel: 'Increase practice tempo',
+              borderRadius: const BorderRadius.only(
+                topRight: Radius.circular(8),
+                bottomRight: Radius.circular(8),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Count-in, practice tempo stepper, section loop and chord mute, each
+/// 44px tall; the stepper takes a double share of the row width.
 class PracticeControls extends ConsumerWidget {
   const PracticeControls({super.key});
 
@@ -2320,33 +2441,9 @@ class PracticeControls extends ConsumerWidget {
         selected: practice.countIn,
         onTap: () => notifier.setCountIn(!practice.countIn),
       ),
-      PopupMenuButton<int>(
-        key: const Key('practiceTempo'),
-        enableFeedback: false,
-        borderRadius: BorderRadius.zero,
-        tooltip: 'Practice tempo — applies live while playing',
-        initialValue: practice.tempoPercent,
-        onSelected: notifier.setTempoPercent,
-        itemBuilder: (context) {
-          final palette = StudioPalette.of(context);
-          return [
-            for (final percent in _tempoChoices)
-              PopupMenuItem(
-                key: Key('practiceTempo_$percent'),
-                value: percent,
-                child: _checkedMenuLabel(
-                  palette,
-                  '$percent%',
-                  current: percent == practice.tempoPercent,
-                ),
-              ),
-          ];
-        },
-        child: _PlayAlongTrigger(
-          icon: Icons.speed,
-          value: '${practice.tempoPercent}%',
-          semanticsLabel: 'Practice tempo ${practice.tempoPercent}%',
-        ),
+      _PracticeTempoStepper(
+        percent: practice.tempoPercent,
+        onChanged: notifier.setTempoPercent,
       ),
       _PracticeToggle(
         toggleKey: const Key('practiceLoop'),
@@ -2377,7 +2474,8 @@ class PracticeControls extends ConsumerWidget {
           children: [
             for (var i = 0; i < controls.length; i++) ...[
               if (i > 0) const SizedBox(width: 6),
-              Expanded(child: controls[i]),
+              // The tempo stepper (index 1) needs room for −/value/+.
+              Expanded(flex: i == 1 ? 2 : 1, child: controls[i]),
             ],
           ],
         ),
