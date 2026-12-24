@@ -70,8 +70,9 @@ void main() {
         ('Song', 5, 0),
         ('Middle', 3, 1),
       ]);
-      // Every lane travelled with the moved bars.
-      expect(sections.last.lanes, isNotEmpty);
+      // The section's only lane (an empty Harmony lane) had no block in the
+      // moved interval, so no empty lane is cloned into the new section.
+      expect(sections.last.lanes, isEmpty);
 
       expect(n.undo(), isTrue);
       await pumpEventQueue();

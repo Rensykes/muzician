@@ -461,6 +461,126 @@ void main() {
     expect(movedBlock.chordSegments.first.id, isNot('sb'));
   });
 
+  test('empty lanes are not cloned; an anchor lane a moved lane needs is', () {
+    final project = _project(
+      section: SongSection(
+        id: 's',
+        lengthBars: 8,
+        order: 0,
+        lanes: [
+          SongLane(
+            id: 'h1',
+            kind: SongLaneKind.harmony,
+            order: 0,
+            harmonyInstrument: HarmonyLaneInstrument.fretboard,
+            blocks: [SongBlock(id: 'bh', startBar: 0, spanBars: 2)],
+          ),
+          SongLane(
+            id: 'sv1',
+            kind: SongLaneKind.save,
+            order: 1,
+            anchorLaneId: 'h1',
+            blocks: [SongBlock(id: 'bsv', startBar: 4, spanBars: 1)],
+          ),
+          SongLane(
+            id: 'm1',
+            kind: SongLaneKind.melody,
+            order: 2,
+            label: 'Lead',
+          ),
+          SongLane(
+            id: 'd1',
+            kind: SongLaneKind.drum,
+            order: 3,
+            blocks: [SongBlock(id: 'bd', startBar: 6, spanBars: 2)],
+          ),
+        ],
+      ),
+    );
+    var counter = 0;
+    final result = moveBarIntervalToNewSection(
+      project,
+      sectionId: 's',
+      fromBar: 3,
+      toBarExclusive: 6,
+      idFactory: () => 'new${counter++}',
+    )!;
+    final source = result.sections[0];
+    final moved = result.sections[1];
+    // The source keeps every lane, including the ones the move emptied.
+    expect(source.lanes.map((l) => l.id), ['h1', 'sv1', 'm1', 'd1']);
+    // The new section clones only the Save lane with a moved block, plus its
+    // Harmony anchor (empty here, kept so the anchor still resolves).
+    expect(moved.lanes.map((l) => l.kind), [
+      SongLaneKind.harmony,
+      SongLaneKind.save,
+    ]);
+    expect(moved.lanes.map((l) => l.order), [0, 1]);
+    expect(moved.lanes.first.blocks, isEmpty);
+    expect(moved.lanes.first.id, isNot('h1'));
+    expect(moved.lanes.last.anchorLaneId, moved.lanes.first.id);
+    expect(moved.lanes.last.blocks.single.startBar, 1);
+    expect(source.lanes[1].anchorLaneId, 'h1');
+  });
+
+  test('an anchor-less Save lane keeps its primary through the clone', () {
+    final project = _project(
+      section: SongSection(
+        id: 's',
+        lengthBars: 8,
+        order: 0,
+        lanes: [
+          SongLane(
+            id: 'h1',
+            kind: SongLaneKind.harmony,
+            order: 0,
+            harmonyInstrument: HarmonyLaneInstrument.fretboard,
+            blocks: [SongBlock(id: 'bh1', startBar: 0, spanBars: 1)],
+          ),
+          SongLane(
+            id: 'h2',
+            kind: SongLaneKind.harmony,
+            order: 1,
+            label: 'Harmony 2',
+            harmonyInstrument: HarmonyLaneInstrument.piano,
+            blocks: [SongBlock(id: 'bh2', startBar: 3, spanBars: 2)],
+          ),
+          SongLane(
+            id: 'sv1',
+            kind: SongLaneKind.save,
+            order: 2,
+            blocks: [SongBlock(id: 'bsv', startBar: 4, spanBars: 1)],
+          ),
+        ],
+      ),
+    );
+    var counter = 0;
+    final result = moveBarIntervalToNewSection(
+      project,
+      sectionId: 's',
+      fromBar: 3,
+      toBarExclusive: 6,
+      idFactory: () => 'x${counter++}',
+    )!;
+    final moved = result.sections[1];
+    // The empty primary Harmony lane is cloned (as the Save lane's implicit
+    // anchor) ahead of the second Harmony lane, so the anchor-less Save lane
+    // still resolves to the clone of its own primary, not to Harmony 2.
+    expect(moved.lanes.map((l) => l.kind), [
+      SongLaneKind.harmony,
+      SongLaneKind.harmony,
+      SongLaneKind.save,
+    ]);
+    expect(moved.lanes.first.blocks, isEmpty);
+    expect(moved.lanes.first.id, isNot('h1'));
+    expect(moved.lanes[1].blocks.single.startBar, 0);
+    expect(moved.lanes.last.anchorLaneId, isNull);
+    expect(
+      moved.lanes.where((l) => l.kind == SongLaneKind.harmony).first.id,
+      moved.lanes.first.id,
+    );
+  });
+
   test('refusals explain themselves and leave the project alone', () {
     final project = fullProject();
     String? problem(int from, int to) => barIntervalMoveProblem(

@@ -56,6 +56,7 @@ import 'songwriter_section_ruler.dart';
 import 'songwriter_melody_pattern_editor.dart';
 import 'songwriter_melody_timeline.dart';
 import 'songwriter_move_bars_dialog.dart';
+import 'songwriter_section_ops_dialogs.dart';
 import '../../store/songwriter_view_store.dart';
 
 class SongwriterScreenSheet extends ConsumerStatefulWidget {
@@ -1080,6 +1081,18 @@ class _VerseLyricDialogState extends State<_VerseLyricDialog> {
   }
 }
 
+/// Whether [section] has two lanes of one kind, so **Reorder lanes…** has
+/// something to move (the sheet renders fixed kind groups).
+bool _sectionHasReorderableLanes(SongSection section) {
+  final counts = <SongLaneKind, int>{};
+  for (final lane in section.lanes) {
+    final next = (counts[lane.kind] ?? 0) + 1;
+    if (next >= 2) return true;
+    counts[lane.kind] = next;
+  }
+  return false;
+}
+
 class _SectionHeading extends ConsumerWidget {
   const _SectionHeading({required this.section});
   final SongSection section;
@@ -1281,6 +1294,30 @@ class _SectionHeading extends ConsumerWidget {
                     sectionId: section.id,
                   );
                 }
+                if (value == 'reorderLanes') {
+                  if (!context.mounted) return;
+                  await showReorderLanesDialog(
+                    context,
+                    ref,
+                    sectionId: section.id,
+                  );
+                }
+                if (value == 'moveLane') {
+                  if (!context.mounted) return;
+                  await showMoveLaneToSectionDialog(
+                    context,
+                    ref,
+                    sectionId: section.id,
+                  );
+                }
+                if (value == 'mergeNext') {
+                  if (!context.mounted) return;
+                  await showMergeSectionWithNextDialog(
+                    context,
+                    ref,
+                    sectionId: section.id,
+                  );
+                }
                 if (value == 'addHarmonyLane') {
                   if (!context.mounted) return;
                   final instrument = await _promptHarmonyLaneInstrument(
@@ -1408,6 +1445,42 @@ class _SectionHeading extends ConsumerWidget {
                       dense: true,
                     ),
                   ),
+                if (_sectionHasReorderableLanes(section))
+                  PopupMenuItem(
+                    key: Key('reorderLanes_${section.id}'),
+                    value: 'reorderLanes',
+                    child: const ListTile(
+                      leading: Icon(Icons.swap_vert),
+                      title: Text('Reorder lanes…'),
+                      dense: true,
+                    ),
+                  ),
+                if (ref.read(songwriterProvider).sections.length > 1) ...[
+                  PopupMenuItem(
+                    key: Key('moveLaneToSection_${section.id}'),
+                    value: 'moveLane',
+                    child: const ListTile(
+                      leading: Icon(Icons.drive_file_move_outline),
+                      title: Text('Move lane to section…'),
+                      dense: true,
+                    ),
+                  ),
+                  if (ref
+                              .read(songwriterProvider)
+                              .sections
+                              .indexWhere((s) => s.id == section.id) +
+                          1 <
+                      ref.read(songwriterProvider).sections.length)
+                    PopupMenuItem(
+                      key: Key('mergeSectionWithNext_${section.id}'),
+                      value: 'mergeNext',
+                      child: const ListTile(
+                        leading: Icon(Icons.merge_type),
+                        title: Text('Merge with next section…'),
+                        dense: true,
+                      ),
+                    ),
+                ],
                 const PopupMenuItem(
                   key: Key('addHarmonyLaneSheetAction'),
                   value: 'addHarmonyLane',

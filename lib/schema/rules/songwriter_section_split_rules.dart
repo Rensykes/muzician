@@ -1,12 +1,19 @@
 /// Moving a bar interval out of a section into a new section.
 ///
 /// Pure counterpart of the Writer's "Move bars to new section" action. The
-/// interval is in section-local bars, `[fromBar, toBarExclusive)`. The moved
-/// bars keep every lane of the source section: each lane is cloned into the
-/// new section (new lane ids, anchors remapped onto the clones) and the
-/// blocks that fall inside the interval are re-based to bar 0, crossing
-/// blocks are split at the interval boundaries, and blocks after the
-/// interval shift left in the source. Harmony blocks keep their chord
+/// interval is in section-local bars, `[fromBar, toBarExclusive)`. Only lanes
+/// that carry a block inside the interval are cloned into the new section
+/// (new lane ids, anchors remapped onto the clones); a lane with nothing in
+/// the interval stays only in the source, so the new section never gains
+/// empty cloned lanes. The one exception is an anchor lane: when a moved
+/// Save/Guitar Strum lane anchors to a Harmony lane that has no block in the
+/// interval (explicitly, or — for a Save lane — implicitly through the
+/// section's primary Harmony lane), that Harmony lane is cloned too, empty,
+/// so the moved lane keeps resolving to the same harmony instead of silently
+/// rebinding or dangling. The blocks that fall inside the interval are
+/// re-based to bar 0, crossing blocks are split at the interval boundaries,
+/// and blocks after the interval shift left in the source. Harmony blocks
+/// keep their chord
 /// (sub-bar [ChordSegment]s are partitioned at the cut); melody, drum and
 /// guitar-strum blocks that are cut get a sliced copy of their pattern
 /// (notes and steps clipped at the cut, as an import cut does), so shared
@@ -203,13 +210,10 @@ SongwriterProjectSnapshot? moveBarIntervalToNewSection(
     ];
   }
 
-  final laneIdMap = {for (final lane in section.lanes) lane.id: id()};
-  String? remappedAnchor(String? anchorLaneId) =>
-      anchorLaneId == null ? null : (laneIdMap[anchorLaneId] ?? anchorLaneId);
-
   final sourceLanes = <SongLane>[];
-  final movedLanes = <SongLane>[];
-  for (final lane in section.lanes) {
+  final movedBlocksByLane = <int, List<SongBlock>>{};
+  for (var laneIndex = 0; laneIndex < section.lanes.length; laneIndex++) {
+    final lane = section.lanes[laneIndex];
     final sourceBlocks = <SongBlock>[];
     final movedBlocks = <SongBlock>[];
     for (final block in lane.blocks) {
@@ -296,16 +300,60 @@ SongwriterProjectSnapshot? moveBarIntervalToNewSection(
     sourceBlocks.sort((a, b) => a.startBar.compareTo(b.startBar));
     movedBlocks.sort((a, b) => a.startBar.compareTo(b.startBar));
     sourceLanes.add(lane.copyWith(blocks: sourceBlocks));
-    movedLanes.add(
-      lane.copyWith(
-        id: laneIdMap[lane.id],
-        blocks: movedBlocks,
-        repeat: 1,
-        anchorLaneId: remappedAnchor(lane.anchorLaneId),
-        clearAnchorLaneId: lane.anchorLaneId == null,
-      ),
-    );
+    movedBlocksByLane[laneIndex] = movedBlocks;
   }
+
+  // Which lanes travel: every lane with a moved block, plus the anchor lane
+  // of a travelling Save/Guitar Strum lane even when that anchor has no moved
+  // block of its own (see the header). A Save lane with a null anchor resolves
+  // to the section's primary Harmony lane, so that lane is its dependency;
+  // a Guitar Strum lane with a null anchor is unassigned and depends on
+  // nothing. Anchor lanes keep their source relative order, and a null Save
+  // anchor stays null: the cloned primary precedes every other cloned
+  // Harmony lane, exactly as in the source, so it stays primary.
+  int? anchorLaneIndexOf(SongLane lane) {
+    if (lane.kind == SongLaneKind.save && lane.anchorLaneId == null) {
+      for (var i = 0; i < section.lanes.length; i++) {
+        if (section.lanes[i].kind == SongLaneKind.harmony) return i;
+      }
+      return null;
+    }
+    if (lane.anchorLaneId == null) return null;
+    for (var i = 0; i < section.lanes.length; i++) {
+      if (section.lanes[i].id == lane.anchorLaneId) return i;
+    }
+    return null;
+  }
+
+  final travelled = <int>{
+    for (var i = 0; i < section.lanes.length; i++)
+      if (movedBlocksByLane[i]!.isNotEmpty) i,
+  };
+  var grew = true;
+  while (grew) {
+    grew = false;
+    for (final index in travelled.toList()) {
+      final anchor = anchorLaneIndexOf(section.lanes[index]);
+      if (anchor != null && travelled.add(anchor)) grew = true;
+    }
+  }
+  final laneIdMap = {
+    for (final index in travelled) section.lanes[index].id: id(),
+  };
+  String? remappedAnchor(String? anchorLaneId) =>
+      anchorLaneId == null ? null : (laneIdMap[anchorLaneId] ?? anchorLaneId);
+  final movedLanes = <SongLane>[
+    for (var i = 0; i < section.lanes.length; i++)
+      if (travelled.contains(i))
+        section.lanes[i].copyWith(
+          id: laneIdMap[section.lanes[i].id],
+          order: travelled.where((j) => j <= i).length - 1,
+          blocks: movedBlocksByLane[i],
+          repeat: 1,
+          anchorLaneId: remappedAnchor(section.lanes[i].anchorLaneId),
+          clearAnchorLaneId: section.lanes[i].anchorLaneId == null,
+        ),
+  ];
 
   final trimmedLabel = label?.trim();
   final newSection = SongSection(

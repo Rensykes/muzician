@@ -23,6 +23,7 @@ import '../schema/rules/songwriter_playback_rules.dart'
     show harmonyBlockMidiNotes, snapshotMidiNotes;
 import '../schema/rules/songwriter_rules.dart';
 import '../schema/rules/songwriter_melody_instrument_rules.dart';
+import '../schema/rules/songwriter_section_ops_rules.dart';
 import '../schema/rules/songwriter_section_split_rules.dart';
 import '../schema/rules/songwriter_segment_rules.dart';
 import '../schema/rules/songwriter_slice_rules.dart';
@@ -2461,6 +2462,87 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
         ],
       ),
     );
+  }
+
+  /// Why the last [moveLaneToSection] refused, in user-facing words.
+  String? lastLaneMoveError;
+
+  /// Moves a whole lane from one section to the end of another existing
+  /// section (see `moveLaneToExistingSection` for the exact semantics). One undo
+  /// step, like every other Writer edit.
+  bool moveLaneToSection({
+    required String sourceSectionId,
+    required String laneId,
+    required String targetSectionId,
+  }) {
+    lastLaneMoveError = laneMoveProblem(
+      state,
+      sourceSectionId: sourceSectionId,
+      laneId: laneId,
+      targetSectionId: targetSectionId,
+    );
+    if (lastLaneMoveError != null) return false;
+    final next = moveLaneToExistingSection(
+      state,
+      sourceSectionId: sourceSectionId,
+      laneId: laneId,
+      targetSectionId: targetSectionId,
+    );
+    if (next == null) {
+      lastLaneMoveError = 'That lane cannot move to that section.';
+      return false;
+    }
+    _set(next);
+    return true;
+  }
+
+  /// Why the last [mergeSectionWithNext] refused, in user-facing words.
+  String? lastSectionMergeError;
+
+  /// Merges a section with the one right after it (see
+  /// `mergeSectionIntoNext` for the exact semantics). One undo step.
+  bool mergeSectionWithNext(String sectionId) {
+    lastSectionMergeError = sectionMergeProblem(state, sectionId);
+    if (lastSectionMergeError != null) return false;
+    final next = mergeSectionIntoNext(state, sectionId);
+    if (next == null) {
+      lastSectionMergeError = 'Those sections cannot merge.';
+      return false;
+    }
+    _set(next);
+    return true;
+  }
+
+  /// Moves [laneId] one step earlier (`delta` -1) or later (`delta` 1)
+  /// among the lanes of its own kind in [sectionId], renumbering `order`.
+  /// The Writer renders lanes in fixed kind groups, so within-kind order is
+  /// the order the user sees (and the first Harmony lane stays primary
+  /// unless the user reorders Harmony lanes themselves).
+  void moveLaneWithinKind(String sectionId, String laneId, int delta) {
+    if (delta == 0) return;
+    _replaceSection(sectionId, (section) {
+      final lane = section.lanes.where((l) => l.id == laneId).firstOrNull;
+      if (lane == null) return section;
+      final sameKind = section.lanes.where((l) => l.kind == lane.kind).toList();
+      final from = sameKind.indexWhere((l) => l.id == laneId);
+      final to = from + delta;
+      if (from < 0 || to < 0 || to >= sameKind.length) return section;
+      final reordered = [...sameKind];
+      reordered[from] = sameKind[to];
+      reordered[to] = sameKind[from];
+      // Splice the reordered same-kind lanes back into the full list,
+      // keeping every other kind where it is.
+      var kindIndex = 0;
+      final lanes = [
+        for (final l in section.lanes)
+          l.kind == lane.kind ? reordered[kindIndex++] : l,
+      ];
+      return section.copyWith(
+        lanes: [
+          for (var i = 0; i < lanes.length; i++) lanes[i].copyWith(order: i),
+        ],
+      );
+    });
   }
 
   void reorderLanes(String sectionId, int oldIndex, int newIndex) {

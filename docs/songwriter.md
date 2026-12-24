@@ -42,16 +42,54 @@ lane count); **Collapse all** / **Expand all** above the sections do the same
 for every section. Folding is session view state only — it is not saved with
 the project, does not dirty the draft and does not enter Undo — and playback
 entering a folded section unfolds it. **Move bars to new section…** in the
-same menu moves a chosen bar interval, with every lane's content, into a new
-section right after this one: blocks crossing a boundary are split there
-(harmony sub-bar segments and pattern notes/steps are partitioned, clipped at
-the cut as an import cut would), blocks after the interval shift left, and
-lane anchors are remapped onto the new section's lanes. The new section
-plays once; the source keeps its repeat count and per-verse lyrics. A move
-that would cut an audio clip or a pattern-repeating lane is refused with the
-reason shown in the dialog, and a successful move is one Undo step. This is
-how a long import with no section marks gets broken into manageable
-sections: move an interval out, fold the rest. Harmony lane headers identify
+same menu moves a chosen bar interval into a new section right after this
+one: blocks crossing a boundary are split there (harmony sub-bar segments
+and pattern notes/steps are partitioned, clipped at the cut as an import cut
+would), blocks after the interval shift left, and lane anchors are remapped
+onto the new section's lanes. Only lanes carrying a block inside the
+interval are cloned into the new section — a lane with nothing there stays
+only in the source (which keeps every lane) — with one exception: a Harmony
+lane that a moved Save/Guitar Strum lane anchors to (explicitly, or as a
+Save lane's implicit primary) is cloned even when empty, so the moved lane
+keeps resolving to the same harmony instead of silently rebinding. The new
+section plays once; the source keeps its repeat count and per-verse lyrics.
+A move that would cut an audio clip or a pattern-repeating lane is refused
+with the reason shown in the dialog, and a successful move is one Undo step.
+This is how a long import with no section marks gets broken into manageable
+sections: move an interval out, fold the rest.
+
+**Reorder lanes…** in the same menu (shown when a kind has two lanes) lists
+the section's lanes with 44-pixel up/down arrows. The sheet renders fixed
+kind groups (harmony, unresolved saves, drums, melody, guitar strum,
+audio), so a lane moves within its own kind; the new order persists in the
+saved lane `order`, and each tap is one Undo step. Reordering Harmony lanes
+can change which one is primary.
+
+**Move lane to section…** in the same menu (shown with more than one
+section) moves one whole lane — same lane id, blocks at the same bars — to
+the end of another existing section. It is refused, with the reason in the
+dialog, when a block would end past the destination's length (the
+destination is never lengthened implicitly), when the lane's anchor stays
+behind in the source, or when staying lanes anchor to the moving lane; an
+explicitly unassigned Guitar Strum lane travels as-is. One Undo step.
+
+**Merge with next section…** in the same menu appends the next section's
+bars to this one and removes it: the second section's blocks are offset by
+this section's length, with patterns, canonical saves and block lyrics
+untouched, and the merged section keeps this section's id, label, repeat
+count and section lyrics (the absorbed section's own section lyrics are
+dropped, and the dialog says so when it has any). Two lanes fuse into one
+only when they are the same lane by a strict test — same kind and label,
+same Harmony instrument or melody sound, same volume/pan/mute, and anchors
+that fuse into each other or are both unassigned — with the second lane's
+blocks offset into it; otherwise the second lane passes over as a distinct
+lane, its anchor remapped when its Harmony lane fused. Merging refuses,
+with the reason in the dialog: an absorbed section whose repeat is not 1,
+a repeating (tiling) lane in either section, a block placed past its own
+section's end, an anchor-less Save lane that would silently gain or lose
+its implicit primary Harmony lane, and two Guitar Strum lanes that would
+end up assigned to the same Harmony source. Lane orders and section orders
+are renumbered; one Undo step restores both sections. Harmony lane headers identify
 the source instrument and keep rename, instrument change, duplicate, and delete controls.
 Fretboard Harmony also exposes **Sound: Clean / Distorted**, shared with Fretboard
 audition, Writer Harmony and Guitar Strum, and legacy Melody guitar playback on
