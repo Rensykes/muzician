@@ -183,7 +183,7 @@ void main() {
       expect(container.read(settingsProvider).metronomeEnabled, isFalse);
       switch (view) {
         case ProfileViewMode.writer:
-          expect(find.text('Writer'), findsOneWidget);
+          expect(find.byKey(const Key('writerProjectPicker')), findsOneWidget);
         case ProfileViewMode.fretboard:
           expect(find.text('Fretboard'), findsOneWidget);
         case ProfileViewMode.piano:

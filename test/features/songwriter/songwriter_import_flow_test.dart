@@ -49,9 +49,8 @@ class _FacgcePicker extends FilePicker {
     bool lockParentWindow = false,
     bool readSequential = false,
   }) async {
-    final bytes = File(
-      'test/fixtures/muzician_exchange_facgce.json',
-    ).readAsBytesSync();
+    final bytes = File('test/fixtures/muzician_exchange_facgce.json')
+        .readAsBytesSync();
     return FilePickerResult([
       PlatformFile(
         name: 'facgce.muzician.json',
@@ -88,9 +87,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 600));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const Key('writerMenuButton')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('writerMenuTile_import')));
+    await tester.tap(find.byKey(const Key('writerEmptyImport')));
     // The picker, the bundled schema and the save transaction are real I/O.
     for (var attempt = 0; attempt < 20; attempt++) {
       await tester.runAsync(

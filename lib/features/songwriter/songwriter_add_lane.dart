@@ -1,5 +1,8 @@
-/// Adding lanes to a Writer section: the menu choices and what each creates.
+/// Adding tracks to a Writer section: the sheet that offers them, what each
+/// choice creates, and the row at the foot of a section that opens it.
 library;
+
+import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,93 +12,86 @@ import '../../models/harmony_lane_instrument.dart';
 import '../../schema/rules/songwriter_rules.dart';
 import '../../store/songwriter_store.dart';
 import '../../theme/studio_theme.dart';
+import '../../ui/action_sheet.dart';
 import 'songwriter_section_lyrics.dart';
 
-List<PopupMenuItem<String>> laneChoices({required bool includeStrum}) => [
-  for (final (value, icon, label) in [
-    ('addDrumLane', Icons.graphic_eq, 'Add drum lane'),
-    ('addAudioLane', Icons.mic, 'Add audio lane'),
-    ('addMelodyLane', Icons.music_note, 'Add melody lane'),
-    if (includeStrum)
-      (
-        'addGuitarStrumLane',
-        Icons.music_note_outlined,
-        'Add guitar strum lane',
-      ),
-  ])
-    PopupMenuItem(
-      key: Key('${value}SheetAction'),
-      value: value,
-      child: ListTile(leading: Icon(icon), title: Text(label), dense: true),
-    ),
-];
+/// The name a section goes by where it has none of its own.
+String sectionTitle(SongSection section) =>
+    (section.label?.isNotEmpty ?? false) ? section.label! : 'Section';
 
-void addPatternLane(WidgetRef ref, SongSection section, String value) {
-  final notifier = ref.read(songwriterProvider.notifier);
-  final (kind, label) = switch (value) {
-    'addDrumLane' => (SongLaneKind.drum, 'Beat'),
-    'addAudioLane' => (SongLaneKind.audio, 'Sample'),
-    'addMelodyLane' => (SongLaneKind.melody, 'Melody'),
-    'addGuitarStrumLane' => (SongLaneKind.guitarStrum, 'Guitar Strum'),
-    _ => throw ArgumentError.value(value, 'value'),
-  };
-  notifier.runHistoryGroup(() {
-    final id = notifier.addLane(
-      sectionId: section.id,
-      kind: kind,
-      label: label,
-    );
-    if (id.isEmpty || kind == SongLaneKind.audio) return;
-    final ticks = ref.read(songwriterProvider).config.measureTicks;
-    if (kind == SongLaneKind.drum) {
-      notifier.addDrumBlock(
-        sectionId: section.id,
-        laneId: id,
-        patternId: notifier.addDrumPattern(name: 'Pattern'),
-        startBar: 0,
-        spanBars: section.lengthBars,
-      );
-    } else if (kind == SongLaneKind.melody) {
-      notifier.addMelodyBlock(
-        sectionId: section.id,
-        laneId: id,
-        patternId: notifier.addMelodyPattern(
-          name: 'Melody',
-          lengthTicks: ticks,
-        ),
-        startBar: 0,
-        spanBars: 1,
-      );
-    } else {
-      notifier.addGuitarStrumBlock(
-        sectionId: section.id,
-        laneId: id,
-        patternId: notifier.addGuitarStrumPattern(
-          name: 'Strum',
-          lengthTicks: ticks,
-        ),
-        startBar: 0,
-        spanBars: section.lengthBars,
-      );
-    }
-  });
-}
-
-Future<void> addHarmonyLane(
+/// Opens the choice of a new track for [section]. Every choice is one tap: the
+/// instrument of a chord or note track is picked here, not in a second step.
+Future<void> showAddTrackSheet(
   BuildContext context,
   WidgetRef ref,
+  SongSection section,
+) {
+  final sectionId = section.id;
+  return showActionSheet(
+    context: context,
+    title: 'Add track to ${sectionTitle(section)}',
+    detail: (run) => Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _InstrumentChoice(
+          kind: 'Chords',
+          icon: Icons.layers_outlined,
+          keyPrefix: 'addHarmonyLaneSheetAction',
+          onPick: (instrument) =>
+              run(() => _addChordTrack(ref, sectionId, instrument)),
+        ),
+        _InstrumentChoice(
+          kind: 'Notes',
+          icon: Icons.music_note_outlined,
+          keyPrefix: 'addMelodyLaneSheetAction',
+          onPick: (instrument) =>
+              run(() => _addNoteTrack(ref, sectionId, instrument)),
+        ),
+      ],
+    ),
+    groups: [
+      SheetActionGroup([
+        SheetAction(
+          key: const Key('addDrumLaneSheetAction'),
+          label: 'Drums',
+          icon: Icons.graphic_eq,
+          onTap: () => _addDrumTrack(ref, sectionId),
+        ),
+        SheetAction(
+          key: const Key('addAudioLaneSheetAction'),
+          label: 'Audio',
+          icon: Icons.mic,
+          value: 'record or import',
+          onTap: () => ref
+              .read(songwriterProvider.notifier)
+              .addLane(
+                sectionId: sectionId,
+                kind: SongLaneKind.audio,
+                label: 'Sample',
+              ),
+        ),
+      ]),
+    ],
+  );
+}
+
+/// The section as it is now, or null when it has been deleted meanwhile.
+SongSection? _section(WidgetRef ref, String sectionId) => ref
+    .read(songwriterProvider)
+    .sections
+    .where((section) => section.id == sectionId)
+    .firstOrNull;
+
+void _addChordTrack(
+  WidgetRef ref,
   String sectionId,
-) async {
-  final instrument = await promptHarmonyLaneInstrument(context);
-  if (instrument == null || !context.mounted) return;
-  final section = ref
-      .read(songwriterProvider)
-      .sections
-      .where((s) => s.id == sectionId)
-      .firstOrNull;
+  HarmonyLaneInstrument instrument,
+) {
+  final section = _section(ref, sectionId);
   if (section == null) return;
-  final count = section.lanes
-      .where((l) => l.kind == SongLaneKind.harmony)
+  final chordTracks = section.lanes
+      .where((lane) => lane.kind == SongLaneKind.harmony)
       .length;
   ref
       .read(songwriterProvider.notifier)
@@ -103,8 +99,131 @@ Future<void> addHarmonyLane(
         sectionId: sectionId,
         kind: SongLaneKind.harmony,
         harmonyInstrument: instrument,
-        label: harmonyLaneFallbackLabel(count),
+        label: harmonyLaneFallbackLabel(chordTracks),
       );
+}
+
+/// Adds a note track with an empty one-bar pattern to open and write in.
+void _addNoteTrack(
+  WidgetRef ref,
+  String sectionId,
+  HarmonyLaneInstrument instrument,
+) {
+  if (_section(ref, sectionId) == null) return;
+  final notifier = ref.read(songwriterProvider.notifier);
+  notifier.runHistoryGroup(() {
+    final laneId = notifier.addLane(
+      sectionId: sectionId,
+      kind: SongLaneKind.melody,
+      label: 'Melody',
+    );
+    if (laneId.isEmpty) return;
+    if (instrument == HarmonyLaneInstrument.fretboard) {
+      notifier.setMelodyLaneSound(
+        sectionId: sectionId,
+        laneId: laneId,
+        sound: MelodyLaneSound.cleanGuitar,
+      );
+    }
+    notifier.addMelodyBlock(
+      sectionId: sectionId,
+      laneId: laneId,
+      patternId: notifier.addMelodyPattern(
+        name: 'Melody',
+        lengthTicks: ref.read(songwriterProvider).config.measureTicks,
+      ),
+      startBar: 0,
+      spanBars: 1,
+    );
+  });
+}
+
+/// Adds a drum track with one empty pattern across the section.
+void _addDrumTrack(WidgetRef ref, String sectionId) {
+  final section = _section(ref, sectionId);
+  if (section == null) return;
+  final notifier = ref.read(songwriterProvider.notifier);
+  notifier.runHistoryGroup(() {
+    final laneId = notifier.addLane(
+      sectionId: sectionId,
+      kind: SongLaneKind.drum,
+      label: 'Beat',
+    );
+    if (laneId.isEmpty) return;
+    notifier.addDrumBlock(
+      sectionId: sectionId,
+      laneId: laneId,
+      patternId: notifier.addDrumPattern(name: 'Pattern'),
+      startBar: 0,
+      spanBars: section.lengthBars,
+    );
+  });
+}
+
+/// A kind of track and the two instruments it can be made for.
+class _InstrumentChoice extends StatelessWidget {
+  const _InstrumentChoice({
+    required this.kind,
+    required this.icon,
+    required this.keyPrefix,
+    required this.onPick,
+  });
+  final String kind;
+  final IconData icon;
+  final String keyPrefix;
+  final ValueChanged<HarmonyLaneInstrument> onPick;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+    child: Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 8,
+      children: [
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, color: StudioPalette.of(context).textPrimary),
+            const SizedBox(width: 16),
+            // One width for every kind, so that the rows wrap together. The
+            // two buttons say the kind with the instrument.
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                minWidth: MediaQuery.textScalerOf(context).scale(54),
+              ),
+              child: ExcludeSemantics(
+                child: Text(kind, style: const TextStyle(fontSize: 16)),
+              ),
+            ),
+          ],
+        ),
+        Wrap(
+          spacing: 8,
+          children: [
+            for (final (instrument, icon, label) in const [
+              (
+                HarmonyLaneInstrument.fretboard,
+                Icons.grid_on_rounded,
+                'Guitar',
+              ),
+              (HarmonyLaneInstrument.piano, Icons.piano_outlined, 'Piano'),
+            ])
+              OutlinedButton.icon(
+                key: Key('${keyPrefix}_${instrument.name}'),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(44, 44),
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                ),
+                onPressed: () => onPick(instrument),
+                icon: Icon(icon, size: 18),
+                label: Text(label, semanticsLabel: '$kind, $label'),
+              ),
+          ],
+        ),
+      ],
+    ),
+  );
 }
 
 Future<HarmonyLaneInstrument?> promptHarmonyLaneInstrument(
@@ -159,9 +278,9 @@ Future<HarmonyLaneInstrument?> promptHarmonyLaneInstrument(
   ),
 );
 
-/// The foot of one section instance: the row that adds a lane, then the
-/// verse's lyrics. Always mounted; it decides what to show, so the section
-/// instance does not have to know.
+/// The foot of one section instance: the row that adds a track, then the
+/// verse's lyrics. A repeated section draws its tracks once per verse but owns
+/// them once, so only the last verse offers a new one.
 class SectionFooter extends ConsumerWidget {
   const SectionFooter({
     super.key,
@@ -173,85 +292,77 @@ class SectionFooter extends ConsumerWidget {
   final SongSection section;
   final int instanceIndex;
 
-  /// Whether the instance draws a Harmony row, placeholder included.
+  /// Whether the instance draws a Harmony row, placeholder included. The row
+  /// below no longer depends on it; the section instance still passes it.
   final bool hasHarmonyRow;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final flow = StudioPalette.of(context).isStudio;
-    final emptyLyrics =
-        instanceIndex >= section.lyrics.length ||
-        section.lyrics[instanceIndex].isEmpty;
+    final lyrics = SectionLyrics(
+      section: section,
+      instanceIndex: instanceIndex,
+    );
+    final hasLyrics =
+        instanceIndex < section.lyrics.length &&
+        section.lyrics[instanceIndex].isNotEmpty;
+    final isLastVerse = instanceIndex >= section.repeat.clamp(1, 32) - 1;
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        // Free-text lyrics for this verse — decoupled from bars.
-        if (flow && !hasHarmonyRow)
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        if (hasLyrics) ...[const SizedBox(height: 8), lyrics],
+        if (isLastVerse || !hasLyrics)
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
             children: [
-              Flexible(
-                child: TextButton.icon(
-                  style: TextButton.styleFrom(padding: EdgeInsets.zero),
-                  icon: const Icon(Icons.add, size: 18),
-                  label: const Text('Add Harmony'),
-                  onPressed: () => addHarmonyLane(context, ref, section.id),
+              if (isLastVerse)
+                _FooterButton(
+                  key: Key('addTrack_${section.id}'),
+                  label: 'Add track',
+                  onPressed: () =>
+                      unawaited(showAddTrackSheet(context, ref, section)),
+                )
+              else
+                const SizedBox.shrink(),
+              if (!hasLyrics)
+                _FooterButton(
+                  key: Key('sectionLyrics_${section.id}_$instanceIndex'),
+                  label: 'Lyrics',
+                  onPressed: () => lyrics.edit(context, ref, ''),
                 ),
-              ),
-              Flexible(
-                child: PopupMenuButton<String>(
-                  tooltip: 'Add lane',
-                  onSelected: (value) {
-                    if (value == 'lyrics') {
-                      SectionLyrics(
-                        section: section,
-                        instanceIndex: instanceIndex,
-                      ).edit(context, ref, '');
-                    } else {
-                      addPatternLane(ref, section, value);
-                    }
-                  },
-                  itemBuilder: (_) => [
-                    ...laneChoices(includeStrum: false),
-                    if (emptyLyrics)
-                      PopupMenuItem(
-                        key: Key('sectionLyrics_${section.id}_$instanceIndex'),
-                        value: 'lyrics',
-                        child: const ListTile(
-                          leading: Icon(Icons.lyrics_outlined),
-                          title: Text('Add lyrics'),
-                        ),
-                      ),
-                  ],
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(minHeight: 44),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.add, size: 17),
-                        const SizedBox(width: 6),
-                        Flexible(
-                          child: Text(
-                            'Add lane',
-                            style: TextStyle(
-                              color: StudioPalette.of(context).textSecondary,
-                              fontSize: 14,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
             ],
           ),
-        if (!(flow && !hasHarmonyRow && emptyLyrics)) ...[
-          const SizedBox(height: 8),
-          SectionLyrics(section: section, instanceIndex: instanceIndex),
-        ],
       ],
+    );
+  }
+}
+
+class _FooterButton extends StatelessWidget {
+  const _FooterButton({
+    super.key,
+    required this.label,
+    required this.onPressed,
+  });
+  final String label;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = StudioPalette.of(context);
+    return TextButton.icon(
+      style: TextButton.styleFrom(
+        foregroundColor: palette.textSecondary,
+        minimumSize: const Size(44, 44),
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        textStyle: TextStyle(
+          fontFamily: palette.fontFamily,
+          fontSize: 14,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+      onPressed: onPressed,
+      icon: const Icon(Icons.add, size: 18),
+      label: Text(label),
     );
   }
 }

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,6 +11,7 @@ import 'package:muzician/store/songwriter_sessions_store.dart';
 import 'package:muzician/store/songwriter_store.dart';
 import 'package:muzician/store/writer_save_sync_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:muzician/ui/project_picker_sheet.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -43,13 +46,11 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Future<void> openNewProjectFromMenu(WidgetTester tester) async {
-    expect(find.byKey(const Key('writerNewProjectButton')), findsNothing);
-    expect(find.byTooltip('Writer menu'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('writerMenuButton')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('writerMenuTile_new_project')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('writerMenuTile_new_project')));
+  Future<void> openNewProjectFlow(WidgetTester tester) async {
+    final header = tester.element(
+      find.byType(SongwriterHeader),
+    ) as ConsumerStatefulElement;
+    unawaited(showWriterProjectCreationFlow(header, header));
     await tester.pumpAndSettle();
   }
 
@@ -58,7 +59,7 @@ void main() {
     required String name,
     required HarmonyLaneInstrument instrument,
   }) async {
-    await openNewProjectFromMenu(tester);
+    await openNewProjectFlow(tester);
     await tester.enterText(
       find.byKey(const Key('writerProjectNameField')),
       name,
@@ -184,7 +185,7 @@ void main() {
     addTearDown(container.dispose);
     await pumpHeader(tester, container);
 
-    await openNewProjectFromMenu(tester);
+    await openNewProjectFlow(tester);
     await tester.tap(find.byKey(const Key('writerProjectDetailsCancel')));
     await tester.pumpAndSettle();
 
@@ -199,7 +200,7 @@ void main() {
     addTearDown(container.dispose);
     await pumpHeader(tester, container);
 
-    await openNewProjectFromMenu(tester);
+    await openNewProjectFlow(tester);
     await tester.tap(find.byKey(const Key('writerProjectDetailsContinue')));
     await tester.pumpAndSettle();
 
@@ -219,7 +220,7 @@ void main() {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = size;
       await pumpHeader(tester, container);
-      await openNewProjectFromMenu(tester);
+      await openNewProjectFlow(tester);
       expect(tester.takeException(), isNull);
       expect(find.byKey(const Key('writerProjectNameField')), findsOneWidget);
       await tester.tap(find.byKey(const Key('writerProjectDetailsCancel')));

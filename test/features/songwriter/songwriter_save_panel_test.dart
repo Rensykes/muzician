@@ -77,7 +77,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Writer versions'), findsOneWidget);
+    expect(find.text('Versions'), findsOneWidget);
     expect(find.text('Section blocks'), findsOneWidget);
     expect(find.text('Saved song'), findsOneWidget);
     expect(find.text('Free strum'), findsNothing);
@@ -259,7 +259,7 @@ void main() {
       find.byKey(const Key('writerSaveDestinationSection')),
       findsOneWidget,
     );
-    expect(find.text('New Guitar strum lane will be created'), findsOneWidget);
+    expect(find.text('New Guitar strum track will be created'), findsOneWidget);
     await tester.tap(find.byKey(const Key('confirmUseWriterSave')));
     await tester.pumpAndSettle();
 
@@ -567,7 +567,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Secondary strum (lane 2)'));
+        await tester.tap(find.text('Secondary strum (track 2)'));
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('confirmUseWriterSave')));
         await tester.pumpAndSettle();
@@ -622,7 +622,7 @@ void main() {
         );
         await tester.tap(verseLaneField);
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Verse overlay (lane 2)'));
+        await tester.tap(find.text('Verse overlay (track 2)'));
         await tester.pumpAndSettle();
 
         final sectionField = find.byKey(
@@ -632,7 +632,7 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.text('Chorus').last);
         await tester.pumpAndSettle();
-        expect(find.text('Chorus lead (lane 1)'), findsOneWidget);
+        expect(find.text('Chorus lead (track 1)'), findsOneWidget);
         expect(
           find.byKey(
             ValueKey('writerSaveDestinationLane_${fixture.chorusSectionId}'),
@@ -644,11 +644,11 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.text('Verse').last);
         await tester.pumpAndSettle();
-        expect(find.text('Verse primary (lane 1)'), findsOneWidget);
+        expect(find.text('Verse primary (track 1)'), findsOneWidget);
 
         await tester.tap(verseLaneField);
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Verse overlay (lane 2)'));
+        await tester.tap(find.text('Verse overlay (track 2)'));
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('confirmUseWriterSave')));
         await tester.pumpAndSettle();

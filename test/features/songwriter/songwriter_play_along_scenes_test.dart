@@ -20,6 +20,8 @@ import 'package:muzician/utils/note_utils.dart' show NoteSpelling;
 import 'package:muzician/store/songwriter_practice_store.dart';
 import 'package:muzician/store/songwriter_store.dart';
 
+import '../../support/writer_actions.dart';
+
 /// Lets a test put the transport anywhere without running the clock.
 class _FakeTransport extends SongwriterPlaybackNotifier {
   void put(SongwriterPlaybackState next) => state = next;
@@ -273,10 +275,11 @@ void main() {
         expect(tester.takeException(), isNull);
       }
     }
-    await tester.tap(find.text('Add lane'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Add melody lane'));
-    await tester.pumpAndSettle();
+    await addTrack(
+      tester,
+      container.read(songwriterProvider).sections.single.id,
+      'addMelodyLaneSheetAction_piano',
+    );
     expect(
       container.read(songwriterProvider).sections.single.lanes,
       hasLength(4),
@@ -323,22 +326,19 @@ void main() {
     expect(container.read(songwriterProvider), same(before));
   });
 
-  testWidgets('a note-only section offers Harmony after its actual phrases', (
+  testWidgets('a note-only section offers chords after its actual phrases', (
     tester,
   ) async {
     final (container, _) = await _pump(tester, _melodyProject([60, 64, 67]));
     container.read(songwriterPracticeProvider.notifier).setOpen(false);
     await tester.pumpAndSettle();
-    final add = find.text('Add Harmony');
+    final sectionId = container.read(songwriterProvider).sections.single.id;
+    final add = find.byKey(Key('addTrack_$sectionId'));
     expect(
       tester.getTopLeft(add).dy,
       greaterThan(tester.getTopLeft(find.text('Piano Roll')).dy),
     );
-    await tester.ensureVisible(add);
-    await tester.tap(add);
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('harmonyInstrumentOption_piano')));
-    await tester.pumpAndSettle();
+    await addTrack(tester, sectionId, 'addHarmonyLaneSheetAction_piano');
     final lanes = container.read(songwriterProvider).sections.single.lanes;
     expect(
       lanes
@@ -346,7 +346,7 @@ void main() {
           .harmonyInstrument,
       HarmonyLaneInstrument.piano,
     );
-    expect(find.text('Add Harmony'), findsNothing);
+    expect(add, findsOneWidget);
   });
 
   testWidgets(

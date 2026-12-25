@@ -19,11 +19,9 @@ each backup can be read, copied, exported, or deleted after confirmation.
 
 Projects created through the usual project flow use the configured default
 Harmony instrument, prompting for the first choice if that default is unset;
-the choice is saved in Settings for future projects. **New project** in Writer
-asks for Piano or Fretboard on every creation and stores that choice on the new
-project without changing the app-wide default. Each new section starts with a
-primary Harmony lane using its project's default; additional Harmony lanes ask
-for their instrument when created. An empty Harmony lane with no anchored
+the choice is saved in Settings for future projects. Each new section starts
+with a primary Harmony lane using its project's default; **+ Add track** makes
+further chord tracks for Guitar or Piano. An empty Harmony lane with no anchored
 Save/Voicing lane can change instruments while keeping its lane identity.
 
 Fretboard Harmony headers provide **Sound: Clean / Distorted**. This is the
@@ -146,9 +144,9 @@ time signature, each drawn as a small bar of parts as wide as they last — in
 
 ### Import a muzician-exchange file
 
-Writer's main-menu **Import** opens a `.muzician.json` file — the small,
-versioned format other tools such as tab-lab export — and creates a new project
-from it. The file is checked against the bundled
+**Import a song**, on the start screen of an empty Writer, opens a
+`.muzician.json` file — the small, versioned format other tools such as tab-lab
+export — and creates a new project from it. The file is checked against the bundled
 `schemas/muzician-exchange.v1.schema.json`; a wrong `format`, an unsupported
 `version`, a schema violation or text that is not JSON is refused in a dialog,
 and the current project stays as it was.
@@ -217,7 +215,7 @@ library seed in `SongwriterNotifier.createSaveProject`, and
 
 ### Import a MIDI file
 
-Writer's main-menu **Import** also opens a Standard MIDI file (`.mid` or
+**Import a song** also opens a Standard MIDI file (`.mid` or
 `.midi`) and creates a new project from it, like the exchange file above: no
 project needs to be open, and a file that is empty, not MIDI, damaged or
 truncated, timed in SMPTE frames, in MIDI format 2, or without a note the Writer
@@ -269,9 +267,8 @@ error dialogs).
 
 ### Import a Guitar Pro file
 
-**Import** also opens a Guitar Pro file: `.gpx` (Guitar Pro 6), `.gp` (Guitar Pro 7
+**Import a song** also opens a Guitar Pro file: `.gpx` (Guitar Pro 6), `.gp` (Guitar Pro 7
 and 8) or the older binary `.gp3`, `.gp4` and `.gp5` (Guitar Pro 3, 4 and 5).
-From an empty Writer choose **Import a song**, or use **Import** in the Writer menu.
 Review the sections, tracks, tuning and conversion limits before creating a project.
 Pick a starting section and a part to follow. **Create & open Writer** and
 **Create & practice** both import all tracks into one new project. Cancel
@@ -281,7 +278,7 @@ The circle beside a Melody or Drum lane selects the part for Play along.
 When stopped, this also cues that section occurrence. A track with saved
 guitar positions starts on Fretboard, other melodies on Piano and drums on
 the sequencer. **View** changes how a melody looks, not how it sounds.
-Use **Add Harmony** below the tracks if you want to write chords.
+Use **+ Add track** below the tracks, then **Chords**, if you want to write chords.
 
 - **Lanes.** Every track with notes becomes a Melody lane named after it (guitar
   tracks get the clean or distorted guitar sound, the rest the piano); drum tracks
@@ -404,9 +401,9 @@ it. Press play/stop from the Writer header.
 **How to try it**
 
 1. Open **Writer**, add a section, tap a bar, pick a chord from the wheel.
-2. Optionally add a drum lane (section menu → *Add drum lane*) and tap in some
-   hits.
-3. Add a melody lane to create or reuse a pattern. In its Piano Roll editor,
+2. Optionally tap **+ Add track** at the foot of the section, choose **Drums**
+   and tap in some hits.
+3. Add a **Notes** track to create or reuse a pattern. In its Piano Roll editor,
    use **Bars** to extend the canvas to the melody's bars and the rename action
    to name it, then **Save**. Add a guitar-strum lane to program down/up steps
    and choose its Guitar Harmony source.
@@ -436,9 +433,8 @@ lane is drawn — **Piano**, **Fretboard** or **Piano roll**; a Drum lane has
 the fixed sequencer view, and Harmony and Guitar Strum lanes keep their
 chord view. The lane and view choices last for the session, never change
 the project, and never change the sound: a Melody lane that sounds on piano
-still sounds on piano when viewed on the Fretboard. It is a button beside
-Help in the header and an entry in the Writer menu; a narrow phone or a
-landscape phone has only the menu entry.
+still sounds on piano when viewed on the Fretboard. The button is at the end
+of the header's second row, at every size.
 
 - The panel is a flat band across the Writer. **Now** shows the chord being
   played large, with its Roman numeral and the shape the bar plays (as in
@@ -649,36 +645,55 @@ in either orientation.
 
 - **Piano/Fretboard detection** — the shared results panel scrolls vertically
   when it exceeds the available height.
-- **Writer** follows the selected appearance: the title row has the project name,
-  the draft status, Undo and the Writer menu (**Save version**, **Writer
-  versions**, **Project key**, metronome). A strip with play, BPM, time signature
-  and **Play along** follows; controls wrap at larger text sizes. Drafts persist
-  automatically; **Draft changed** describes a difference from a named Writer
-  version. A single section fills the available width. Multiple sections use
-  two columns at 1100 logical pixels or wider. Chord sheets put common actions
-  first and retain all advanced actions. Section controls share a compact row;
-  **Section actions** contains Remove section, recoverable with Undo. Chord
-  rows use 64-pixel filled cells and 44-pixel add slots, growing for lyrics,
-  distinct Save names, and larger text. Guitar Strum shows an explicit Source
-  beside its title and neutral placement strips with accented direction previews,
-  keeps Unassigned silent, and groups its 44-pixel 16th steps by the project's
-  canonical beat grid (four per quarter-note beat, two per eighth-note beat).
-  Steps can wrap within their labelled group on compact screens; no group crosses a bar boundary.
-  Open Writer sheets and isolated melody editors follow live theme changes
-  while retaining edits.
+- **Writer** follows the selected appearance. The first row of the header has the
+  project's name, which opens the project picker, the version status, **Undo**,
+  **Redo** and the **•••** menu. The status is **Draft** (no version saved yet),
+  **Saved** (the song equals the open version) or **Edited** (it differs) and
+  opens the versions; the song itself is kept automatically either way. The
+  second row has play, BPM, time signature, key and **Play along**: BPM opens the
+  tempo sheet, time signature and key open **Project settings**. Controls wrap at
+  larger text sizes. Below 360 logical pixels Redo is in the menu, the status is
+  an icon and the key is only in Project settings.
+- **Writer menu** (•••): **Save version** and **Versions**; **Project settings…**
+  (name, tempo, meter, key) and **Reorder sections…**; **Collapse all sections**
+  or **Expand all sections**, **Metronome** and **Writer tour**.
+- **A song without a project** is only on screen. **Save version**, **Versions**
+  and **Project settings…** ask to keep it in a new project or to choose another
+  one, and so does the project's name, because opening a project replaces it.
+- **Section heading**: tap the name to fold the section; bars, repeats and
+  **Mixer** are beside it. Its **•••** sheet has **Play from here**, **Add
+  track**, **Rename…**, **Move up**, **Move down**, **Move bars to new section…**,
+  **Merge with next section…** and **Delete section**, recoverable with Undo.
+- **+ Add track**, at the foot of every open section, makes a **Chords** or
+  **Notes** track for guitar or piano, a **Drums** track or an **Audio** track
+  with one tap. **+ Lyrics** is beside it until the verse has text.
+- **Section layout**: a single section fills the available width. Multiple
+  sections use two columns at 1100 logical pixels or wider. Chord sheets put
+  common actions first and retain all advanced actions. Chord rows use 64-pixel
+  filled cells and 44-pixel add slots, growing for lyrics, distinct Save names,
+  and larger text. Guitar Strum shows an explicit Source beside its title and
+  neutral placement strips with accented direction previews, keeps Unassigned
+  silent, and groups its 44-pixel 16th steps by the project's canonical beat
+  grid (four per quarter-note beat, two per eighth-note beat). Steps can wrap
+  within their labelled group on compact screens; no group crosses a bar
+  boundary. Open Writer sheets and isolated melody editors follow live theme
+  changes while retaining edits.
 
 **Code:** `lib/features/songwriter/songwriter_header.dart`,
-`lib/features/songwriter/songwriter_screen_sheet.dart`.
+`songwriter_menu.dart`, `songwriter_section_heading.dart`,
+`songwriter_add_lane.dart`, `writer_project_gate.dart` and
+`songwriter_screen_sheet.dart`.
 
 ---
 
 ## Interactive in-app guide
 
-The Writer header has a **`?`** button that launches a step-through
+**Writer tour**, in the Writer's **•••** menu, launches a step-through
 **coach-mark tour**: it dims the screen, spotlights one real UI element at a
-time (header, sections, add-section) and shows a tooltip with Back / Skip / Next.
-It runs only when you tap `?` (no auto-popup), works in portrait and landscape,
-and gracefully skips any step whose target isn't on screen.
+time (project and versions, play and tempo, sections and tracks, add section)
+and shows a tooltip with Back / Skip / Next. It runs only when you ask for it (no
+auto-popup), works in portrait and landscape, and skips any step whose target
+isn't on screen.
 
 **Code:** engine `lib/ui/core/coach_overlay.dart` (`CoachStep`,
 `startCoachTour`); step script

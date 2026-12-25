@@ -239,9 +239,9 @@ class _SongwriterSavePanelState extends ConsumerState<SongwriterSavePanel> {
                 if (matchingLanes.isEmpty)
                   InputDecorator(
                     key: ValueKey('writerSaveDestinationLane_${section.id}'),
-                    decoration: const InputDecoration(labelText: 'Lane'),
+                    decoration: const InputDecoration(labelText: 'Track'),
                     child: Text(
-                      'New ${_laneKindLabel(laneKind)} lane will be created',
+                      'New ${_laneKindLabel(laneKind)} track will be created',
                     ),
                   )
                 else
@@ -249,7 +249,7 @@ class _SongwriterSavePanelState extends ConsumerState<SongwriterSavePanel> {
                     key: ValueKey('writerSaveDestinationLane_${section.id}'),
                     initialValue: selectedLane?.id ?? matchingLanes.first.id,
                     isExpanded: true,
-                    decoration: const InputDecoration(labelText: 'Lane'),
+                    decoration: const InputDecoration(labelText: 'Track'),
                     items: [
                       for (var i = 0; i < matchingLanes.length; i++)
                         DropdownMenuItem(
@@ -329,8 +329,8 @@ class _SongwriterSavePanelState extends ConsumerState<SongwriterSavePanel> {
 
   String _laneDisplayName(SongLane lane, int index, SongLaneKind laneKind) {
     final label = lane.label?.trim();
-    if (label != null && label.isNotEmpty) return '$label (lane ${index + 1})';
-    return '${_laneKindLabel(laneKind)} lane ${index + 1}';
+    if (label != null && label.isNotEmpty) return '$label (track ${index + 1})';
+    return '${_laneKindLabel(laneKind)} track ${index + 1}';
   }
 
   String _laneKindLabel(SongLaneKind laneKind) => switch (laneKind) {
@@ -357,7 +357,7 @@ class _SongwriterSavePanelState extends ConsumerState<SongwriterSavePanel> {
     if (selected == null || selected.kind == SaveFolderKind.dump) {
       return const LibraryProjectRequired(
         title: 'Writer saves',
-        message: 'Songwriter needs a real project.\nDump is not allowed here.',
+        message: 'Versions are kept inside a project,\nnot in the Dump.',
         allowDump: false,
       );
     }
@@ -385,7 +385,7 @@ class _SongwriterSavePanelState extends ConsumerState<SongwriterSavePanel> {
             indicatorColor: StudioPalette.of(context).sky,
             dividerColor: StudioPalette.of(context).glassBorder,
             tabs: const [
-              Tab(text: 'Writer versions'),
+              Tab(text: 'Versions'),
               Tab(text: 'Section blocks'),
             ],
           ),

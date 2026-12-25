@@ -123,7 +123,7 @@ String _text(WidgetTester tester, String key) =>
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  testWidgets('on a phone the Writer menu opens play along straight into '
+  testWidgets('on a phone the header opens play along straight into '
       'full screen', (tester) async {
     final (container, transport) = await _pump(tester);
     final orientationCalls = <MethodCall>[];
@@ -141,16 +141,8 @@ void main() {
       ),
     );
     expect(find.byKey(const Key('playAlongPanel')), findsNothing);
-    // A narrow header has no room for the button: play along is in the menu.
-    expect(find.byKey(const Key('songwriterPlayAlong')), findsNothing);
 
-    await tester.tap(find.byKey(const Key('writerMenuButton')).first);
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(
-      find.byKey(const Key('writerMenuTile_play_along')),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('writerMenuTile_play_along')));
+    await tester.tap(find.byKey(const Key('songwriterPlayAlong')));
     await tester.pumpAndSettle();
 
     // The full-screen route must not force rotation of a phone on a stand.
@@ -211,18 +203,12 @@ void main() {
     final (container, _) = await _pump(tester, tutorialSeen: false);
     expect(container.read(settingsProvider).playAlongTutorialSeen, isFalse);
 
-    Future<void> openViaMenu() async {
-      await tester.tap(find.byKey(const Key('writerMenuButton')).first);
-      await tester.pumpAndSettle();
-      await tester.ensureVisible(
-        find.byKey(const Key('writerMenuTile_play_along')),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('writerMenuTile_play_along')));
+    Future<void> open() async {
+      await tester.tap(find.byKey(const Key('songwriterPlayAlong')));
       await tester.pumpAndSettle();
     }
 
-    await openViaMenu();
+    await open();
     expect(find.byKey(const Key('playAlongFullScreenView')), findsOneWidget);
     expect(find.text('Practice controls'), findsOneWidget);
     expect(container.read(settingsProvider).playAlongTutorialSeen, isTrue);
@@ -238,7 +224,7 @@ void main() {
     expect(container.read(songwriterPracticeProvider).open, isFalse);
 
     // Second opening: full screen again, but no automatic tour.
-    await openViaMenu();
+    await open();
     expect(find.byKey(const Key('playAlongFullScreenView')), findsOneWidget);
     expect(find.text('Practice controls'), findsNothing);
     expect(tester.takeException(), isNull);

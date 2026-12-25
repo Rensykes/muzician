@@ -54,6 +54,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Writer: **Play along** is a flat band with Now and Next tiles, the Roman numerals, a beat strip that follows the bar, a cue on the last beat before a change, four equal practice toggles and, full screen, a large Play/Stop button.
 - Fretboard: **By chord** and **From notes** list the most common shapes first: open chords, then the moveable barre shapes, then playable root-position shapes, and inversions and shapes needing more than four fingers last.
 - The Song workspace is gone. The Writer keeps the playback harness, the audio clip sink and the saves, and persisted Song data is discarded during hydration.
+- Writer: the header's title is the project's name and opens the project picker. Beside it **Draft**, **Saved** or **Edited** says how the song stands against its versions and opens them, and **Redo** joins **Undo**. BPM opens the same tempo sheet as the Piano Roll (up to 300 BPM); the time signature and the key open **Project settings**.
+- Writer: the menu went from 12–14 entries to 7, in three groups: **Save version** and **Versions** (previously **Writer versions**), **Project settings…** and **Reorder sections…** (previously **Edit structure**), **Collapse all sections**, a **Metronome** switch and **Writer tour**. **New project** is in the project picker, **Rename project** and **Project key** are in **Project settings**, and **Import** is on the start screen of an empty Writer.
+- Writer: a section's **•••** opens a sheet named after the section, with **Play from here**, **Add track**, **Rename…**, new **Move up** and **Move down**, **Move bars to new section…**, **Merge with next section…** and **Delete section** last. Actions that cannot run stay in place and say why. On phones the section's name has more room.
+- Writer: every open section ends with **+ Add track**, whether or not it has chords. Chords and Notes ask for guitar or piano in the same sheet, so a new track takes two taps, and a guitar note track starts with the clean guitar sound.
+- Writer: the tour, now started from the menu, explains the new header and sections.
 
 ### Fixed
 
@@ -77,6 +82,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Writer: duplicating a Harmony lane keeps the chords of its split bars, and also works on lanes from older projects.
 - Writer: a new Guitar Strum lane is assigned to the first free Fretboard Harmony lane, so it plays right away instead of staying silent.
 - Writer: adding a saved strum block to a section without a Guitar Strum lane no longer creates a silent lane: the new lane plays the first Fretboard Harmony lane, and if the section has none, a message says to add one.
+- Writer: a song written before any project was open is no longer replaced without a word when you open a project from the Writer: you can keep it in a new project first. **Save version** without a project now explains why it needs one instead of doing nothing.
 
 ## [2.0.0] - 2026-10-28
 

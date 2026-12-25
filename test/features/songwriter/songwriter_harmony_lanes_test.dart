@@ -14,6 +14,8 @@ import 'package:muzician/schema/rules/songwriter_rules.dart';
 import 'package:muzician/store/save_system_store.dart';
 import 'package:muzician/store/songwriter_store.dart';
 
+import '../../support/writer_actions.dart';
+
 void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
@@ -340,7 +342,7 @@ void main() {
     },
   );
 
-  testWidgets('section menu adds a numbered harmony lane', (tester) async {
+  testWidgets('Add track makes a numbered chord track', (tester) async {
     final container = await pumpSheet(
       tester,
       seed: (n) {
@@ -349,13 +351,7 @@ void main() {
     );
     final sectionId = container.read(songwriterProvider).sections.single.id;
 
-    await tester.tap(find.byKey(Key('sheetSectionMenu_$sectionId')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('addHarmonyLaneSheetAction')));
-    await tester.pumpAndSettle();
-    expect(find.text('Choose a Harmony instrument'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('harmonyInstrumentOption_piano')));
-    await tester.pumpAndSettle();
+    await addTrack(tester, sectionId, 'addHarmonyLaneSheetAction_piano');
 
     final lanes = container
         .read(songwriterProvider)
@@ -370,34 +366,31 @@ void main() {
     expect(find.text('Piano'), findsOneWidget);
   });
 
-  testWidgets(
-    'canceling secondary lane instrument selection is mutation-free',
-    (tester) async {
-      final container = await pumpSheet(
-        tester,
-        seed: (n) => n.addSection(label: 'Verse', lengthBars: 4),
-      );
-      final sectionId = container.read(songwriterProvider).sections.single.id;
-      final initialLanes = container
-          .read(songwriterProvider)
-          .sections
-          .single
-          .lanes;
+  testWidgets('closing Add track without a choice is mutation-free', (
+    tester,
+  ) async {
+    final container = await pumpSheet(
+      tester,
+      seed: (n) => n.addSection(label: 'Verse', lengthBars: 4),
+    );
+    final sectionId = container.read(songwriterProvider).sections.single.id;
+    final initialLanes = container
+        .read(songwriterProvider)
+        .sections
+        .single
+        .lanes;
 
-      await tester.tap(find.byKey(Key('sheetSectionMenu_$sectionId')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('addHarmonyLaneSheetAction')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('harmonyInstrumentCancel')));
-      await tester.pumpAndSettle();
+    await tester.tap(find.byKey(Key('addTrack_$sectionId')));
+    await tester.pumpAndSettle();
+    expect(find.text('Add track to Verse'), findsOneWidget);
+    await closeSheet(tester);
 
-      expect(
-        container.read(songwriterProvider).sections.single.lanes,
-        same(initialLanes),
-      );
-      expect(find.text('Choose a Harmony instrument'), findsNothing);
-    },
-  );
+    expect(
+      container.read(songwriterProvider).sections.single.lanes,
+      same(initialLanes),
+    );
+    expect(find.text('Add track to Verse'), findsNothing);
+  });
 
   testWidgets('Harmony lane header exposes its project-default instrument', (
     tester,

@@ -10,7 +10,7 @@ void main() {
 
   // onReorderItem reports the index after the moved item is removed; the
   // editor must land the section where it was dropped in both directions.
-  testWidgets('Edit structure moves sections down and up', (tester) async {
+  testWidgets('Reorder sections moves sections down and up', (tester) async {
     final container = ProviderContainer();
     addTearDown(container.dispose);
     final notifier = container.read(songwriterProvider.notifier);
