@@ -14,8 +14,6 @@ import '../../models/harmony_lane_instrument.dart';
 import '../../schema/rules/save_system_rules.dart' show resolveSaveInProject;
 import '../../schema/rules/songwriter_library_match_rules.dart';
 import '../../schema/rules/songwriter_playback_rules.dart';
-import '../../schema/rules/songwriter_play_along_rules.dart'
-    show initialLaneView;
 import '../../schema/rules/songwriter_rules.dart';
 import '../../schema/rules/songwriter_third_above_rules.dart';
 import '../../schema/rules/songwriter_voicing_rules.dart';
@@ -65,6 +63,7 @@ import 'songwriter_bar_actions.dart';
 import 'songwriter_section_lyrics.dart';
 import 'songwriter_add_lane.dart';
 import 'songwriter_section_heading.dart';
+import 'songwriter_lane_header.dart';
 
 export 'songwriter_bar_actions.dart'
     show BarAction, BarChordLinks, showBarActionSheet;
@@ -582,7 +581,7 @@ class _SectionInstance extends ConsumerWidget {
         Padding(
           padding: EdgeInsets.only(
             left: short && harmonyLanes.isEmpty && section.lengthBars <= 4
-                ? _flowTrackInset(context)
+                ? flowTrackInset(context)
                 : 0,
           ),
           child: SongwriterSectionRuler(
@@ -3163,200 +3162,6 @@ String _barCellSemanticsLabel(
   return '$label, bar ${startBar + 1}$broken';
 }
 
-double _flowTrackInset(BuildContext context) =>
-    (MediaQuery.sizeOf(context).width * .34).clamp(246.0, 300.0);
-
-class _FlowTrack extends ConsumerWidget {
-  const _FlowTrack({
-    required this.section,
-    required this.lane,
-    required this.instance,
-    required this.name,
-    required this.actions,
-    required this.child,
-  });
-
-  final SongSection section;
-  final SongLane lane;
-  final int instance;
-  final String name;
-  final Widget actions;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final palette = StudioPalette.of(context);
-    final drum = lane.kind == SongLaneKind.drum;
-    final followed = _isFollowed(ref, section, lane);
-    final accent = followed ? palette.sky : palette.textPrimary;
-    final sound = drum
-        ? 'Drum kit'
-        : switch (lane.melodySound) {
-            MelodyLaneSound.cleanGuitar => 'Clean guitar',
-            MelodyLaneSound.distortedGuitar => 'Distorted guitar',
-            MelodyLaneSound.piano => 'Piano',
-            null => 'Pattern sound',
-          };
-    final title = lane.label ?? name;
-    final size = MediaQuery.sizeOf(context);
-    final inline =
-        size.height < 500 && size.width >= 600 && section.lengthBars <= 4;
-    final header = Row(
-      children: [
-        _FollowPart(section, lane, instance),
-        if (lane.muted)
-          Tooltip(
-            message: 'Muted · Use Mixer to unmute',
-            child: Icon(
-              Icons.volume_off_outlined,
-              size: 17,
-              color: palette.orange,
-            ),
-          ),
-        Expanded(
-          flex: 3,
-          child: Tooltip(
-            message: {title, name, sound}.join(' · '),
-            child: Text(
-              title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: accent,
-                fontWeight: FontWeight.w700,
-                fontSize: 15,
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(width: 4),
-        if (!inline || size.width >= 790)
-          Flexible(
-            flex: 2,
-            fit: FlexFit.tight,
-            child: Text(
-              inline && sound == 'Clean guitar'
-                  ? 'Clean'
-                  : inline && sound == 'Distorted guitar'
-                  ? 'Distorted'
-                  : sound,
-              textAlign: TextAlign.right,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 13, color: palette.textSecondary),
-            ),
-          ),
-        actions,
-      ],
-    );
-    if (inline) {
-      return Row(
-        children: [
-          SizedBox(width: _flowTrackInset(context), child: header),
-          Expanded(child: child),
-        ],
-      );
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [header, child],
-    );
-  }
-}
-
-int _partIndex(SongSection section, SongLane lane) => section.lanes
-    .takeWhile((candidate) => candidate.id != lane.id)
-    .where((candidate) => candidate.kind == lane.kind)
-    .length;
-
-bool _isFollowed(WidgetRef ref, SongSection section, SongLane lane) {
-  final index = _partIndex(section, lane);
-  return ref.watch(
-    songwriterPracticeProvider.select(
-      (p) => p.followedLaneKind == lane.kind && p.followedLaneIndex == index,
-    ),
-  );
-}
-
-class _FollowPart extends ConsumerWidget {
-  const _FollowPart(this.section, this.lane, this.instanceIndex);
-
-  final SongSection section;
-  final SongLane lane;
-  final int instanceIndex;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final index = _partIndex(section, lane);
-    final followed = _isFollowed(ref, section, lane);
-    final palette = StudioPalette.of(context);
-    final partIcon = lane.kind == SongLaneKind.drum
-        ? Icons.graphic_eq
-        : lane.melodySound == MelodyLaneSound.piano
-        ? Icons.piano_outlined
-        : Icons.grid_on_outlined;
-    Widget indicator(bool active) {
-      final color = active ? palette.sky : palette.textPrimary;
-      return Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            active ? Icons.radio_button_checked : Icons.radio_button_unchecked,
-            color: color,
-            size: 16,
-          ),
-          const SizedBox(width: 6),
-          Icon(partIcon, size: 17, color: color),
-        ],
-      );
-    }
-
-    return IconButton(
-      key: Key('followLane_${lane.id}_$instanceIndex'),
-      tooltip:
-          'Follow ${lane.label ?? laneKindFallbackLabel(lane.kind)} in Play along',
-      isSelected: followed,
-      alignment: StudioPalette.of(context).isStudio
-          ? Alignment.centerLeft
-          : Alignment.center,
-      padding: StudioPalette.of(context).isStudio ? EdgeInsets.zero : null,
-      selectedIcon: palette.isStudio
-          ? indicator(true)
-          : Icon(
-              Icons.radio_button_checked,
-              color: StudioPalette.of(context).sky,
-            ),
-      icon: palette.isStudio
-          ? indicator(false)
-          : const Icon(Icons.radio_button_unchecked),
-      iconSize: 18,
-      onPressed: () {
-        final project = ref.read(songwriterProvider);
-        final practice = ref.read(songwriterPracticeProvider.notifier);
-        if (!followed) {
-          practice
-            ..setFollowedLane(lane.kind, index)
-            ..setFollowedView(initialLaneView(project, lane.kind, index));
-        }
-        if (ref.read(songwriterPlaybackProvider).status ==
-            SongwriterPlaybackStatus.idle) {
-          ref
-              .read(songwriterStartTickProvider.notifier)
-              .setTick(
-                sectionBarGlobalTick(
-                  project.sections,
-                  project.config,
-                  section.id,
-                  0,
-                  instanceIndex: instanceIndex,
-                ),
-              );
-        }
-      },
-    );
-  }
-}
-
 class _DrumLaneRow extends ConsumerWidget {
   const _DrumLaneRow({
     super.key,
@@ -3394,7 +3199,7 @@ class _DrumLaneRow extends ConsumerWidget {
         pattern.lengthTicks > 0) {
       final entry = writerSaveEntryForBlock(saveState, block);
       if (entry != null || block.saveId == null) {
-        final followed = _isFollowed(ref, section, lane);
+        final followed = isFollowed(ref, section, lane);
         final measureTicks = ref.watch(
           songwriterProvider.select((p) => p.config.measureTicks),
         );
@@ -3405,7 +3210,7 @@ class _DrumLaneRow extends ConsumerWidget {
           palette: palette,
           soundingTick: soundingTick,
         );
-        return _FlowTrack(
+        return FlowTrack(
           section: section,
           lane: lane,
           instance: instanceIndex,
@@ -3636,7 +3441,7 @@ class _DrumLaneRow extends ConsumerWidget {
               padding: const EdgeInsets.only(left: 4, bottom: 4),
               child: Row(
                 children: [
-                  _FollowPart(section, lane, instanceIndex),
+                  FollowPart(section, lane, instanceIndex),
                   Expanded(
                     child: Text(
                       lane.label ?? laneKindFallbackLabel(lane.kind),
@@ -4122,7 +3927,7 @@ class _PatternLaneRow extends ConsumerWidget {
         spacing: 6,
         children: [
           if (isMelody && !flow)
-            _FollowPart(section, lane, instanceIndex)
+            FollowPart(section, lane, instanceIndex)
           else if (!isMelody)
             Icon(
               Icons.music_note_outlined,
@@ -4325,7 +4130,7 @@ class _PatternLaneRow extends ConsumerWidget {
         ],
       ),
     );
-    final followed = flow && _isFollowed(ref, section, lane);
+    final followed = flow && isFollowed(ref, section, lane);
     Widget timeline() => SongwriterMelodyTimeline(
       section: section,
       lane: lane,
@@ -4676,7 +4481,7 @@ class _PatternLaneRow extends ConsumerWidget {
                   ),
                 );
                 if (!flow) return controls;
-                return _FlowTrack(
+                return FlowTrack(
                   section: section,
                   lane: lane,
                   instance: instanceIndex,
