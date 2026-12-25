@@ -65,6 +65,7 @@ import 'songwriter_section_ops_dialogs.dart';
 import '../../store/songwriter_view_store.dart';
 import 'songwriter_bar_actions.dart';
 import 'songwriter_section_lyrics.dart';
+import 'songwriter_add_lane.dart';
 
 export 'songwriter_bar_actions.dart'
     show BarAction, BarChordLinks, showBarActionSheet;
@@ -507,7 +508,7 @@ class _SectionSheet extends ConsumerWidget {
           TextButton.icon(
             icon: const Icon(Icons.add),
             label: const Text('Add Harmony'),
-            onPressed: () => _addHarmonyLane(context, ref, sectionId),
+            onPressed: () => addHarmonyLane(context, ref, sectionId),
           ),
         // Save-lane blocks are rendered inline on the bar grid (badge over a
         // chord, or a standalone save cell), so no separate lane summary here.
@@ -708,7 +709,7 @@ class _SectionInstance extends ConsumerWidget {
                   style: TextButton.styleFrom(padding: EdgeInsets.zero),
                   icon: const Icon(Icons.add, size: 18),
                   label: const Text('Add Harmony'),
-                  onPressed: () => _addHarmonyLane(context, ref, section.id),
+                  onPressed: () => addHarmonyLane(context, ref, section.id),
                 ),
               ),
               Flexible(
@@ -721,11 +722,11 @@ class _SectionInstance extends ConsumerWidget {
                         instanceIndex: instanceIndex,
                       ).edit(context, ref, '');
                     } else {
-                      _addPatternLane(ref, section, value);
+                      addPatternLane(ref, section, value);
                     }
                   },
                   itemBuilder: (_) => [
-                    ..._laneChoices(includeStrum: false),
+                    ...laneChoices(includeStrum: false),
                     if (emptyLyrics)
                       PopupMenuItem(
                         key: Key('sectionLyrics_${section.id}_$instanceIndex'),
@@ -1310,13 +1311,13 @@ class _SectionHeading extends ConsumerWidget {
                 }
                 if (value == 'addHarmonyLane') {
                   if (!context.mounted) return;
-                  await _addHarmonyLane(context, ref, section.id);
+                  await addHarmonyLane(context, ref, section.id);
                 }
                 if (value == 'addDrumLane' ||
                     value == 'addAudioLane' ||
                     value == 'addMelodyLane' ||
                     value == 'addGuitarStrumLane') {
-                  _addPatternLane(ref, section, value);
+                  addPatternLane(ref, section, value);
                 }
               },
               tooltip: 'Section actions',
@@ -1394,7 +1395,7 @@ class _SectionHeading extends ConsumerWidget {
                     dense: true,
                   ),
                 ),
-                ..._laneChoices(includeStrum: canAddGuitarStrumLane),
+                ...laneChoices(includeStrum: canAddGuitarStrumLane),
               ],
             ),
             if (!flow) const SizedBox(width: 4),
@@ -1575,7 +1576,7 @@ class _HarmonyLaneHeader extends ConsumerWidget {
                     color: StudioPalette.of(context).textMuted,
                   ),
                   onPressed: () async {
-                    final instrument = await _promptHarmonyLaneInstrument(
+                    final instrument = await promptHarmonyLaneInstrument(
                       context,
                     );
                     if (instrument == null || !context.mounted) return;
@@ -1716,154 +1717,6 @@ class _HarmonyGuitarSound extends ConsumerWidget {
     );
   }
 }
-
-List<PopupMenuItem<String>> _laneChoices({required bool includeStrum}) => [
-  for (final (value, icon, label) in [
-    ('addDrumLane', Icons.graphic_eq, 'Add drum lane'),
-    ('addAudioLane', Icons.mic, 'Add audio lane'),
-    ('addMelodyLane', Icons.music_note, 'Add melody lane'),
-    if (includeStrum)
-      (
-        'addGuitarStrumLane',
-        Icons.music_note_outlined,
-        'Add guitar strum lane',
-      ),
-  ])
-    PopupMenuItem(
-      key: Key('${value}SheetAction'),
-      value: value,
-      child: ListTile(leading: Icon(icon), title: Text(label), dense: true),
-    ),
-];
-
-void _addPatternLane(WidgetRef ref, SongSection section, String value) {
-  final notifier = ref.read(songwriterProvider.notifier);
-  final (kind, label) = switch (value) {
-    'addDrumLane' => (SongLaneKind.drum, 'Beat'),
-    'addAudioLane' => (SongLaneKind.audio, 'Sample'),
-    'addMelodyLane' => (SongLaneKind.melody, 'Melody'),
-    'addGuitarStrumLane' => (SongLaneKind.guitarStrum, 'Guitar Strum'),
-    _ => throw ArgumentError.value(value, 'value'),
-  };
-  notifier.runHistoryGroup(() {
-    final id = notifier.addLane(
-      sectionId: section.id,
-      kind: kind,
-      label: label,
-    );
-    if (id.isEmpty || kind == SongLaneKind.audio) return;
-    final ticks = ref.read(songwriterProvider).config.measureTicks;
-    if (kind == SongLaneKind.drum) {
-      notifier.addDrumBlock(
-        sectionId: section.id,
-        laneId: id,
-        patternId: notifier.addDrumPattern(name: 'Pattern'),
-        startBar: 0,
-        spanBars: section.lengthBars,
-      );
-    } else if (kind == SongLaneKind.melody) {
-      notifier.addMelodyBlock(
-        sectionId: section.id,
-        laneId: id,
-        patternId: notifier.addMelodyPattern(
-          name: 'Melody',
-          lengthTicks: ticks,
-        ),
-        startBar: 0,
-        spanBars: 1,
-      );
-    } else {
-      notifier.addGuitarStrumBlock(
-        sectionId: section.id,
-        laneId: id,
-        patternId: notifier.addGuitarStrumPattern(
-          name: 'Strum',
-          lengthTicks: ticks,
-        ),
-        startBar: 0,
-        spanBars: section.lengthBars,
-      );
-    }
-  });
-}
-
-Future<void> _addHarmonyLane(
-  BuildContext context,
-  WidgetRef ref,
-  String sectionId,
-) async {
-  final instrument = await _promptHarmonyLaneInstrument(context);
-  if (instrument == null || !context.mounted) return;
-  final section = ref
-      .read(songwriterProvider)
-      .sections
-      .where((s) => s.id == sectionId)
-      .firstOrNull;
-  if (section == null) return;
-  final count = section.lanes
-      .where((l) => l.kind == SongLaneKind.harmony)
-      .length;
-  ref
-      .read(songwriterProvider.notifier)
-      .addLane(
-        sectionId: sectionId,
-        kind: SongLaneKind.harmony,
-        harmonyInstrument: instrument,
-        label: harmonyLaneFallbackLabel(count),
-      );
-}
-
-Future<HarmonyLaneInstrument?> _promptHarmonyLaneInstrument(
-  BuildContext context,
-) => showStudioModalBottomSheet<HarmonyLaneInstrument>(
-  context: context,
-  isScrollControlled: true,
-  builder: (context) => SafeArea(
-    child: SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const Text(
-            'Choose a Harmony instrument',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'All chords in this lane will use the selected instrument.',
-            style: TextStyle(
-              color: StudioPalette.of(context).textMuted,
-              fontSize: 12,
-            ),
-          ),
-          const SizedBox(height: 8),
-          for (final instrument in HarmonyLaneInstrument.values)
-            ListTile(
-              key: Key('harmonyInstrumentOption_${instrument.name}'),
-              leading: Icon(
-                instrument == HarmonyLaneInstrument.piano
-                    ? Icons.piano
-                    : Icons.music_note,
-                color: StudioPalette.of(context).sky,
-              ),
-              title: Text(
-                instrument == HarmonyLaneInstrument.piano
-                    ? 'Piano'
-                    : 'Fretboard',
-              ),
-              onTap: () => Navigator.of(context).pop(instrument),
-            ),
-          TextButton(
-            key: const Key('harmonyInstrumentCancel'),
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancel'),
-          ),
-        ],
-      ),
-    ),
-  ),
-);
 
 class _BarRow extends ConsumerWidget {
   const _BarRow({
