@@ -416,12 +416,21 @@ class _SectionSheet extends ConsumerWidget {
     var harmonyLanes = section.lanes
         .where((l) => l.kind == SongLaneKind.harmony)
         .toList();
+    // Voicings without an anchor are drawn on the first Harmony row, so they
+    // need the placeholder even beside a Melody or Drum lane.
+    final hasUnanchoredVoicings = section.lanes.any(
+      (lane) =>
+          lane.kind == SongLaneKind.save &&
+          lane.anchorLaneId == null &&
+          lane.blocks.isNotEmpty,
+    );
     if (harmonyLanes.isEmpty &&
-        !section.lanes.any(
-          (lane) =>
-              lane.kind == SongLaneKind.melody ||
-              lane.kind == SongLaneKind.drum,
-        )) {
+        (hasUnanchoredVoicings ||
+            !section.lanes.any(
+              (lane) =>
+                  lane.kind == SongLaneKind.melody ||
+                  lane.kind == SongLaneKind.drum,
+            ))) {
       // Placeholder so the empty bar grid still renders; the first chord tap
       // creates the real lane via onEnsureLane.
       harmonyLanes = const [

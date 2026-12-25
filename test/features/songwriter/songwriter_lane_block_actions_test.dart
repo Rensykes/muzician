@@ -550,4 +550,87 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('voicings stay reachable in a section without a Harmony lane', (
+    tester,
+  ) async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final saveSystem = container.read(saveSystemProvider.notifier);
+    final projectId = saveSystem.createProject(
+      'Project',
+      const ProjectConfig(),
+    )!;
+    saveSystem.selectProject(projectId);
+    final saveId = saveSystem.saveSnapshot(
+      'Open fifth',
+      projectId,
+      FretboardSnapshot(
+        tuning: TuningName.standard,
+        numFrets: 12,
+        capo: 0,
+        selectedCells: const [
+          FretCoordinate(stringIndex: 0, fret: 0, noteName: 'E'),
+          FretCoordinate(stringIndex: 1, fret: 0, noteName: 'B'),
+        ],
+        selectedNotes: const ['E', 'B'],
+        viewMode: FretboardViewMode.exact,
+        inputMode: FretboardInputMode.chord,
+      ),
+    )!;
+    SongSection section(String id, {required bool voicing}) => SongSection(
+      id: id,
+      lengthBars: 4,
+      order: voicing ? 0 : 1,
+      lanes: [
+        SongLane(
+          id: '$id-save',
+          kind: SongLaneKind.save,
+          order: 0,
+          blocks: [
+            if (voicing)
+              SongBlock(id: 'b', saveId: saveId, startBar: 1, spanBars: 1),
+          ],
+        ),
+        SongLane(id: '$id-drum', kind: SongLaneKind.drum, order: 1),
+      ],
+    );
+    await container
+        .read(songwriterProvider.notifier)
+        .loadProject(
+          container
+              .read(songwriterProvider)
+              .copyWith(
+                sections: [
+                  section('with', voicing: true),
+                  section('without', voicing: false),
+                ],
+              ),
+        );
+    await tester.binding.setSurfaceSize(const Size(390, 1600));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: Scaffold(body: SongwriterScreenSheet())),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final voicing = find.byKey(const Key('saveCell_b_0'));
+    expect(voicing, findsOneWidget);
+    Finder harmonyRow(String id) => find.descendant(
+      of: find.byKey(Key('sectionInstance_${id}_0')),
+      matching: find.text('Harmony'),
+    );
+    expect(harmonyRow('with'), findsOneWidget);
+    expect(
+      harmonyRow('without'),
+      findsNothing,
+      reason: 'an empty voicing lane needs no blank chord grid',
+    );
+    await tester.tap(voicing);
+    await tester.pumpAndSettle();
+    expect(find.text('Remove save'), findsOneWidget);
+  });
 }

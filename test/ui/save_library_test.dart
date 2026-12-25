@@ -286,6 +286,25 @@ void main() {
     expect(card, findsOneWidget);
   });
 
+  testWidgets('a folder chosen in the wide layout does not hide saves once '
+      'the folder column is gone', (tester) async {
+    final fixture = _Fixture();
+    addTearDown(fixture.container.dispose);
+    await fixture.pump(tester, fixture.panel(), size: const Size(844, 390));
+    await _tapKey(tester, 'libraryFolder-${fixture.ideasId}');
+    expect(_saveFinder(fixture.openC), findsNothing);
+
+    tester.view.physicalSize = const Size(390, 844);
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(Key('libraryFolder-${fixture.ideasId}')),
+      findsNothing,
+      reason: 'the compact layout has no folder column',
+    );
+    expect(_saveFinder(fixture.openC), findsOneWidget);
+    expect(_saveFinder(fixture.filed), findsOneWidget);
+  });
+
   testWidgets('Load restores the save and closes the Library', (tester) async {
     final fixture = _Fixture();
     addTearDown(fixture.container.dispose);

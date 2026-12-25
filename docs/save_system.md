@@ -346,8 +346,9 @@ pure functions in `lib/schema/rules/save_library_rules.dart`.
   those in a section folder cannot be moved; the reason is shown in the sheet.
 
 From 720 px (scaled with the text size) the Library has three panes: folders,
-saves, details with the actions. On short screens search and filters scroll with
-the saves. All targets are at least 44×44 px.
+saves, details with the actions. A folder chosen there stops applying when the
+Library becomes narrow, for example when the phone is turned upright. On short
+screens search and filters scroll with the saves. All targets are at least 44×44 px.
 
 When Writer reconciliation preserves two different versions of a save, the
 recovered entry is labeled **Recovered · “original name”** and the original

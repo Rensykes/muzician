@@ -629,6 +629,8 @@ class _SaveBrowserPanelState extends ConsumerState<SaveBrowserPanel> {
         if (box.hasBoundedHeight && box.maxWidth >= 720 * text) {
           return _buildWide(context, view, short: short);
         }
+        // No folder column here to undo the choice made in the wide layout.
+        _folderId = null;
         return _buildCompact(context, view, box, short: short);
       },
     );
