@@ -128,7 +128,14 @@ void main() {
 
     final secondRow = find.byKey(Key('sectionInstance_${sectionId}_1'));
     expect(secondRow, findsOneWidget);
-    await tester.tap(find.descendant(of: secondRow, matching: find.text('C')));
+    final secondVerseChord = find.descendant(
+      of: secondRow,
+      matching: find.text('C'),
+    );
+    // The second verse sits below the fold of the 800x600 test surface.
+    await tester.ensureVisible(secondVerseChord);
+    await tester.pumpAndSettle();
+    await tester.tap(secondVerseChord);
     await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const Key('barActionLyrics')));
