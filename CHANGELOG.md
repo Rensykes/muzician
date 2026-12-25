@@ -93,6 +93,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Writer: in drum tracks with several blocks, each hit sits under the playhead when it sounds; the hits used to be drawn a little off the bars above.
 - Writer: moving a chord track to the top of its section no longer changes which chords its neighbours' voicings belong to.
 - Writer: a song written before any project was open is no longer replaced without a word when you open a project from the Writer: you can keep it in a new project first. **Save version** without a project now explains why it needs one instead of doing nothing.
+- Menus: a long value, such as a sound's name with large text, is shown in full under its label instead of being cut.
 
 ## [2.0.0] - 2026-10-28
 

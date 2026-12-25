@@ -47,7 +47,8 @@ class SheetAction {
   final VoidCallback? onTap;
 
   /// The current value of the property the action changes, at the row's end,
-  /// with a chevron while the row opens something.
+  /// with a chevron while the row opens something. One too long for its place
+  /// goes under the label, in full.
   final String? value;
 
   /// A few words under the label, when the label alone leaves out what the
@@ -306,12 +307,19 @@ class _Reason extends StatelessWidget {
   );
 }
 
-/// Why a row is off, else its note.
-Widget? _rowSubtitle(SheetAction action) =>
-    switch (action.disabledReason ?? action.note) {
-      final text? => _Reason(text),
-      null => null,
-    };
+/// Why a row is off, else its note, below the [value] that has no room at the
+/// row's end.
+Widget? _rowSubtitle(SheetAction action, {Widget? value}) {
+  final reason = switch (action.disabledReason ?? action.note) {
+    final text? => _Reason(text),
+    null => null,
+  };
+  if (value == null) return reason;
+  return Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [value, ?reason],
+  );
+}
 
 Color _rowColor(StudioPalette palette, SheetAction action) =>
     action.disabledReason != null
@@ -325,51 +333,77 @@ class _ActionRow extends StatelessWidget {
   final SheetAction action;
   final void Function(VoidCallback) run;
 
+  static const _chevronSize = 20.0;
+
+  /// Whether [text] fits [width] on two lines, without breaking a word.
+  bool _fits(BuildContext context, String text, TextStyle style, double width) {
+    final painter = TextPainter(
+      text: TextSpan(text: text, style: style),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 2,
+    )..layout(maxWidth: width);
+    final fits =
+        !painter.didExceedMaxLines && painter.minIntrinsicWidth <= width;
+    painter.dispose();
+    return fits;
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = StudioPalette.of(context);
     final color = _rowColor(palette, action);
+    final opens = action.value != null && action.disabledReason == null;
+    // The value gives way to the name, not the other way round.
+    final valueWidth =
+        MediaQuery.sizeOf(context).width * 0.4 - (opens ? _chevronSize : 0);
+    final valueStyle = Theme.of(context).textTheme.labelSmall!.copyWith(
+      color: palette.textSecondary,
+      fontSize: 14,
+      // Two lines of large text within a row's height.
+      height: 1.1,
+      fontFamily: palette.fontFamily,
+    );
+    final value = action.selected == true ? null : action.value;
+    final atEnd =
+        value != null && _fits(context, value, valueStyle, valueWidth);
     return ListTile(
       key: action.key,
       enabled: action.disabledReason == null,
       leading: action.icon == null ? null : Icon(action.icon, color: color),
       selected: action.selected ?? false,
       title: Text(action.label, style: TextStyle(color: color)),
-      subtitle: _rowSubtitle(action),
+      subtitle: _rowSubtitle(
+        action,
+        value: value == null || atEnd
+            ? null
+            : Text(value, style: valueStyle.copyWith(height: 1.3)),
+      ),
       trailing: action.selected == true
           ? Icon(Icons.check_rounded, color: palette.sky)
-          : action.value == null
+          : value == null || (!atEnd && !opens)
           ? null
-          : ConstrainedBox(
-              // The value gives way to the name, not the other way round.
-              constraints: BoxConstraints(
-                maxWidth: MediaQuery.sizeOf(context).width * 0.4,
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Flexible(
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (atEnd)
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: valueWidth),
                     child: Text(
-                      action.value!,
+                      value,
                       maxLines: 2,
                       textAlign: TextAlign.end,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: palette.textSecondary,
-                        fontSize: 14,
-                        // Two lines of large text within a row's height.
-                        height: 1.1,
-                      ),
+                      style: valueStyle,
                     ),
                   ),
-                  if (action.disabledReason == null)
-                    Icon(
-                      Icons.chevron_right_rounded,
-                      size: 20,
-                      color: palette.textMuted,
-                    ),
-                ],
-              ),
+                if (opens)
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: _chevronSize,
+                    color: palette.textMuted,
+                  ),
+              ],
             ),
       onTap: () => run(action.onTap!),
     );

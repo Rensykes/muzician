@@ -1,10 +1,13 @@
 import 'dart:ui' show Tristate;
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:muzician/models/app_theme_variant.dart';
 import 'package:muzician/theme/studio_theme.dart';
 import 'package:muzician/ui/action_sheet.dart';
+
+import '../support/studio_host.dart';
 
 Future<void> _open(
   WidgetTester tester, {
@@ -80,6 +83,8 @@ List<String> _drawnOrder(WidgetTester tester, List<String> labels) =>
     );
 
 void main() {
+  setUpAll(loadAppFont);
+
   testWidgets('draws subtitle, buttons, detail, then the groups in order', (
     tester,
   ) async {
@@ -290,6 +295,38 @@ void main() {
       find.descendant(of: find.byKey(const Key('Repeat')), matching: chevron),
       findsOneWidget,
     );
+  });
+
+  testWidgets('a value too long for the end goes under its label, in full', (
+    tester,
+  ) async {
+    const long = 'Verse · Chorus · Bridge · Outro';
+    for (final (value, scale, below) in [
+      ('Piano', 1.0, false),
+      ('Piano', 1.5, false),
+      (long, 1.5, true),
+      ('Distortion', 1.5, false),
+      ('Counterrevolutionary', 1.5, true),
+    ]) {
+      await _open(
+        tester,
+        size: const Size(320, 568),
+        textScale: scale,
+        groups: [
+          SheetActionGroup([_row('Sound', value: value)]),
+        ],
+      );
+      final label = tester.getRect(find.text('Sound'));
+      final text = tester.getRect(find.text(value));
+      expect(text.top >= label.bottom, below, reason: '$value at $scale');
+      expect(text.right, lessThanOrEqualTo(320), reason: value);
+      final paragraph = tester.renderObject<RenderParagraph>(find.text(value));
+      expect(paragraph.didExceedMaxLines, isFalse, reason: value);
+      expect(find.byIcon(Icons.chevron_right_rounded), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byIcon(Icons.close_rounded));
+      await tester.pumpAndSettle();
+    }
   });
 
   testWidgets('a sheet of values checks the current one', (tester) async {

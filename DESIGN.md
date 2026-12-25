@@ -107,7 +107,7 @@ Words: *Project* (the container), *Section*, *Track* (called lane in the code), 
 | The *Chords* and *Notes* kinds when adding a track | `layers_outlined`, `music_note_outlined` |
 | Rhythm | `swap_vert_rounded` |
 
-`showActionSheet` (`lib/ui/action_sheet.dart`) draws the sheet: title, optional subtitle, buttons, then groups of rows with an optional value (and a chevron while the row opens something), a note, an in-place switch or the reason they are off. A button can hold a state and flip in place. A sheet that only picks a value checks the current one. It puts destructive rows last by itself and has no variant for hosts without a Studio theme.
+`showActionSheet` (`lib/ui/action_sheet.dart`) draws the sheet: title, optional subtitle, buttons, then groups of rows with an optional value (and a chevron while the row opens something; a value that does not fit on two lines goes under the label, in full), a note, an in-place switch or the reason they are off. A button can hold a state and flip in place. A sheet that only picks a value checks the current one. It puts destructive rows last by itself and has no variant for hosts without a Studio theme.
 
 ## Fretboard and Piano
 
