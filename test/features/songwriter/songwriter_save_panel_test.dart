@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:muzician/models/harmony_lane_instrument.dart';
 import 'package:muzician/models/save_system.dart';
 import 'package:muzician/models/songwriter.dart';
 import 'package:muzician/models/project_config.dart';
@@ -269,6 +270,12 @@ void main() {
     final lane = section.lanes.singleWhere(
       (candidate) => candidate.kind == SongLaneKind.guitarStrum,
     );
+    expect(
+      lane.anchorLaneId,
+      section.lanes
+          .singleWhere((candidate) => candidate.kind == SongLaneKind.harmony)
+          .id,
+    );
     final block = lane.blocks.single;
     expect(block.startBar, 0);
     expect(block.saveId, saveId);
@@ -285,6 +292,55 @@ void main() {
           .singleWhere((save) => save.id == saveId)
           .name,
       'Renamed free strum',
+    );
+  });
+
+  testWidgets('a strum block with no Harmony lane to play says what to add', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final saveSystem = container.read(saveSystemProvider.notifier);
+    final projectId = saveSystem.createProject(
+      'Project',
+      const ProjectConfig(
+        defaultHarmonyInstrument: HarmonyLaneInstrument.piano,
+      ),
+    )!;
+    saveSystem.selectProject(projectId);
+    container
+        .read(songwriterProvider.notifier)
+        .addSection(label: 'Verse', lengthBars: 4);
+    saveSystem.saveSnapshot('Free strum', projectId, _testStrumSnapshot);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: Scaffold(body: SongwriterSavePanel())),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Section blocks'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Free strum'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('useWriterSaveButton')));
+    await tester.tap(find.byKey(const Key('useWriterSaveButton')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('confirmUseWriterSave')));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Fretboard Harmony lane'), findsOneWidget);
+    expect(find.text('Added Free strum to Writer.'), findsNothing);
+    expect(
+      container
+          .read(songwriterProvider)
+          .sections
+          .single
+          .lanes
+          .where((lane) => lane.kind == SongLaneKind.guitarStrum),
+      isEmpty,
     );
   });
 

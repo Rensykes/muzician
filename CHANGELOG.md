@@ -76,6 +76,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Writer: renaming a project in its settings, undoing after a rename and loading an older version no longer leave the Writer and the project list with different names.
 - Writer: duplicating a Harmony lane keeps the chords of its split bars, and also works on lanes from older projects.
 - Writer: a new Guitar Strum lane is assigned to the first free Fretboard Harmony lane, so it plays right away instead of staying silent.
+- Writer: adding a saved strum block to a section without a Guitar Strum lane no longer creates a silent lane: the new lane plays the first Fretboard Harmony lane, and if the section has none, a message says to add one.
 
 ## [2.0.0] - 2026-10-28
 

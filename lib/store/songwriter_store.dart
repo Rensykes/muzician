@@ -5698,7 +5698,9 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
 
   /// Inserts a new source block linked to an existing same-project Writer
   /// native save. If [laneId] is omitted, the first matching lane is used or a
-  /// matching lane is created as part of the same Writer transaction.
+  /// matching lane is created as part of the same Writer transaction. A Guitar
+  /// Strum lane is not created without a Harmony lane to play;
+  /// [lastHarmonyMutationError] then says what is missing.
   bool insertWriterBlockFromSave({
     required String saveId,
     required String? sectionId,
@@ -5833,13 +5835,23 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
     }
     if (destination == null && laneId != null && sectionExists) return false;
     final targetLaneId = destination?.id ?? laneId ?? generateId();
-    if (laneKind == SongLaneKind.guitarStrum && anchorLaneId != null) {
+    var strumSourceId = anchorLaneId;
+    if (laneKind == SongLaneKind.guitarStrum &&
+        (anchorLaneId != null || destination == null)) {
       final available = availableGuitarStrumHarmonyLanes(
         section,
         projectDefault: defaultInstrument,
         excludingLaneId: targetLaneId,
       );
-      if (!available.any((candidate) => candidate.id == anchorLaneId)) {
+      // A new lane takes the first free source, as in [addLane].
+      strumSourceId ??= available.firstOrNull?.id;
+      if (strumSourceId == null) {
+        lastHarmonyMutationError =
+            'Add a Fretboard Harmony lane to this section first. '
+            'A Guitar Strum lane plays its chords.';
+        return false;
+      }
+      if (!available.any((candidate) => candidate.id == strumSourceId)) {
         return false;
       }
     }
@@ -5923,7 +5935,7 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
                 if (currentBlock.id == source.id) block else currentBlock,
             ],
       anchorLaneId: laneKind == SongLaneKind.guitarStrum
-          ? anchorLaneId
+          ? strumSourceId
           : targetLane.anchorLaneId,
     );
     final laneIndex = section.lanes.indexWhere(

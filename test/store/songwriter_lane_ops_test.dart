@@ -4,9 +4,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:muzician/models/songwriter.dart';
 import 'package:muzician/models/arrangement_content.dart';
+import 'package:muzician/models/project_config.dart';
 import 'package:muzician/schema/rules/songwriter_playback_rules.dart'
     show flattenPlaybackEvents;
 import 'package:muzician/schema/rules/songwriter_rules.dart';
+import 'package:muzician/store/save_system_store.dart';
 import 'package:muzician/store/songwriter_store.dart';
 
 void main() {
@@ -500,6 +502,120 @@ void main() {
         );
       },
     );
+
+    group('Add to Writer with a saved strum', () {
+      late ProviderContainer c;
+      late SongwriterNotifier n;
+      late String sectionId;
+      late String saveId;
+
+      List<SongLane> lanes() =>
+          c.read(songwriterProvider).sections.single.lanes;
+      SongLane strumLane() =>
+          lanes().singleWhere((lane) => lane.kind == SongLaneKind.guitarStrum);
+      bool add({int startBar = 0}) => n.insertWriterBlockFromSave(
+        saveId: saveId,
+        sectionId: sectionId,
+        laneKind: SongLaneKind.guitarStrum,
+        startBar: startBar,
+      );
+
+      setUp(() {
+        c = ProviderContainer();
+        addTearDown(c.dispose);
+        final saves = c.read(saveSystemProvider.notifier);
+        final projectId = saves.createProject('Song', const ProjectConfig())!;
+        saves.selectProject(projectId);
+        saveId = saves.saveSnapshot(
+          'Strum',
+          projectId,
+          const WriterBlockSnapshot(
+            laneKind: SongLaneKind.guitarStrum,
+            guitarStrumPattern: GuitarStrumPattern(
+              id: 'saved-strum',
+              name: 'Strum',
+              lengthTicks: 16,
+              events: [
+                GuitarStrumEvent(tick: 0, direction: GuitarStrumDirection.down),
+              ],
+            ),
+          ),
+        )!;
+        n = c.read(songwriterProvider.notifier);
+        n.addSection(label: 'Verse', lengthBars: 4);
+        sectionId = c.read(songwriterProvider).sections.single.id;
+        n.setHarmonyLaneInstrument(
+          sectionId: sectionId,
+          laneId: lanes().single.id,
+          instrument: HarmonyLaneInstrument.piano,
+        );
+      });
+
+      test('gives the new lane the first free source, so it plays', () {
+        String addGuitar() => n.addLane(
+          sectionId: sectionId,
+          kind: SongLaneKind.harmony,
+          harmonyInstrument: HarmonyLaneInstrument.fretboard,
+        );
+        final firstGuitarId = addGuitar();
+        addGuitar();
+        n.addHarmonyBlock(
+          sectionId: sectionId,
+          laneId: firstGuitarId,
+          block: makeHarmonyBlock(
+            startBar: 0,
+            spanBars: 1,
+            chordSymbol: 'C',
+            chordQuality: '',
+            chordRootPc: 0,
+            chordNotes: const ['C', 'E', 'G'],
+          ),
+        );
+        final steps = n.undoCount;
+
+        expect(add(), isTrue);
+
+        expect(strumLane().anchorLaneId, firstGuitarId);
+        expect(n.undoCount, steps + 1);
+        final strokes = flattenPlaybackEvents(
+          c.read(songwriterProvider),
+          c.read(saveSystemProvider).saves,
+        ).expand((event) => event.strokeGroups);
+        expect(strokes, isNotEmpty);
+      });
+
+      test('is refused with a reason when no Harmony lane can play it', () {
+        final before = c.read(songwriterProvider);
+
+        expect(add(), isFalse);
+
+        expect(c.read(songwriterProvider), same(before));
+        expect(n.lastHarmonyMutationError, contains('Fretboard Harmony lane'));
+      });
+
+      test('leaves an existing unassigned lane unassigned', () {
+        n.addLane(
+          sectionId: sectionId,
+          kind: SongLaneKind.harmony,
+          harmonyInstrument: HarmonyLaneInstrument.fretboard,
+        );
+        final laneId = n.addLane(
+          sectionId: sectionId,
+          kind: SongLaneKind.guitarStrum,
+        );
+        n.setLaneAnchorLane(
+          sectionId: sectionId,
+          laneId: laneId,
+          harmonyLaneId: null,
+        );
+
+        expect(add(), isTrue);
+
+        expect(strumLane().id, laneId);
+        expect(strumLane().blocks, hasLength(1));
+        expect(strumLane().anchorLaneId, isNull);
+      });
+    });
 
     test('a new Guitar Strum lane takes the first free source and plays', () {
       final c = ProviderContainer();

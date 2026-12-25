@@ -70,18 +70,20 @@ class _SongwriterSavePanelState extends ConsumerState<SongwriterSavePanel> {
     );
     if (destination == null || !mounted) return;
 
-    final inserted = ref
-        .read(songwriterProvider.notifier)
-        .insertWriterBlockFromSave(
-          saveId: entry.id,
-          sectionId: destination.sectionId,
-          laneKind: snapshot.laneKind,
-          startBar: destination.startBar,
-          laneId: destination.laneId,
-          anchorLaneId: destination.anchorLaneId,
-        );
+    final writer = ref.read(songwriterProvider.notifier);
+    final inserted = writer.insertWriterBlockFromSave(
+      saveId: entry.id,
+      sectionId: destination.sectionId,
+      laneKind: snapshot.laneKind,
+      startBar: destination.startBar,
+      laneId: destination.laneId,
+      anchorLaneId: destination.anchorLaneId,
+    );
     if (!inserted) {
-      _showFeedback('That bar is occupied or this Writer save is unavailable.');
+      _showFeedback(
+        writer.lastHarmonyMutationError ??
+            'That bar is occupied or this Writer save is unavailable.',
+      );
       return;
     }
     HapticFeedback.mediumImpact();
