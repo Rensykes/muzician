@@ -106,11 +106,10 @@ void main() {
         migrated(named);
         final migratedBaseline = SongwriterProjectSnapshot.fromJson(
           jsonDecode(
-                container
-                    .read(writerSaveBindingProvider)[projectId]!
-                    .materializedBaselineJson!,
-              )
-              as Map<String, dynamic>,
+            container
+                .read(writerSaveBindingProvider)[projectId]!
+                .materializedBaselineJson!,
+          ) as Map<String, dynamic>,
         );
         migrated(migratedBaseline);
         expect(container.read(writerDirtyProvider), dirty);
@@ -161,5 +160,27 @@ void main() {
       strumAnchorMigrationCurrentVersion,
     );
     expect(migrated.sections.single.lanes.last.anchorLaneId, isNull);
+  });
+
+  test('an existing unassigned strum lane stays unassigned', () async {
+    final (container, _, writer) = await makeProject();
+    addTearDown(container.dispose);
+    // Already migrated: the user left this lane without a source.
+    writer.state = legacySnapshot().copyWith(
+      strumAnchorMigrationVersion: strumAnchorMigrationCurrentVersion,
+    );
+    await writer.migratePersistedStrumAnchors();
+
+    final addedId = writer.addLane(
+      sectionId: 'section',
+      kind: SongLaneKind.guitarStrum,
+    );
+
+    final lanes = container.read(songwriterProvider).sections.single.lanes;
+    expect(lanes.singleWhere((lane) => lane.id == 'strum').anchorLaneId, null);
+    expect(
+      lanes.singleWhere((lane) => lane.id == addedId).anchorLaneId,
+      'primary-guitar',
+    );
   });
 }

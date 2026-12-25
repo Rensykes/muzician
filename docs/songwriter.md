@@ -510,7 +510,8 @@ A Guitar Strum lane uses one explicitly selected Fretboard Harmony source.
 Within a section, each source can be assigned to only one Guitar Strum lane.
 Source choices hide lanes occupied by another strum lane and retain the
 editing lane's own current source. An unassigned strum lane reserves nothing.
-A strum lane can be added only when an unused source exists, and selecting the
+A strum lane can be added only when an unused source exists; it starts assigned
+to the first one, so it plays at once. Selecting the
 primary lane still stores its ID. If its saved
 source is removed or changed to Piano, it shows **Unresolved** and stays silent
 until repaired; a truly unassigned lane shows **Unassigned** and never follows

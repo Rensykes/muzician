@@ -2576,9 +2576,10 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
         'Only Harmony lanes can select a Harmony instrument.',
       );
     }
-    if (kind == SongLaneKind.guitarStrum && !canAddGuitarStrumLane(sectionId)) {
-      return '';
-    }
+    final strumSource = kind == SongLaneKind.guitarStrum
+        ? _freeGuitarStrumSources(sectionId).firstOrNull
+        : null;
+    if (kind == SongLaneKind.guitarStrum && strumSource == null) return '';
     final lane = makeLane(
       kind: kind,
       label: label,
@@ -2592,21 +2593,26 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
       final positioned = lane.copyWith(
         order: s.lanes.length,
         melodySound: kind == SongLaneKind.melody ? MelodyLaneSound.piano : null,
+        anchorLaneId: strumSource?.id,
       );
       return s.copyWith(lanes: [...s.lanes, positioned]);
     });
     return lane.id;
   }
 
-  bool canAddGuitarStrumLane(String sectionId) {
+  bool canAddGuitarStrumLane(String sectionId) =>
+      _freeGuitarStrumSources(sectionId).isNotEmpty;
+
+  /// Fretboard Harmony lanes of [sectionId] no Guitar Strum lane plays yet.
+  List<SongLane> _freeGuitarStrumSources(String sectionId) {
     final section = state.sections
         .where((candidate) => candidate.id == sectionId)
         .firstOrNull;
-    return section != null &&
-        availableGuitarStrumHarmonyLanes(
-          section,
-          projectDefault: projectDefaultHarmonyInstrumentForSelectedProject,
-        ).isNotEmpty;
+    if (section == null) return const [];
+    return availableGuitarStrumHarmonyLanes(
+      section,
+      projectDefault: projectDefaultHarmonyInstrumentForSelectedProject,
+    );
   }
 
   /// Duplicates a Harmony lane and its chord placements. The copied blocks get

@@ -67,7 +67,7 @@ void main() {
       final dropdown = tester.widget<DropdownButton<String>>(
         find.byKey(anchorKey),
       );
-      expect(dropdown.value, '');
+      expect(dropdown.value, primaryHarmony.id);
       expect(dropdown.items!.map((item) => item.value), [
         '',
         primaryHarmony.id,
@@ -80,17 +80,22 @@ void main() {
         'Ordered strum preview: down at tick 0, up at tick 4, up at tick 12',
       );
 
-      await tester.tap(find.byKey(anchorKey));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Primary Fretboard'));
-      await tester.pumpAndSettle();
-      final assignedStrumLane = container
-          .read(songwriterProvider)
-          .sections
-          .single
-          .lanes
-          .singleWhere((lane) => lane.id == strumLaneId);
-      expect(assignedStrumLane.anchorLaneId, primaryHarmony.id);
+      Future<String?> choose(String source) async {
+        await tester.tap(find.byKey(anchorKey));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(source).last);
+        await tester.pumpAndSettle();
+        return container
+            .read(songwriterProvider)
+            .sections
+            .single
+            .lanes
+            .singleWhere((lane) => lane.id == strumLaneId)
+            .anchorLaneId;
+      }
+
+      expect(await choose('Unassigned'), isNull);
+      expect(await choose('Primary Fretboard'), primaryHarmony.id);
       expect(
         tester.widget<DropdownButton<String>>(find.byKey(anchorKey)).value,
         primaryHarmony.id,

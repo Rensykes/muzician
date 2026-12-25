@@ -72,6 +72,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Fretboard, Piano Roll and the Writer melody timeline ignore non-primary mouse buttons.
 - Android deploys retry the Play upload when Google returns a transient 503.
 - Writer: duplicating a Harmony lane keeps the chords of its split bars, and also works on lanes from older projects.
+- Writer: a new Guitar Strum lane is assigned to the first free Fretboard Harmony lane, so it plays right away instead of staying silent.
 
 ## [2.0.0] - 2026-10-28
 

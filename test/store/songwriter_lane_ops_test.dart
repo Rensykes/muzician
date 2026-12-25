@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:muzician/models/songwriter.dart';
 import 'package:muzician/models/arrangement_content.dart';
+import 'package:muzician/schema/rules/songwriter_playback_rules.dart'
+    show flattenPlaybackEvents;
 import 'package:muzician/schema/rules/songwriter_rules.dart';
 import 'package:muzician/store/songwriter_store.dart';
 
@@ -499,6 +501,90 @@ void main() {
       },
     );
 
+    test('a new Guitar Strum lane takes the first free source and plays', () {
+      final c = ProviderContainer();
+      addTearDown(c.dispose);
+      final n = c.read(songwriterProvider.notifier);
+      n.addSection(label: 'Verse', lengthBars: 4);
+      final sectionId = c.read(songwriterProvider).sections.single.id;
+      final pianoId = c
+          .read(songwriterProvider)
+          .sections
+          .single
+          .lanes
+          .single
+          .id;
+      n.setHarmonyLaneInstrument(
+        sectionId: sectionId,
+        laneId: pianoId,
+        instrument: HarmonyLaneInstrument.piano,
+      );
+      String addGuitar() => n.addLane(
+        sectionId: sectionId,
+        kind: SongLaneKind.harmony,
+        harmonyInstrument: HarmonyLaneInstrument.fretboard,
+      );
+      final firstGuitarId = addGuitar();
+      final secondGuitarId = addGuitar();
+      n.addHarmonyBlock(
+        sectionId: sectionId,
+        laneId: firstGuitarId,
+        block: makeHarmonyBlock(
+          startBar: 0,
+          spanBars: 1,
+          chordSymbol: 'C',
+          chordQuality: '',
+          chordRootPc: 0,
+          chordNotes: const ['C', 'E', 'G'],
+        ),
+      );
+
+      final steps = n.undoCount;
+      final firstStrumId = n.addLane(
+        sectionId: sectionId,
+        kind: SongLaneKind.guitarStrum,
+      );
+      expect(n.undoCount, steps + 1);
+      final secondStrumId = n.addLane(
+        sectionId: sectionId,
+        kind: SongLaneKind.guitarStrum,
+      );
+      String? anchorOf(String laneId) => c
+          .read(songwriterProvider)
+          .sections
+          .single
+          .lanes
+          .singleWhere((lane) => lane.id == laneId)
+          .anchorLaneId;
+      expect(anchorOf(firstStrumId), firstGuitarId);
+      expect(anchorOf(secondStrumId), secondGuitarId);
+
+      final patternId = n.addGuitarStrumPattern(name: 'Down', lengthTicks: 16);
+      n.updateGuitarStrumPattern(
+        c
+            .read(songwriterProvider)
+            .guitarStrumPatterns
+            .singleWhere((pattern) => pattern.id == patternId)
+            .copyWith(
+              events: const [
+                GuitarStrumEvent(tick: 0, direction: GuitarStrumDirection.down),
+              ],
+            ),
+      );
+      n.addGuitarStrumBlock(
+        sectionId: sectionId,
+        laneId: firstStrumId,
+        patternId: patternId,
+        startBar: 0,
+        spanBars: 1,
+      );
+      final strokes = flattenPlaybackEvents(
+        c.read(songwriterProvider),
+        const [],
+      ).expand((event) => event.strokeGroups);
+      expect(strokes, isNotEmpty);
+    });
+
     test('allows multiple Unassigned lanes without consuming a source', () {
       final c = ProviderContainer();
       addTearDown(c.dispose);
@@ -523,12 +609,30 @@ void main() {
         sectionId: sectionId,
         kind: SongLaneKind.guitarStrum,
       );
+      expect(first, isNotEmpty);
+      expect(
+        n.canAddGuitarStrumLane(sectionId),
+        isFalse,
+        reason: 'the new lane plays the only source',
+      );
+
+      // A lane the user unassigns reserves nothing, so another can be added.
+      n.setLaneAnchorLane(
+        sectionId: sectionId,
+        laneId: first,
+        harmonyLaneId: null,
+      );
+      expect(n.canAddGuitarStrumLane(sectionId), isTrue);
       final second = n.addLane(
         sectionId: sectionId,
         kind: SongLaneKind.guitarStrum,
       );
-      expect(first, isNotEmpty);
       expect(second, isNotEmpty);
+      n.setLaneAnchorLane(
+        sectionId: sectionId,
+        laneId: second,
+        harmonyLaneId: null,
+      );
       expect(n.canAddGuitarStrumLane(sectionId), isTrue);
       expect(
         c
@@ -605,7 +709,7 @@ void main() {
         patternId,
         patternId,
       ]);
-      expect(lane.anchorLaneId, isNull);
+      expect(lane.anchorLaneId, section.lanes.single.id);
     });
   });
 
