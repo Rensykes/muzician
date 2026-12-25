@@ -1,8 +1,6 @@
 /// The Writer's bar action sheet and the split picker it leads to.
 library;
 
-import 'dart:async';
-
 import 'package:material_ui/material_ui.dart';
 
 import '../../theme/studio_theme.dart';

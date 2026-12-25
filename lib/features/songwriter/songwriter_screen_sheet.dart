@@ -565,9 +565,6 @@ class _SectionInstance extends ConsumerWidget {
         flow &&
         MediaQuery.sizeOf(context).height < 500 &&
         MediaQuery.sizeOf(context).width >= 600;
-    final emptyLyrics =
-        instanceIndex >= section.lyrics.length ||
-        section.lyrics[instanceIndex].isEmpty;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -699,71 +696,11 @@ class _SectionInstance extends ConsumerWidget {
               },
             ),
           ),
-        // Free-text lyrics for this verse — decoupled from bars.
-        if (flow && harmonyLanes.isEmpty)
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Flexible(
-                child: TextButton.icon(
-                  style: TextButton.styleFrom(padding: EdgeInsets.zero),
-                  icon: const Icon(Icons.add, size: 18),
-                  label: const Text('Add Harmony'),
-                  onPressed: () => addHarmonyLane(context, ref, section.id),
-                ),
-              ),
-              Flexible(
-                child: PopupMenuButton<String>(
-                  tooltip: 'Add lane',
-                  onSelected: (value) {
-                    if (value == 'lyrics') {
-                      SectionLyrics(
-                        section: section,
-                        instanceIndex: instanceIndex,
-                      ).edit(context, ref, '');
-                    } else {
-                      addPatternLane(ref, section, value);
-                    }
-                  },
-                  itemBuilder: (_) => [
-                    ...laneChoices(includeStrum: false),
-                    if (emptyLyrics)
-                      PopupMenuItem(
-                        key: Key('sectionLyrics_${section.id}_$instanceIndex'),
-                        value: 'lyrics',
-                        child: const ListTile(
-                          leading: Icon(Icons.lyrics_outlined),
-                          title: Text('Add lyrics'),
-                        ),
-                      ),
-                  ],
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(minHeight: 44),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.add, size: 17),
-                        const SizedBox(width: 6),
-                        Flexible(
-                          child: Text(
-                            'Add lane',
-                            style: TextStyle(
-                              color: StudioPalette.of(context).textSecondary,
-                              fontSize: 14,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        if (!(flow && harmonyLanes.isEmpty && emptyLyrics)) ...[
-          const SizedBox(height: 8),
-          SectionLyrics(section: section, instanceIndex: instanceIndex),
-        ],
+        SectionFooter(
+          section: section,
+          instanceIndex: instanceIndex,
+          hasHarmonyRow: harmonyLanes.isNotEmpty,
+        ),
       ],
     );
   }
