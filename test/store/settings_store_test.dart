@@ -27,14 +27,6 @@ void main() {
     expect(restored.read(settingsProvider).noteVolume, 0.4);
   });
 
-  test('setSaveBrowserGrid updates state', () async {
-    final container = ProviderContainer();
-    addTearDown(container.dispose);
-
-    await container.read(settingsProvider.notifier).setSaveBrowserGrid(true);
-    expect(container.read(settingsProvider).saveBrowserGrid, true);
-  });
-
   test('setDefaultNewProjectHarmonyInstrument persists the choice', () async {
     final container = ProviderContainer();
     addTearDown(container.dispose);
@@ -68,15 +60,13 @@ void main() {
     await first
         .read(settingsProvider.notifier)
         .setNoteSpelling(NoteSpelling.flats);
-    await first.read(settingsProvider.notifier).setSaveBrowserGrid(true);
     await first
         .read(settingsProvider.notifier)
-        .setThemeVariant(AppThemeVariant.studioMuzician);
+        .setThemeVariant(AppThemeVariant.flowLime);
 
     final changed = first.read(settingsProvider);
-    expect(changed.themeVariant, AppThemeVariant.studioMuzician);
+    expect(changed.themeVariant, AppThemeVariant.flowLime);
     expect(changed.noteSpelling, NoteSpelling.flats);
-    expect(changed.saveBrowserGrid, true);
     first.dispose();
 
     final restored = ProviderContainer();
@@ -84,9 +74,8 @@ void main() {
     await restored.read(settingsProvider.notifier).hydrate();
 
     final hydrated = restored.read(settingsProvider);
-    expect(hydrated.themeVariant, AppThemeVariant.studioMuzician);
+    expect(hydrated.themeVariant, AppThemeVariant.flowLime);
     expect(hydrated.noteSpelling, NoteSpelling.flats);
-    expect(hydrated.saveBrowserGrid, true);
   });
 
   test('rapid theme changes persist the latest selection', () async {
@@ -94,12 +83,12 @@ void main() {
     await Future.wait([
       first
           .read(settingsProvider.notifier)
-          .setThemeVariant(AppThemeVariant.studioMuzician),
+          .setThemeVariant(AppThemeVariant.flowLime),
       first
           .read(settingsProvider.notifier)
-          .setThemeVariant(AppThemeVariant.studio),
+          .setThemeVariant(AppThemeVariant.flowMint),
     ]);
-    expect(first.read(settingsProvider).themeVariant, AppThemeVariant.studio);
+    expect(first.read(settingsProvider).themeVariant, AppThemeVariant.flowMint);
     first.dispose();
 
     final restored = ProviderContainer();
@@ -107,7 +96,7 @@ void main() {
     await restored.read(settingsProvider.notifier).hydrate();
     expect(
       restored.read(settingsProvider).themeVariant,
-      AppThemeVariant.studio,
+      AppThemeVariant.flowMint,
     );
   });
 }

@@ -45,7 +45,7 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           child: MaterialApp(
-            theme: StudioTheme.data(AppThemeVariant.studio),
+            theme: StudioTheme.data(AppThemeVariant.flowMint),
             home: Scaffold(
               body: DrumMachineEditorBody(
                 pattern: _pattern,
@@ -90,7 +90,7 @@ void main() {
     testWidgets(
       'nested drum fill keeps ${legacy ? 'legacy' : 'live Studio'} scope',
       (tester) async {
-        final variant = ValueNotifier(AppThemeVariant.studio);
+        final variant = ValueNotifier(AppThemeVariant.flowMint);
         addTearDown(variant.dispose);
         await tester.pumpWidget(
           ProviderScope(
@@ -130,18 +130,18 @@ void main() {
         final fillElement = tester.element(find.byKey(const Key('offsetPlus')));
         expect(
           StudioPalette.of(fillElement),
-          legacy ? StudioPalette.legacy : StudioPalette.studio,
+          legacy ? StudioPalette.legacy : StudioPalette.flowMint,
         );
         final stateBefore = tester.state(
           find.byWidgetPredicate(
             (widget) => widget.runtimeType.toString() == '_LaneFillSheet',
           ),
         );
-        variant.value = AppThemeVariant.studioMuzician;
+        variant.value = AppThemeVariant.flowLime;
         await tester.pumpAndSettle();
         expect(
           StudioPalette.of(fillElement),
-          legacy ? StudioPalette.legacy : StudioPalette.studioMuzician,
+          legacy ? StudioPalette.legacy : StudioPalette.flowLime,
         );
         expect(
           tester.state(

@@ -13,6 +13,8 @@ import 'package:muzician/features/songwriter/songwriter_screen.dart';
 import 'package:muzician/features/songwriter/songwriter_melody_preview.dart';
 import 'package:muzician/features/songwriter/songwriter_melody_timeline.dart';
 import 'package:muzician/features/songwriter/guitar_strum_pattern_sheet.dart';
+import 'package:muzician/features/piano/piano_keyboard.dart';
+import 'package:muzician/ui/project_chip.dart';
 import 'package:muzician/models/harmony_lane_instrument.dart';
 import 'package:muzician/models/app_theme_variant.dart';
 import 'package:muzician/models/piano_roll.dart';
@@ -43,6 +45,7 @@ _timelineFixture(
   List<NotePatternNote> notes = const [],
   AppThemeVariant? themeVariant,
   bool seedPlacementDirectly = false,
+  bool inProject = false,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -50,6 +53,10 @@ _timelineFixture(
   addTearDown(tester.view.resetDevicePixelRatio);
   final container = ProviderContainer();
   addTearDown(container.dispose);
+  if (inProject) {
+    final saves = container.read(saveSystemProvider.notifier);
+    saves.selectProject(saves.createProject('Riva', const ProjectConfig())!);
+  }
   final writer = container.read(songwriterProvider.notifier);
   writer.addSection(lengthBars: bars);
   final section = container.read(songwriterProvider).sections.single;
@@ -153,6 +160,172 @@ _timelineFixture(
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  testWidgets('opening a phrase reveals its first note after leading rests', (
+    tester,
+  ) async {
+    final f = await _timelineFixture(
+      tester,
+      bars: 4,
+      span: 3,
+      size: const Size(390, 844),
+      themeVariant: AppThemeVariant.flowMint,
+      notes: const [
+        NotePatternNote(
+          id: 'late',
+          midiNote: 50,
+          startTick: 32,
+          durationTicks: 4,
+        ),
+      ],
+    );
+    final editor = await _openMelodyEditor(tester, f.patternId);
+    final grid = tester.getRect(
+      find.byKey(const ValueKey('piano-roll-grid-paint')),
+    );
+    final viewport = tester.getRect(
+      find.byKey(const ValueKey('piano-roll-grid-listener')),
+    );
+    final state = editor.read(pianoRollProvider);
+    final row = state.pitchRangeEnd - 50;
+    final rows = state.pitchRangeEnd - state.pitchRangeStart + 1;
+    final center =
+        grid.topLeft +
+        Offset(
+          grid.width * 34 / (state.config.totalMeasures * 16),
+          grid.height * (row + .5) / rows,
+        );
+    expect(viewport.contains(center), isTrue);
+    expect(find.byType(ProjectChip), findsNothing);
+  });
+
+  testWidgets('Save as variation keeps the original and cancels safely', (
+    tester,
+  ) async {
+    final f = await _timelineFixture(tester, bars: 4, inProject: true);
+    final source = f.container.read(songwriterProvider).melodyPatterns.single;
+    final editor = await _openMelodyEditor(tester, f.patternId);
+    editor.read(pianoRollProvider.notifier).addNote(69, 0, 4);
+    await tester.pump();
+    final variation = find.byKey(const Key('saveWriterVariation'));
+    await tester.tap(variation);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('melodyNameCancel')));
+    await tester.pumpAndSettle();
+    expect(f.container.read(songwriterProvider).melodyPatterns, hasLength(1));
+    expect(editor.read(pianoRollProvider).notes, hasLength(2));
+    await tester.tap(variation);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('melodyNameField')), 'My take');
+    await tester.tap(find.byKey(const Key('melodyNameApply')));
+    await tester.pumpAndSettle();
+    final project = f.container.read(songwriterProvider);
+    expect(
+      project.melodyPatterns.singleWhere((p) => p.id == f.patternId).toJson(),
+      source.toJson(),
+    );
+    final copy = project.melodyPatterns.singleWhere((p) => p.name == 'My take');
+    expect(copy.notes.map((n) => n.midiNote), contains(69));
+    expect(
+      project.sections.single.lanes
+          .singleWhere((l) => l.blocks.any((b) => b.patternId == copy.id))
+          .muted,
+      isTrue,
+    );
+    expect(find.byKey(const Key('melodyEditorName')), findsNothing);
+  });
+
+  testWidgets('Explore uses draft notes, not a saved chord or new target', (
+    tester,
+  ) async {
+    final f = await _timelineFixture(
+      tester,
+      bars: 4,
+      notes: const [
+        NotePatternNote(id: 'c', midiNote: 60, startTick: 0, durationTicks: 4),
+        NotePatternNote(id: 'e', midiNote: 64, startTick: 4, durationTicks: 4),
+        NotePatternNote(id: 'f', midiNote: 66, startTick: 8, durationTicks: 4),
+      ],
+    );
+    final writer = f.container.read(songwriterProvider.notifier);
+    writer.setKey(0, 'major');
+    await tester.pumpAndSettle();
+    final original = f.container.read(songwriterProvider).toJson();
+    final roll = await _openMelodyEditor(tester, f.patternId);
+    final editor = roll.read(pianoRollProvider.notifier);
+    editor.addNote(67, 12, 4);
+    final added = roll.read(pianoRollProvider).notes.last;
+    editor.setSelection({'c', 'e', added.id});
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('exploreWriterPhrase')));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<PianoKeyboard>(find.byType(PianoKeyboard))
+          .controlledMidiNotes,
+      {60, 64, 67},
+    );
+    expect(find.byKey(const Key('phraseChord_C:')), findsOneWidget);
+    expect(find.byKey(const Key('phraseChord_C:7')), findsNothing);
+    await tester.tap(find.text('Fretboard'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('phraseFretboard')), findsOneWidget);
+    await tester.tap(find.byTooltip('Close exploration'));
+    await tester.pumpAndSettle();
+    expect(f.container.read(songwriterProvider).toJson(), original);
+    expect(roll.read(pianoRollProvider).notes, hasLength(4));
+    expect(roll.read(pianoRollProvider).selectedNoteIds, {'c', 'e', added.id});
+  });
+
+  testWidgets(
+    'bar exploration includes sustained notes and excludes releases',
+    (tester) async {
+      final f = await _timelineFixture(
+        tester,
+        bars: 4,
+        span: 2,
+        notes: const [
+          NotePatternNote(
+            id: 'c',
+            midiNote: 60,
+            startTick: 0,
+            durationTicks: 16,
+          ),
+          NotePatternNote(
+            id: 'e',
+            midiNote: 64,
+            startTick: 14,
+            durationTicks: 4,
+          ),
+          NotePatternNote(
+            id: 'g',
+            midiNote: 67,
+            startTick: 18,
+            durationTicks: 2,
+          ),
+        ],
+      );
+      await _openMelodyEditor(tester, f.patternId);
+      await tester.tap(find.byKey(const Key('exploreWriterPhrase')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Next bar'));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<PianoKeyboard>(find.byType(PianoKeyboard))
+            .controlledMidiNotes,
+        {64, 67},
+      );
+      await tester.tap(find.byKey(const Key('phrasePitch_67')));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<PianoKeyboard>(find.byType(PianoKeyboard))
+            .controlledMidiNotes,
+        {64},
+      );
+    },
+  );
 
   testWidgets('automatic repeat and wrapped rows use occurrence-local ticks', (
     tester,
@@ -3572,9 +3745,8 @@ void main() {
         container: container,
         child: MaterialApp(
           builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(
-              context,
-            ).copyWith(textScaler: const TextScaler.linear(1.5)),
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: const TextScaler.linear(1.5)),
             child: child!,
           ),
           home: const Scaffold(body: SongwriterScreenSheet()),

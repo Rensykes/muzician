@@ -3,10 +3,12 @@
 library;
 
 import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../models/fretboard.dart';
 import '../../schema/rules/fretboard_rules.dart';
 import '../../models/save_system.dart';
@@ -167,9 +169,8 @@ class _GuitarFretboardState extends ConsumerState<GuitarFretboard> {
   void _animateToFret(int fret) {
     if (!_scrollController.hasClients) return;
     _scrollController.animateTo(
-      _scrollOffsetForFret(
-        fret,
-      ).clamp(0.0, _scrollController.position.maxScrollExtent),
+      _scrollOffsetForFret(fret)
+          .clamp(0.0, _scrollController.position.maxScrollExtent),
       duration: const Duration(milliseconds: 300),
       curve: Curves.easeInOut,
     );
@@ -478,9 +479,8 @@ class _InputModeBar extends StatelessWidget {
                       m.$3,
                       style: TextStyle(
                         color: active
-                            ? StudioPalette.of(
-                                context,
-                              ).sky.withValues(alpha: 0.6)
+                            ? StudioPalette.of(context).sky
+                                  .withValues(alpha: 0.6)
                             : StudioPalette.of(context).textMuted,
                         fontSize: 8,
                       ),
@@ -556,9 +556,8 @@ class _ViewModeBar extends StatelessWidget {
                       m.$3,
                       style: TextStyle(
                         color: active
-                            ? StudioPalette.of(
-                                context,
-                              ).sky.withValues(alpha: 0.6)
+                            ? StudioPalette.of(context).sky
+                                  .withValues(alpha: 0.6)
                             : StudioPalette.of(context).textMuted,
                         fontSize: 8,
                       ),
@@ -744,6 +743,7 @@ class _FretboardPainter extends CustomPainter {
       text: TextSpan(
         text: 'CAPO $capo',
         style: TextStyle(
+          fontFamily: colors.fontFamily,
           color: colors.orange,
           fontSize: 8,
           fontWeight: FontWeight.w700,
@@ -797,6 +797,7 @@ class _FretboardPainter extends CustomPainter {
         text: TextSpan(
           text: label,
           style: TextStyle(
+            fontFamily: colors.fontFamily,
             color: _stringLabel,
             fontSize: 11,
             fontWeight: FontWeight.w600,
@@ -813,13 +814,19 @@ class _FretboardPainter extends CustomPainter {
 
   void _drawFretNumbers(Canvas canvas) {
     for (int fret = 0; fret <= numFrets; fret++) {
-      final showLabel = fret == 0 || positionMarkerFrets.contains(fret);
+      if (colors.isStudio && capo > 0 && fret == capo) continue;
+      final showLabel =
+          colors.isStudio || fret == 0 || positionMarkerFrets.contains(fret);
       if (!showLabel) continue;
       final text = fret == 0 ? 'Open' : '$fret';
       final tp = TextPainter(
         text: TextSpan(
           text: text,
-          style: TextStyle(color: _fretNumber, fontSize: 10),
+          style: TextStyle(
+            fontFamily: colors.fontFamily,
+            color: _fretNumber,
+            fontSize: colors.isStudio ? 12 : 10,
+          ),
         ),
         textDirection: TextDirection.ltr,
       )..layout();
@@ -840,7 +847,11 @@ class _FretboardPainter extends CustomPainter {
             : cell.fret == 0
             ? 13.0
             : 15.0;
-        final fs = cell.fret == 0 ? 8.0 : 9.0;
+        final fs = colors.isStudio
+            ? 11.0
+            : cell.fret == 0
+            ? 8.0
+            : 9.0;
         final behindCapo = capo > 0 && cell.fret < capo;
 
         final isSelectedExact = selectedCells.any(
@@ -870,6 +881,12 @@ class _FretboardPainter extends CustomPainter {
         final isHighlighted =
             highlightedNotes.isNotEmpty &&
             highlightedNotes.contains(cell.noteName);
+        final quiet =
+            colors.isStudio &&
+            !isSelected &&
+            !isFocusedPitchClass &&
+            !isSelectablePosition &&
+            !isHighlighted;
 
         final baseColor = behindCapo
             ? colors.textMuted
@@ -881,7 +898,12 @@ class _FretboardPainter extends CustomPainter {
         final Color bubbleStroke;
         final double strokeWidth;
         final Color textColor;
-        if (isPatternPosition) {
+        if (quiet) {
+          bubbleFill = colors.surface;
+          bubbleStroke = Colors.transparent;
+          strokeWidth = 0;
+          textColor = colors.textSecondary;
+        } else if (isPatternPosition) {
           bubbleFill = colors.emerald;
           bubbleStroke = Colors.white;
           strokeWidth = 2.5;
@@ -890,8 +912,8 @@ class _FretboardPainter extends CustomPainter {
               : const Color(0xFF052E2B);
         } else if (isSelected) {
           bubbleFill = colors.isStudio ? colors.sky : Colors.white;
-          bubbleStroke = colors.isStudio ? colors.textPrimary : baseColor;
-          strokeWidth = 2.5;
+          bubbleStroke = colors.isStudio ? colors.sky : baseColor;
+          strokeWidth = colors.isStudio ? 1.3 : 2.5;
           textColor = colors.isStudio ? colors.onAccent : baseColor;
         } else if (isSelectablePosition) {
           bubbleFill = baseColor;
@@ -926,7 +948,9 @@ class _FretboardPainter extends CustomPainter {
 
         // Draw circle
         final fillPaint = Paint()
-          ..color = bubbleFill.withValues(alpha: 0.95 * opacity);
+          ..color = quiet && !behindCapo
+              ? bubbleFill
+              : bubbleFill.withValues(alpha: 0.95 * opacity);
         canvas.drawCircle(Offset(cx, cy), r, fillPaint);
 
         if (strokeWidth > 0) {
@@ -934,7 +958,11 @@ class _FretboardPainter extends CustomPainter {
             ..color = bubbleStroke.withValues(alpha: opacity)
             ..style = PaintingStyle.stroke
             ..strokeWidth = strokeWidth;
-          canvas.drawCircle(Offset(cx, cy), r, strokePaint);
+          canvas.drawCircle(
+            Offset(cx, cy),
+            colors.isStudio && isSelectedExact ? r + 2.5 : r,
+            strokePaint,
+          );
         }
 
         // Draw text
@@ -945,9 +973,16 @@ class _FretboardPainter extends CustomPainter {
               spelling: spelling,
             ),
             style: TextStyle(
-              color: textColor.withValues(alpha: opacity),
+              fontFamily: colors.fontFamily,
+              color: textColor.withValues(
+                alpha: quiet && !behindCapo
+                    ? (focusedNotes.isEmpty && highlightedNotes.isEmpty
+                          ? 1
+                          : .65)
+                    : opacity,
+              ),
               fontSize: fs,
-              fontWeight: FontWeight.w700,
+              fontWeight: quiet ? FontWeight.w500 : FontWeight.w700,
             ),
           ),
           textDirection: TextDirection.ltr,

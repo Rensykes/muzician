@@ -16,6 +16,8 @@ import 'package:muzician/schema/rules/songwriter_rules.dart'
 import 'package:muzician/models/project_config.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../support/library_actions.dart';
+
 Widget _wrap(ProviderContainer container, {String? linkedEditSaveId}) {
   return UncontrolledProviderScope(
     container: container,
@@ -30,8 +32,8 @@ Future<void> _loadSave(
   required String folderName,
   required String saveName,
 }) async {
-  await tester.tap(find.text(folderName));
-  await tester.pumpAndSettle();
+  // Saves in folders are listed under their folder, with nothing to open.
+  expect(find.text(folderName), findsWidgets);
   await tester.tap(find.text(saveName));
   await tester.pumpAndSettle();
   await tester.tap(find.text('Load'));
@@ -220,7 +222,7 @@ void main() {
     await container.read(songwriterSessionsProvider.notifier).flush();
   });
 
-  testWidgets('Dump root ideas do not offer Use in Writer', (tester) async {
+  testWidgets('Dump root ideas do not offer Add to Writer', (tester) async {
     final container = ProviderContainer();
     addTearDown(container.dispose);
     final saveSystem = container.read(saveSystemProvider.notifier);
@@ -243,11 +245,6 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('useWriterSaveButton')), findsNothing);
-    expect(find.byKey(const Key('useWriterSaveAction')), findsNothing);
-    await tester.tap(find.byKey(const Key('saveBrowserGridToggle')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('useWriterSaveButton')), findsNothing);
-    expect(find.byKey(const Key('useWriterSaveAction')), findsNothing);
   });
 
   testWidgets('removing the final Writer link clears the edit target', (
@@ -310,7 +307,7 @@ void main() {
     expect(find.byKey(const Key('updateLinkedSaveButton')), findsNothing);
   });
 
-  testWidgets('Use in Writer reuses a root Piano save and can update it', (
+  testWidgets('Add to Writer reuses a root Piano save and can update it', (
     tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(800, 900));
@@ -353,13 +350,7 @@ void main() {
     expect(block.saveId, saveId);
     expect(container.read(saveSystemProvider).saves, hasLength(1));
 
-    await tester.tap(find.text('Edit'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Piano idea'));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), 'Renamed piano idea');
-    await tester.tap(find.text('OK'));
-    await tester.pumpAndSettle();
+    await renameSelectedSave(tester, 'Renamed piano idea');
 
     expect(
       container

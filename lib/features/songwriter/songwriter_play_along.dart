@@ -7,10 +7,10 @@ import 'dart:async' show unawaited;
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/arrangement_content.dart';
+import '../../models/guitar_sound.dart' show GuitarTone;
 import '../../models/harmony_lane_instrument.dart';
 import '../../models/songwriter.dart';
 import '../../schema/rules/songwriter_play_along_notes_rules.dart';
@@ -36,8 +36,10 @@ import '../../store/piano_store.dart';
 import '../../ui/core/coach_overlay.dart';
 import '../../utils/note_utils.dart' as note_utils;
 import '../piano/piano_keyboard.dart';
+import 'drum_machine_editor.dart' show drumLaneLabels;
 import 'songwriter_coach_steps.dart';
 import 'songwriter_chord_preview.dart';
+import 'songwriter_flow_preview.dart' show paintFlowBarLines;
 import 'songwriter_split_bar.dart';
 
 /// Practice tempos offered, in percent of the project tempo.
@@ -301,6 +303,11 @@ final playAlongPianoRangeProvider = Provider<({int start, int end})?>((ref) {
     high = high == null ? note.midiNote : math.max(high, note.midiNote);
   }
   if (low == null || high == null) return null;
+  return melodyPianoRange(low, high);
+});
+
+/// Pad a Writer phrase without leaving partial black keys at the edges.
+({int start, int end}) melodyPianoRange(int low, int high) {
   bool isBlack(int midi) => const {1, 3, 6, 8, 10}.contains(midi % 12);
   var start = (low - 2).clamp(0, 127);
   while (start > 0 && isBlack(start)) {
@@ -311,7 +318,7 @@ final playAlongPianoRangeProvider = Provider<({int start, int end})?>((ref) {
     end++;
   }
   return (start: start, end: end);
-});
+}
 
 /// The Piano roll window: from one bar before the current bar to three
 /// bars after it (four bars in all), quantized to whole bars so the notes
@@ -371,7 +378,7 @@ class SongwriterPlayAlongPanel extends ConsumerWidget {
     // The lane and view selectors sit in the title row only when the row
     // has room for them beside the practice controls; otherwise they get
     // their own row under the title, at every width.
-    final selectorsInTitle = screen.width >= 1100;
+    final selectorsInTitle = screen.width >= 1100 && !palette.isStudio;
     final selectorsRow = Wrap(
       spacing: 8,
       runSpacing: 8,
@@ -380,7 +387,7 @@ class SongwriterPlayAlongPanel extends ConsumerWidget {
         if (chooseView) const PlayAlongViewSelector(),
       ],
     );
-    return Container(
+    final panel = Container(
       key: const Key('playAlongPanel'),
       padding: EdgeInsets.fromLTRB(inset, 2, inset - 8, 12),
       decoration: BoxDecoration(
@@ -474,6 +481,13 @@ class SongwriterPlayAlongPanel extends ConsumerWidget {
         ],
       ),
     );
+    if (!palette.isStudio) return panel;
+    // The panel stays mounted underneath the performance route. Its
+    // keyboard and loop menu may together be taller than a rotated Writer.
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: screen.height * .44),
+      child: SingleChildScrollView(primary: false, child: panel),
+    );
   }
 }
 
@@ -502,34 +516,22 @@ void _schedulePlayAlongTutorial(
   });
 }
 
-/// Restores every orientation after the mobile landscape lock. Best
-/// effort: desktop/web embedders may ignore the call.
-Future<void> _restoreOrientations() =>
-    SystemChrome.setPreferredOrientations(DeviceOrientation.values)
-        .onError((_, _) {});
-
-/// Toggles play-along from the Writer header button/menu. On a narrow
-/// surface (< 600 wide, the full-screen breakpoint) opening goes straight
-/// to the in-app full-screen dialog — no inline panel layout — with the
-/// device forced to landscape while it is open (restored by
-/// [showPlayAlongFullScreen]'s cleanup on every exit path). Pushed
-/// post-frame so it never lands mid-build; on wide surfaces the panel
-/// opens and the first-opening coach tour targets it.
+/// Compact windows open full screen in their current orientation. Flow
+/// also enters the performance surface directly for note and drum parts;
+/// wide windows still return to the live panel on exit.
 void togglePlayAlongOpen(BuildContext context, WidgetRef ref) {
   final notifier = ref.read(songwriterPracticeProvider.notifier);
   final opening = !ref.read(songwriterPracticeProvider).open;
   notifier.setOpen(opening);
   if (!opening) return;
-  if (MediaQuery.sizeOf(context).width < 600) {
-    unawaited(
-      SystemChrome.setPreferredOrientations(const [
-        DeviceOrientation.landscapeLeft,
-        DeviceOrientation.landscapeRight,
-      ]).onError((_, _) {}),
-    );
+  final size = MediaQuery.sizeOf(context);
+  final compact = size.width < 600 || size.height < 500;
+  final flow = StudioPalette.of(context).isStudio;
+  final kind = flow ? ref.read(playAlongEffectiveKindProvider) : null;
+  if (compact || kind == SongLaneKind.melody || kind == SongLaneKind.drum) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!context.mounted) return;
-      unawaited(showPlayAlongFullScreen(context, ref, mobileForced: true));
+      unawaited(showPlayAlongFullScreen(context, ref, mobileForced: compact));
     });
   } else {
     _schedulePlayAlongTutorial(
@@ -548,8 +550,7 @@ void togglePlayAlongOpen(BuildContext context, WidgetRef ref) {
 /// Desktop (manual full screen): closing returns to the panel and keeps
 /// playback running, as before. Mobile-forced ([mobileForced]): the
 /// dialog IS play-along, so every exit path (close button, back/pop,
-/// error) runs the same cleanup in `finally`: orientations restored,
-/// playback stopped, play-along closed — no invisible audio left behind.
+/// error) parks Writer on the current bar and stops playback.
 Future<void> showPlayAlongFullScreen(
   BuildContext context,
   WidgetRef ref, {
@@ -566,14 +567,16 @@ Future<void> showPlayAlongFullScreen(
       ),
     );
   } finally {
-    // State cleanup first, synchronously: a slow/hung platform orientation
-    // call must never leave playback running invisibly behind a closed
-    // dialog. Orientation restore is best-effort and awaited last.
-    if (mobileForced) {
+    if (mobileForced && context.mounted) {
+      final playback = ref.read(songwriterPlaybackProvider);
+      if (playback.currentBar case final bar?) {
+        ref
+            .read(songwriterStartTickProvider.notifier)
+            .setTick(bar * playback.measureTicks);
+      }
       ref.read(songwriterPlaybackProvider.notifier).stopPlayback();
       ref.read(songwriterPracticeProvider.notifier).setOpen(false);
     }
-    await _restoreOrientations();
   }
 }
 
@@ -596,6 +599,11 @@ class _PlayAlongFullScreen extends ConsumerWidget {
       fullScreen: true,
     );
     final palette = StudioPalette.of(context);
+    final kind = ref.watch(playAlongEffectiveKindProvider);
+    if (palette.isStudio &&
+        (kind == SongLaneKind.melody || kind == SongLaneKind.drum)) {
+      return _FlowPractice(mobileForced: mobileForced);
+    }
     final measureTicks = ref.watch(
       songwriterProvider.select((p) => p.config.measureTicks),
     );
@@ -610,10 +618,7 @@ class _PlayAlongFullScreen extends ConsumerWidget {
     final wide = MediaQuery.sizeOf(context).width >= 600;
     final chooseLane = ref.watch(playAlongFollowOptionsProvider).length > 1;
     final chooseView =
-        playAlongViewsForKind(
-          ref.watch(playAlongEffectiveKindProvider) ?? SongLaneKind.harmony,
-        ).length >
-        1;
+        playAlongViewsForKind(kind ?? SongLaneKind.harmony).length > 1;
     return ColoredBox(
       color: palette.dialogBg,
       child: SafeArea(
@@ -731,6 +736,632 @@ class _PlayAlongFullScreen extends ConsumerWidget {
   }
 }
 
+/// The playing surface scrolls only when it cannot fit at the chosen text
+/// size. The exit and transport stay in reach, including during rests.
+class _FlowPractice extends StatelessWidget {
+  const _FlowPractice({required this.mobileForced});
+
+  final bool mobileForced;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = StudioPalette.of(context);
+    return Material(
+      color: palette.scaffoldBg,
+      child: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, bounds) {
+            final wide =
+                bounds.maxWidth >= 600 ||
+                (bounds.maxWidth >= 540 && bounds.maxHeight < 500);
+            final short = wide && bounds.maxHeight < 500;
+            final desktop = wide && !short && bounds.maxWidth >= 900;
+            final inset = desktop
+                ? bounds.maxWidth * .045
+                : wide
+                ? 24.0
+                : 16.0;
+            const tracks = PlayAlongLaneSelector._flow();
+            final shortLabel =
+                MediaQuery.textScalerOf(context).scale(14) > 19 ||
+                bounds.maxWidth < 360 ||
+                (short && bounds.maxWidth < 720);
+            final back = KeyedSubtree(
+              key: playAlongFullScreenCoachKeys.close,
+              child: Tooltip(
+                message: mobileForced ? 'Close play along' : 'Exit full screen',
+                child: TextButton.icon(
+                  key: const Key('playAlongFullScreenClose'),
+                  style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                  onPressed: () => Navigator.pop(context),
+                  icon: const Icon(Icons.arrow_back, size: 18),
+                  label: Text(shortLabel ? 'Writer' : 'Back to Writer'),
+                ),
+              ),
+            );
+            return Padding(
+              padding: EdgeInsets.fromLTRB(
+                inset,
+                short
+                    ? 4
+                    : desktop
+                    ? 24
+                    : 8,
+                inset,
+                short
+                    ? 12
+                    : desktop
+                    ? 32
+                    : 16,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        flex: 46,
+                        child: Container(
+                          constraints: BoxConstraints(
+                            minHeight: short
+                                ? 46
+                                : desktop
+                                ? 76
+                                : 64,
+                          ),
+                          decoration: BoxDecoration(
+                            border: Border(
+                              bottom: BorderSide(color: palette.glassBorder),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              back,
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: _PlayAlongTitle(
+                                  flowSize: desktop
+                                      ? 26
+                                      : short
+                                      ? 18
+                                      : 19,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      if (short) ...[
+                        const SizedBox(width: 24),
+                        Expanded(flex: 54, child: tracks),
+                      ],
+                    ],
+                  ),
+                  if (!short)
+                    Padding(
+                      padding: EdgeInsets.only(
+                        top: desktop ? 20 : 14,
+                        bottom: desktop ? 20 : 10,
+                      ),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: FractionallySizedBox(
+                          widthFactor: desktop ? .5 : 1,
+                          child: tracks,
+                        ),
+                      ),
+                    ),
+                  Expanded(
+                    child: _FlowStage(
+                      wide: wide,
+                      short: short,
+                      desktop: desktop,
+                    ),
+                  ),
+                  SizedBox(height: short ? 8 : 12),
+                  _FlowTransport(wide: wide),
+                ],
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class _FlowStage extends StatelessWidget {
+  const _FlowStage({
+    required this.wide,
+    required this.short,
+    required this.desktop,
+  });
+
+  final bool wide;
+  final bool short;
+  final bool desktop;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = StudioPalette.of(context);
+    return LayoutBuilder(
+      builder: (context, bounds) {
+        final gap = desktop ? 40.0 : 16.0;
+        final boardWidth = wide ? bounds.maxWidth * .57 : bounds.maxWidth;
+        final boardHeight = wide
+            ? (bounds.maxHeight - (short ? 12 : 64)).clamp(
+                156.0,
+                short ? 220.0 : 368.0,
+              )
+            : (bounds.maxHeight - 226).clamp(156.0, 205.0);
+        final stripHeight = desktop
+            ? 108.0
+            : short && bounds.maxHeight < 208
+            ? 36.0
+            : 54.0;
+        return SingleChildScrollView(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: bounds.maxHeight),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisAlignment: wide
+                  ? MainAxisAlignment.center
+                  : MainAxisAlignment.start,
+              children: [
+                Flex(
+                  direction: wide ? Axis.horizontal : Axis.vertical,
+                  children: [
+                    SizedBox(
+                      width: wide
+                          ? bounds.maxWidth - boardWidth - gap
+                          : bounds.maxWidth,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _FlowCue(
+                            desktop: desktop,
+                            compact: short && bounds.maxHeight < 208,
+                          ),
+                          _FlowPhrase(height: stripHeight),
+                          if (short) const _FlowPosition(compact: true),
+                        ],
+                      ),
+                    ),
+                    SizedBox(width: gap, height: gap),
+                    Container(
+                      width: boardWidth,
+                      height: boardHeight,
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: palette.surface,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: _PlayAlongBody(
+                        sceneHeight: boardHeight - 16,
+                        chordBody: const SizedBox.shrink(),
+                      ),
+                    ),
+                  ],
+                ),
+                if (!short) ...[
+                  if (wide) const SizedBox(height: 12),
+                  const _FlowPosition(),
+                ],
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// The readout follows the lane's actual sound, not its selected display.
+/// Mirroring a tab on the piano retains the file's original fingering.
+class _FlowCue extends ConsumerWidget {
+  const _FlowCue({required this.desktop, required this.compact});
+
+  final bool desktop;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final palette = StudioPalette.of(context);
+    final drums =
+        ref.watch(playAlongEffectiveKindProvider) == SongLaneKind.drum;
+    final String sound;
+    final String cue;
+    final String detail;
+    if (drums) {
+      final state = ref.watch(playAlongDrumSequencerStateProvider);
+      final column = state.column;
+      final pattern = state.pattern;
+      final measure = ref.watch(
+        songwriterProvider.select((p) => p.config.measureTicks),
+      );
+      sound = 'Drums';
+      if (pattern == null || column == null || measure <= 0) {
+        cue = 'Rest';
+        detail = '';
+      } else {
+        final names = [
+          for (final lane in pattern.lanes)
+            if (lane.activeTicks.contains(column)) drumLaneLabels[lane.laneId]!,
+        ];
+        final step = column % measure;
+        final steps = math.min(measure, pattern.lengthTicks - column + step);
+        cue = names.isEmpty ? 'Rest' : names.join(' + ');
+        detail = 'Step ${step + 1} of $steps';
+      }
+    } else {
+      ref.watch(playAlongSoundingNotesProvider.select((s) => s.signature));
+      final notes = ref.read(playAlongSoundingNotesProvider).notes;
+      final spelling = ref.watch(
+        settingsProvider.select((s) => s.noteSpelling),
+      );
+      final project = ref.watch(songwriterProvider);
+      final pass = ref.watch(playAlongSectionPassProvider);
+      final index = ref.watch(
+        songwriterPracticeProvider.select((p) => p.followedLaneIndex),
+      );
+      final lanes = project.sections
+          .where((section) => section.id == pass?.sectionId)
+          .firstOrNull
+          ?.lanes
+          .where((lane) => lane.kind == SongLaneKind.melody);
+      final lane = lanes?.elementAtOrNull(index) ?? lanes?.firstOrNull;
+      final performances = project.melodyPerformancesByPatternId;
+      final target = performances[notes.firstOrNull?.patternId]?.instrument;
+      sound = switch (lane?.melodySound) {
+        MelodyLaneSound.piano => 'Piano',
+        MelodyLaneSound.cleanGuitar => 'Clean guitar',
+        MelodyLaneSound.distortedGuitar => 'Distorted guitar',
+        null when notes.isEmpty => 'Pattern sound',
+        null when target == HarmonyLaneInstrument.fretboard =>
+          ref.watch(settingsProvider.select((s) => s.guitarTone)) ==
+                  GuitarTone.clean
+              ? 'Clean guitar'
+              : 'Distorted guitar',
+        null => 'Piano',
+      };
+      cue = notes.isEmpty
+          ? 'Rest'
+          : [
+              for (final note in notes)
+                note_utils.formatMidiNoteLabel(
+                  note.midiNote,
+                  spelling: spelling,
+                ),
+            ].join(' · ');
+      final fretboard =
+          ref.watch(playAlongEffectiveViewProvider) == PlayAlongView.fretboard;
+      if (fretboard) {
+        ref.watch(playAlongFittedNotesProvider.select((s) => s.signature));
+      }
+      final positions = fretboard
+          ? ref
+                .read(playAlongFittedNotesProvider)
+                .fitted
+                .map((note) => note.position)
+                .toList()
+          : [
+              for (final note in notes)
+                ?performances[note.patternId]?.fretboardPositionsByNoteId[note
+                    .noteId],
+            ];
+      if (positions.length == 1 && notes.length == 1) {
+        final position = positions.single;
+        detail = 'String ${position.stringIndex + 1} · fret ${position.fret}';
+      } else if (positions.isNotEmpty) {
+        detail = [
+          for (final position in positions)
+            'S${position.stringIndex + 1}:${position.fret}',
+        ].join(' · ');
+      } else {
+        detail = notes.isEmpty ? '' : 'Pitch only';
+      }
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 44),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Expanded(
+                child: Text(
+                  sound,
+                  style: TextStyle(
+                    color: palette.textPrimary,
+                    fontSize: desktop ? 18 : 15,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              if (drums)
+                Text('Steps', style: TextStyle(color: palette.textSecondary))
+              else
+                const Flexible(child: PlayAlongViewSelector._flow()),
+            ],
+          ),
+        ),
+        ConstrainedBox(
+          constraints: BoxConstraints(
+            minHeight: compact
+                ? 44
+                : desktop
+                ? 112
+                : 68,
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Expanded(
+                flex: cue.length > 6 ? 3 : 2,
+                child: Tooltip(
+                  message: cue,
+                  child: Text(
+                    cue,
+                    key: const Key('playAlongCue'),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: palette.sky,
+                      fontSize:
+                          (desktop ? 40.0 : 27.0) * (cue.length > 6 ? .74 : 1),
+                      height: 1.1,
+                      letterSpacing: -.8,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ),
+              if (detail.isNotEmpty) ...[
+                const SizedBox(width: 8),
+                Flexible(
+                  flex: 3,
+                  child: Tooltip(
+                    message: detail,
+                    child: Text(
+                      detail,
+                      textAlign: TextAlign.end,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: palette.textSecondary,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// One bar of context, separate from the four-bar Piano roll view. Only
+/// the cursor follows individual ticks. The drum window matches the grid.
+class _FlowPhrase extends ConsumerWidget {
+  const _FlowPhrase({required this.height});
+
+  final double height;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final palette = StudioPalette.of(context);
+    final config = ref.watch(songwriterProvider.select((p) => p.config));
+    final measure = math.max(1, config.measureTicks);
+    final drums =
+        ref.watch(playAlongEffectiveKindProvider) == SongLaneKind.drum;
+    final events = <(int, int, int)>[];
+    final int start;
+    final int end;
+    if (drums) {
+      final (pattern, bar) = ref.watch(
+        playAlongDrumSequencerStateProvider.select(
+          (s) => (s.pattern, (s.column ?? 0) ~/ measure),
+        ),
+      );
+      start = bar * measure;
+      end = math.min(start + measure, pattern?.lengthTicks ?? measure);
+      if (pattern != null) {
+        for (final lane in pattern.lanes) {
+          for (final tick in lane.activeTicks) {
+            if (tick >= start && tick < end) {
+              events.add((tick - start, tick - start + 1, lane.laneId.index));
+            }
+          }
+        }
+      }
+    } else {
+      start = ref.watch(
+        playAlongTickProvider.select((t) => t ~/ measure * measure),
+      );
+      end = start + measure;
+      for (final note in ref.watch(playAlongMelodyTimelineProvider)) {
+        if (note.startTick >= end) break;
+        if (note.endTick > start) {
+          events.add((
+            math.max(0, note.startTick - start),
+            math.min(measure, note.endTick - start),
+            note.midiNote,
+          ));
+        }
+      }
+    }
+    return Container(
+      key: const Key('playAlongPhrase'),
+      height: height,
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: palette.surface,
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          RepaintBoundary(
+            child: CustomPaint(
+              painter: _FlowPhrasePainter(
+                events,
+                end - start,
+                config.ticksPerBeat,
+                palette,
+              ),
+            ),
+          ),
+          _PlayAlongRollPlayhead(
+            windowStart: start,
+            windowEnd: end,
+            drums: drums,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _FlowPhrasePainter extends CustomPainter {
+  const _FlowPhrasePainter(this.events, this.span, this.beat, this.palette);
+
+  /// Start and exclusive end within the window, then MIDI pitch or drum row.
+  final List<(int, int, int)> events;
+  final int span;
+  final int beat;
+  final StudioPalette palette;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty || span <= 0 || beat <= 0) return;
+    final unit = size.width / span;
+    paintFlowBarLines(
+      canvas,
+      Size(unit * beat * (span / beat).ceil(), size.height),
+      (span / beat).ceil(),
+      palette.glassBorder,
+    );
+    if (events.isEmpty) return;
+    final pitches = events.map((e) => e.$3);
+    final low = pitches.reduce(math.min);
+    final high = pitches.reduce(math.max);
+    final h = size.height;
+    final paint = Paint()
+      ..color = palette.sky
+      ..strokeWidth = (h * .07).clamp(3.0, 7.0)
+      ..strokeCap = StrokeCap.round;
+    for (final (start, end, pitch) in events) {
+      final y = high == low
+          ? h / 2
+          : h * (.18 + .64 * (high - pitch) / (high - low));
+      final inset = math.min((end - start) * unit / 2, paint.strokeWidth);
+      canvas.drawLine(
+        Offset(start * unit + inset, y),
+        Offset(end * unit - inset, y),
+        paint,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_FlowPhrasePainter oldDelegate) =>
+      oldDelegate.palette != palette ||
+      oldDelegate.span != span ||
+      oldDelegate.beat != beat ||
+      oldDelegate.events != events;
+}
+
+class _FlowPosition extends ConsumerWidget {
+  const _FlowPosition({this.compact = false});
+
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final config = ref.watch(songwriterProvider.select((p) => p.config));
+    final bars = ref.watch(
+      songwriterProvider.select((p) => flattenedBarCount(p.sections)),
+    );
+    final tick = ref.watch(playAlongBeatTickProvider);
+    final percent = ref.watch(
+      songwriterPracticeProvider.select((p) => p.activeTempoPercent),
+    );
+    final tempo = (config.tempo * percent / 100).round();
+    final measure = math.max(config.measureTicks, 1);
+    final bar = (1 + tick ~/ measure).clamp(1, math.max(1, bars));
+    final beat = 1 + tick % measure ~/ math.max(config.ticksPerBeat, 1);
+    return DefaultTextStyle.merge(
+      style: TextStyle(
+        color: StudioPalette.of(context).textSecondary,
+        fontSize: compact ? 12 : 14,
+        fontFeatures: const [FontFeature.tabularFigures()],
+      ),
+      child: Padding(
+        padding: EdgeInsets.symmetric(vertical: compact ? 8 : 12),
+        child: Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          spacing: 8,
+          children: [
+            Text(
+              'Bar $bar / $bars · $tempo BPM',
+              key: const Key('playAlongBarPosition'),
+            ),
+            Text('Beat $beat of ${config.beatsPerBar}'),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _FlowTransport extends ConsumerWidget {
+  const _FlowTransport({required this.wide});
+
+  final bool wide;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final loop = ref.watch(
+      songwriterPracticeProvider.select((p) => p.loopSection),
+    );
+    final controls = KeyedSubtree(
+      key: playAlongFullScreenCoachKeys.controls,
+      child: const PracticeControls._flow(),
+    );
+    const playback = Row(
+      children: [
+        Expanded(flex: 59, child: _PlayButton()),
+        SizedBox(width: 10),
+        Expanded(flex: 41, child: _PauseButton()),
+      ],
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (loop) const PlayAlongLoopZoneSelector(),
+        if (wide)
+          Row(
+            children: [
+              Expanded(flex: 37, child: playback),
+              const SizedBox(width: 16),
+              Expanded(flex: 63, child: controls),
+            ],
+          )
+        else ...[
+          controls,
+          const SizedBox(height: 12),
+          playback,
+        ],
+      ],
+    );
+  }
+}
+
 /// Play/Stop of the transport; while paused it reads Resume and continues
 /// the frozen run (startPlayback resumes a paused transport).
 class _PlayButton extends ConsumerWidget {
@@ -743,13 +1374,19 @@ class _PlayButton extends ConsumerWidget {
     );
     final playing = status == SongwriterPlaybackStatus.playing;
     final paused = status == SongwriterPlaybackStatus.paused;
+    final flow = StudioPalette.of(context).isStudio;
     return SizedBox(
       height: 52,
       child: FilledButton.icon(
         key: const Key('playAlongPlay'),
         style: FilledButton.styleFrom(
+          padding: flow ? const EdgeInsets.symmetric(horizontal: 4) : null,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-          textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+          textStyle: TextStyle(
+            fontFamily: StudioPalette.of(context).fontFamily,
+            fontSize: 16,
+            fontWeight: FontWeight.w700,
+          ),
         ),
         onPressed: () {
           final transport = ref.read(songwriterPlaybackProvider.notifier);
@@ -761,11 +1398,20 @@ class _PlayButton extends ConsumerWidget {
             );
           }
         },
-        icon: Icon(
-          playing ? Icons.stop_rounded : Icons.play_arrow_rounded,
-          size: 28,
+        icon: flow && MediaQuery.textScalerOf(context).scale(16) > 20
+            ? null
+            : Icon(
+                playing
+                    ? Icons.stop_rounded
+                    : flow
+                    ? Icons.play_arrow_outlined
+                    : Icons.play_arrow_rounded,
+                size: flow ? 22 : 28,
+              ),
+        label: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(playing ? 'Stop' : (paused ? 'Resume' : 'Play')),
         ),
-        label: Text(playing ? 'Stop' : (paused ? 'Resume' : 'Play')),
       ),
     );
   }
@@ -777,6 +1423,7 @@ class _PauseButton extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final palette = StudioPalette.of(context);
     final playing = ref.watch(
       songwriterPlaybackProvider.select(
         (p) => p.status == SongwriterPlaybackStatus.playing,
@@ -787,15 +1434,28 @@ class _PauseButton extends ConsumerWidget {
       child: OutlinedButton.icon(
         key: const Key('practicePause'),
         style: OutlinedButton.styleFrom(
+          backgroundColor: palette.isStudio ? palette.dialogBg : null,
+          disabledBackgroundColor: palette.isStudio ? palette.dialogBg : null,
+          disabledForegroundColor: palette.isStudio ? palette.textMuted : null,
+          side: palette.isStudio ? BorderSide.none : null,
+          padding: palette.isStudio
+              ? const EdgeInsets.symmetric(horizontal: 4)
+              : null,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-          textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+          textStyle: TextStyle(
+            fontFamily: StudioPalette.of(context).fontFamily,
+            fontSize: 16,
+            fontWeight: FontWeight.w700,
+          ),
         ),
         onPressed: playing
             ? () =>
                   ref.read(songwriterPlaybackProvider.notifier).pausePlayback()
             : null,
-        icon: const Icon(Icons.pause_rounded, size: 24),
-        label: const Text('Pause'),
+        icon: palette.isStudio
+            ? null
+            : const Icon(Icons.pause_rounded, size: 24),
+        label: const FittedBox(fit: BoxFit.scaleDown, child: Text('Pause')),
       ),
     );
   }
@@ -812,18 +1472,22 @@ class _FullScreenChords extends ConsumerWidget {
     final kind = ref.watch(playAlongEffectiveKindProvider);
     final scenesNotes =
         kind == SongLaneKind.melody || kind == SongLaneKind.drum;
+    final fretboard =
+        kind == SongLaneKind.melody &&
+        ref.watch(playAlongEffectiveViewProvider) == PlayAlongView.fretboard;
     return LayoutBuilder(
       builder: (context, constraints) {
         if (scenesNotes) {
-          return _PlayAlongBody(
-            sceneHeight: constraints.maxHeight,
-            chordBody: const SizedBox.shrink(),
+          return Center(
+            child: _PlayAlongBody(
+              sceneHeight: fretboard
+                  ? math.min(constraints.maxHeight, constraints.maxWidth * .65)
+                  : constraints.maxHeight,
+              chordBody: const SizedBox.shrink(),
+            ),
           );
         }
         // Label rows grow with the text size; padding and the strip do not.
-        // The stacked (portrait) variant is only reachable from a narrow
-        // desktop window: phones are locked to landscape while the
-        // mobile-forced full screen is open, so they never settle here.
         final text = MediaQuery.textScalerOf(context);
         final stacked = constraints.maxHeight > constraints.maxWidth;
         if (stacked) {
@@ -867,9 +1531,10 @@ class _FullScreenChords extends ConsumerWidget {
 /// derived from the expanded tick alone so it also reads in silent bars and
 /// in projects without a Harmony lane.
 class _PlayAlongTitle extends ConsumerWidget {
-  const _PlayAlongTitle({this.large = false});
+  const _PlayAlongTitle({this.large = false, this.flowSize});
 
   final bool large;
+  final double? flowSize;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -888,6 +1553,26 @@ class _PlayAlongTitle extends ConsumerWidget {
             ? '$name ${pass.repeatIndex + 1}/${section.repeat}'
             : name;
       }
+    }
+    if (flowSize case final size?) {
+      final name = ref.watch(songwriterProvider.select((p) => p.name));
+      final title = [name, ?where].join(' · ');
+      return Tooltip(
+        message: title,
+        child: Text(
+          title,
+          key: const Key('playAlongSection'),
+          textAlign: TextAlign.end,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: palette.textPrimary,
+            fontSize: size,
+            letterSpacing: -.65,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+      );
     }
     if (large) {
       return Column(
@@ -1391,12 +2076,8 @@ class _CountInOverlay extends ConsumerWidget {
 
 /// The Piano scene: the followed Melody lane's sounding notes on a
 /// controlled keyboard over the local range of the current section pass.
-/// The keyboard fills the scene width by scaling horizontally only, at
-/// its natural height, so keys keep their proportions vertically and no
-/// key label is clipped by the keyboard's own horizontal scroll (the
-/// board is laid out at its natural width, so the scroll viewport already
-/// contains every key). Rebuilds when the sounding set (or its range)
-/// changes, not per tick.
+/// Lay out the entire local keyboard before fitting it to the viewport.
+/// Otherwise its own scroll view clips the last keys before scaling.
 class _PianoScene extends ConsumerWidget {
   const _PianoScene({required this.height});
 
@@ -1418,21 +2099,22 @@ class _PianoScene extends ConsumerWidget {
       if (!const {1, 3, 6, 8, 10}.contains(midi % 12)) whiteCount++;
     }
     final naturalWidth = math.max(1, whiteCount) * _whiteKeyWidth;
-    // Natural keyboard height at minimum: a horizontal-only scale keeps
-    // the keys' proportions instead of squashing them into the scene.
-    final sceneHeight = math.max(height, pianoKeyboardHeight);
+    // The controlled Studio keyboard hides its toolbar: 190px keys and
+    // 6px padding on either side. Scale that drawing, not the empty frame.
+    final flow = StudioPalette.of(context).isStudio;
+    final viewportHeight = flow ? height : pianoKeyboardHeight;
     return SizedBox(
       key: const Key('playAlongPianoScene'),
-      height: sceneHeight,
-      child: LayoutBuilder(
-        builder: (context, constraints) => Align(
-          alignment: Alignment.centerLeft,
-          child: Transform.scale(
-            scaleX: constraints.maxWidth / naturalWidth,
-            alignment: Alignment.centerLeft,
+      height: flow ? height : math.max(height, pianoKeyboardHeight),
+      child: Center(
+        child: SizedBox(
+          height: viewportHeight,
+          width: double.infinity,
+          child: FittedBox(
+            fit: BoxFit.fill,
             child: SizedBox(
               width: naturalWidth,
-              height: pianoKeyboardHeight,
+              height: flow ? 202 : pianoKeyboardHeight,
               child: PianoKeyboard(
                 hideToolbar: true,
                 controlledMidiNotes: {
@@ -1456,29 +2138,53 @@ class _PianoScene extends ConsumerWidget {
 /// column when an open note sounds) fills the scene instead. The window
 /// only moves when a sounding note would fall outside it, so it does not
 /// dance from note to note.
-class _FretboardScene extends ConsumerStatefulWidget {
+class _FretboardScene extends ConsumerWidget {
   const _FretboardScene({required this.height});
 
   final double height;
 
   @override
-  ConsumerState<_FretboardScene> createState() => _FretboardSceneState();
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(playAlongFittedNotesProvider.select((s) => s.signature));
+    final state = ref.read(playAlongFittedNotesProvider);
+    return MelodyFretboardView(
+      key: const Key('playAlongFretboardScene'),
+      height: height,
+      fitted: state.fitted,
+      transposed: state.transposed,
+    );
+  }
 }
 
-class _FretboardSceneState extends ConsumerState<_FretboardScene> {
+/// Read-only fingerings shared by Play along and the isolated phrase editor.
+class MelodyFretboardView extends ConsumerStatefulWidget {
+  const MelodyFretboardView({
+    super.key,
+    required this.height,
+    required this.fitted,
+    this.transposed,
+  });
+
+  final double height;
+  final List<FittedFretboardNote> fitted;
+  final String? transposed;
+
+  @override
+  ConsumerState<MelodyFretboardView> createState() => _FretboardSceneState();
+}
+
+class _FretboardSceneState extends ConsumerState<MelodyFretboardView> {
   ({int start, int end})? _window;
 
   @override
   Widget build(BuildContext context) {
-    ref.watch(playAlongFittedNotesProvider.select((s) => s.signature));
-    final state = ref.read(playAlongFittedNotesProvider);
     final fretboard = ref.watch(fretboardProvider);
     final spelling = ref.watch(settingsProvider.select((s) => s.noteSpelling));
     final palette = StudioPalette.of(context);
     final capo = fretboard.capo;
     final numFrets = fretboard.numFrets;
     final fretted = [
-      for (final note in state.fitted)
+      for (final note in widget.fitted)
         if (note.position.fret > capo) note.position.fret,
     ];
     final window = playAlongFretboardWindow(
@@ -1490,17 +2196,16 @@ class _FretboardSceneState extends ConsumerState<_FretboardScene> {
     _window = window;
     final tuning = tunings[fretboard.currentTuning];
     return SizedBox(
-      key: const Key('playAlongFretboardScene'),
       height: widget.height,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (state.transposed != null)
+          if (widget.transposed != null)
             Padding(
               padding: const EdgeInsets.only(bottom: 4),
               child: Text(
-                state.transposed!,
+                widget.transposed!,
                 key: const Key('playAlongTransposed'),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -1514,9 +2219,9 @@ class _FretboardSceneState extends ConsumerState<_FretboardScene> {
           Expanded(
             child: CustomPaint(
               painter: _PlayAlongFretboardPainter(
-                fitted: state.fitted,
+                fitted: widget.fitted,
                 labels: [
-                  for (final note in state.fitted)
+                  for (final note in widget.fitted)
                     note_utils.formatMidiNoteLabel(
                       note.displayedMidiNote,
                       spelling: spelling,
@@ -1575,9 +2280,21 @@ class _PlayAlongFretboardPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
     final showOpen = fitted.any((note) => note.position.fret == capo);
-    const labelWidth = 30.0;
-    final openWidth = showOpen ? 24.0 : 0.0;
-    const fretNumberHeight = 16.0;
+    final flow = palette.isStudio;
+    final large = flow && size.height >= 280;
+    final labelWidth = large ? 40.0 : 30.0;
+    final openWidth = showOpen
+        ? (large
+              ? 52.0
+              : flow
+              ? 32.0
+              : 24.0)
+        : 0.0;
+    final fretNumberHeight = large
+        ? 32.0
+        : flow
+        ? 20.0
+        : 16.0;
     final boardLeft = labelWidth + openWidth;
     final boardWidth = size.width - boardLeft;
     final boardHeight = size.height - fretNumberHeight;
@@ -1586,25 +2303,30 @@ class _PlayAlongFretboardPainter extends CustomPainter {
     final colWidth = boardWidth / columns;
     final rowHeight = boardHeight / stringCount;
 
-    final bgPaint = Paint()..color = palette.dialogBg.withValues(alpha: 0.6);
+    final bgPaint = Paint()
+      ..color = flow
+          ? palette.surface
+          : palette.dialogBg.withValues(alpha: 0.6);
     canvas.drawRRect(
       RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(8)),
       bgPaint,
     );
-    final borderPaint = Paint()
-      ..color = palette.glassBorder
-      ..style = PaintingStyle.stroke;
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(8)),
-      borderPaint,
-    );
+    if (!flow) {
+      final borderPaint = Paint()
+        ..color = palette.glassBorder
+        ..style = PaintingStyle.stroke;
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(8)),
+        borderPaint,
+      );
+    }
 
     final stringPaint = Paint()
       ..color = palette.textMuted.withValues(alpha: 0.55)
       ..strokeWidth = 1;
     final fretPaint = Paint()
       ..color = palette.textMuted.withValues(alpha: 0.35)
-      ..strokeWidth = 1;
+      ..strokeWidth = flow ? 2 : 1;
     for (var s = 0; s < stringCount; s++) {
       final y = (s + 0.5) * rowHeight;
       canvas.drawLine(Offset(boardLeft, y), Offset(size.width, y), stringPaint);
@@ -1614,7 +2336,11 @@ class _PlayAlongFretboardPainter extends CustomPainter {
           stringNotes[s],
           Offset(labelWidth / 2, y),
           palette.textSecondary,
-          10,
+          large
+              ? 18
+              : flow
+              ? 12
+              : 10,
         );
       }
     }
@@ -1645,9 +2371,16 @@ class _PlayAlongFretboardPainter extends CustomPainter {
       _drawText(
         canvas,
         '${windowStart + c}',
-        Offset(boardLeft + (c + 0.5) * colWidth, size.height - 8),
+        Offset(
+          boardLeft + (c + 0.5) * colWidth,
+          size.height - fretNumberHeight / 2,
+        ),
         palette.textMuted,
-        10,
+        large
+            ? 17
+            : flow
+            ? 12
+            : 10,
       );
     }
 
@@ -1657,19 +2390,22 @@ class _PlayAlongFretboardPainter extends CustomPainter {
       final row = note.position.stringIndex;
       if (row < 0 || row >= stringCount) continue;
       final y = (row + 0.5) * rowHeight;
-      final radius = math.min(colWidth, rowHeight) * 0.34;
+      final radius = math.min(colWidth, rowHeight) * (flow ? .47 : .34);
+      final font = flow
+          ? (radius * (labels[i].length > 2 ? .72 : .9)).clamp(9.0, 20.0)
+          : 9.0;
       if (note.position.fret == capo) {
         if (!showOpen) continue;
         final x = labelWidth + openWidth / 2;
         canvas.drawCircle(
           Offset(x, y),
-          radius,
+          flow ? math.min(radius, openWidth / 2 - 1) : radius,
           Paint()
             ..color = palette.sky
             ..style = PaintingStyle.stroke
             ..strokeWidth = 2,
         );
-        _drawText(canvas, labels[i], Offset(x, y), palette.sky, 9);
+        _drawText(canvas, labels[i], Offset(x, y), palette.sky, font);
         continue;
       }
       if (note.position.fret < windowStart || note.position.fret > windowEnd) {
@@ -1681,7 +2417,13 @@ class _PlayAlongFretboardPainter extends CustomPainter {
       );
       final x = boardLeft + (column + 0.5) * colWidth;
       canvas.drawCircle(Offset(x, y), radius, markerPaint);
-      _drawText(canvas, labels[i], Offset(x, y), palette.dialogBg, 9);
+      _drawText(
+        canvas,
+        labels[i],
+        Offset(x, y),
+        flow ? palette.onAccent : palette.dialogBg,
+        font,
+      );
     }
   }
 
@@ -1696,6 +2438,7 @@ class _PlayAlongFretboardPainter extends CustomPainter {
       text: TextSpan(
         text: text,
         style: TextStyle(
+          fontFamily: palette.fontFamily,
           color: color,
           fontSize: fontSize,
           fontWeight: FontWeight.w700,
@@ -1913,14 +2656,19 @@ class _PlayAlongRollPlayhead extends ConsumerWidget {
   const _PlayAlongRollPlayhead({
     required this.windowStart,
     required this.windowEnd,
+    this.drums = false,
   });
 
   final int windowStart;
   final int windowEnd;
+  final bool drums;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final tick = ref.watch(playAlongTickProvider);
+    final tick = drums
+        ? ref.watch(playAlongDrumSequencerStateProvider.select((s) => s.column))
+        : ref.watch(playAlongTickProvider);
+    if (tick == null) return const SizedBox.shrink();
     return RepaintBoundary(
       child: CustomPaint(
         painter: _PlayAlongRollPlayheadPainter(
@@ -1955,10 +2703,12 @@ class _PlayAlongRollPlayheadPainter extends CustomPainter {
       0.0,
       1.0,
     );
-    final x = fraction * size.width;
+    final x = palette.isStudio
+        ? 1.5 + fraction * (size.width - 3)
+        : fraction * size.width;
     final paint = Paint()
-      ..color = palette.sky
-      ..strokeWidth = 2;
+      ..color = palette.isStudio ? palette.orange : palette.sky
+      ..strokeWidth = palette.isStudio ? 3 : 2;
     canvas.drawLine(Offset(x, 0), Offset(x, size.height), paint);
   }
 
@@ -2034,14 +2784,19 @@ class _DrumScene extends ConsumerWidget {
     // The scene grows to keep every lane readable; the panel's height is a
     // preference, not airmail for the grid to overflow.
     final sceneHeight = math.max(height, headerHeight + rows * (12 + gap));
-    final cell = (((sceneHeight - headerHeight) / rows) - gap).clamp(8.0, 24.0);
+    final cell = (((sceneHeight - headerHeight) / rows) - gap).clamp(
+      8.0,
+      palette.isStudio ? 40.0 : 24.0,
+    );
     final column = state.column;
     final windowStart = column == null ? 0 : (column ~/ measure) * measure;
     final windowEnd = math.min(windowStart + measure, pattern.lengthTicks);
     final visibleSteps = math.max(0, windowEnd - windowStart);
     return SizedBox(
       key: const Key('playAlongDrumSequencer'),
-      height: sceneHeight,
+      height: palette.isStudio
+          ? headerHeight + rows * (cell + gap)
+          : sceneHeight,
       child: LayoutBuilder(
         builder: (context, constraints) {
           // One bar, sized to the available width (capped steps, centered
@@ -2077,9 +2832,10 @@ class _DrumScene extends ConsumerWidget {
                                 child:
                                     beatTicks > 0 &&
                                         (windowStart + i) % beatTicks == 0
-                                    ? Center(
+                                    ? FittedBox(
+                                        fit: BoxFit.scaleDown,
                                         child: Text(
-                                          '${(windowStart + i) ~/ beatTicks + 1}',
+                                          '${(palette.isStudio ? i : windowStart + i) ~/ beatTicks + 1}',
                                           style: TextStyle(
                                             color: palette.textMuted,
                                             fontSize: 10,
@@ -2318,10 +3074,15 @@ int? _steppedTempo(int percent, int direction) {
 /// clamp ends the outward button is disabled. Key `practiceTempo` sits on
 /// the box; the buttons carry `practiceTempoMinus`/`practiceTempoPlus`.
 class _PracticeTempoStepper extends StatelessWidget {
-  const _PracticeTempoStepper({required this.percent, required this.onChanged});
+  const _PracticeTempoStepper({
+    required this.percent,
+    required this.onChanged,
+    this.flow = false,
+  });
 
   final int percent;
   final ValueChanged<int> onChanged;
+  final bool flow;
 
   @override
   Widget build(BuildContext context) {
@@ -2343,6 +3104,7 @@ class _PracticeTempoStepper extends StatelessWidget {
           button: true,
           enabled: enabled,
           label: semanticsLabel,
+          onTap: enabled ? () => onChanged(target) : null,
           excludeSemantics: true,
           child: InkWell(
             key: key,
@@ -2370,7 +3132,7 @@ class _PracticeTempoStepper extends StatelessWidget {
       message: 'Practice tempo — applies live while playing',
       child: Container(
         key: const Key('practiceTempo'),
-        height: 44,
+        height: flow ? 46 : 44,
         decoration: BoxDecoration(
           color: selected ? palette.sky.withValues(alpha: 0.14) : null,
           borderRadius: BorderRadius.circular(8),
@@ -2390,21 +3152,24 @@ class _PracticeTempoStepper extends StatelessWidget {
                 bottomLeft: Radius.circular(8),
               ),
             ),
-            divider,
+            if (!flow) divider,
             Expanded(
               child: Center(
-                child: Text(
-                  '$percent%',
-                  style: TextStyle(
-                    color: selected ? palette.sky : palette.textPrimary,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    fontFeatures: const [FontFeature.tabularFigures()],
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    '$percent%',
+                    style: TextStyle(
+                      color: selected ? palette.sky : palette.textPrimary,
+                      fontSize: 13,
+                      fontWeight: flow ? FontWeight.w700 : FontWeight.w600,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
                   ),
                 ),
               ),
             ),
-            divider,
+            if (!flow) divider,
             segment(
               key: const Key('practiceTempoPlus'),
               icon: Icons.add,
@@ -2425,7 +3190,10 @@ class _PracticeTempoStepper extends StatelessWidget {
 /// Count-in, practice tempo stepper, section loop and chord mute, each
 /// 44px tall; the stepper takes a double share of the row width.
 class PracticeControls extends ConsumerWidget {
-  const PracticeControls({super.key});
+  const PracticeControls({super.key}) : _flow = false;
+  const PracticeControls._flow() : _flow = true;
+
+  final bool _flow;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -2433,6 +3201,7 @@ class PracticeControls extends ConsumerWidget {
     final notifier = ref.read(songwriterPracticeProvider.notifier);
     final controls = <Widget>[
       _PracticeToggle(
+        flow: _flow,
         toggleKey: const Key('practiceCountIn'),
         icon: Icons.timer_outlined,
         label: 'Count-in',
@@ -2442,10 +3211,12 @@ class PracticeControls extends ConsumerWidget {
         onTap: () => notifier.setCountIn(!practice.countIn),
       ),
       _PracticeTempoStepper(
+        flow: _flow,
         percent: practice.tempoPercent,
         onChanged: notifier.setTempoPercent,
       ),
       _PracticeToggle(
+        flow: _flow,
         toggleKey: const Key('practiceLoop'),
         icon: Icons.repeat,
         label: 'Loop',
@@ -2455,31 +3226,54 @@ class PracticeControls extends ConsumerWidget {
         selected: practice.loopSection,
         onTap: () => notifier.setLoopSection(!practice.loopSection),
       ),
-      _PracticeToggle(
-        toggleKey: const Key('practiceMuteChords'),
-        icon: Icons.music_off_outlined,
-        label: 'Mute',
-        tooltip: 'Silence the chord lanes only (Harmony, Voicing, Guitar Strum) — applies live; melody, drums and audio keep playing',
-        semanticsLabel: 'Mute chords',
-        selected: practice.muteChords,
-        onTap: () => notifier.setMuteChords(!practice.muteChords),
-      ),
+      if (ref.watch(
+        songwriterProvider.select(
+          (project) => project.sections.any(
+            (section) => section.lanes.any(
+              (lane) =>
+                  lane.kind == SongLaneKind.harmony ||
+                  lane.kind == SongLaneKind.save ||
+                  lane.kind == SongLaneKind.guitarStrum,
+            ),
+          ),
+        ),
+      ))
+        _PracticeToggle(
+          flow: _flow,
+          toggleKey: const Key('practiceMuteChords'),
+          icon: Icons.music_off_outlined,
+          label: 'Mute',
+          tooltip: 'Silence the chord lanes only (Harmony, Voicing, Guitar Strum) — applies live; melody, drums and audio keep playing',
+          semanticsLabel: 'Mute chords',
+          selected: practice.muteChords,
+          onTap: () => notifier.setMuteChords(!practice.muteChords),
+        ),
     ];
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          key: const Key('practiceControlsRow'),
-          children: [
-            for (var i = 0; i < controls.length; i++) ...[
-              if (i > 0) const SizedBox(width: 6),
-              // The tempo stepper (index 1) needs room for −/value/+.
-              Expanded(flex: i == 1 ? 2 : 1, child: controls[i]),
-            ],
-          ],
+        LayoutBuilder(
+          builder: (context, bounds) {
+            final compact = _flow && bounds.maxWidth < controls.length * 110;
+            return Row(
+              key: const Key('practiceControlsRow'),
+              children: [
+                for (var i = 0; i < controls.length; i++) ...[
+                  if (i > 0) const SizedBox(width: 6),
+                  if (i == 1 && compact)
+                    SizedBox(width: 134, child: controls[i])
+                  else
+                    Expanded(
+                      flex: i == 1 ? (_flow ? 16 : 20) : 10,
+                      child: controls[i],
+                    ),
+                ],
+              ],
+            );
+          },
         ),
-        if (practice.loopSection) ...[
+        if (!_flow && practice.loopSection) ...[
           const SizedBox(height: 8),
           const PlayAlongLoopZoneSelector(),
         ],
@@ -2583,6 +3377,7 @@ class PlayAlongLoopZoneSelector extends ConsumerWidget {
 /// accent while on. Without [onTap] it only draws, for a menu button around it.
 class _PracticeToggle extends StatelessWidget {
   const _PracticeToggle({
+    this.flow = false,
     this.toggleKey,
     required this.icon,
     required this.label,
@@ -2593,6 +3388,7 @@ class _PracticeToggle extends StatelessWidget {
   });
 
   final Key? toggleKey;
+  final bool flow;
   final IconData icon;
   final String label;
   final bool selected;
@@ -2605,38 +3401,62 @@ class _PracticeToggle extends StatelessWidget {
     final palette = StudioPalette.of(context);
     final color = selected ? palette.sky : palette.textSecondary;
     final body = Container(
-      height: 44,
-      padding: const EdgeInsets.symmetric(horizontal: 8),
+      height: flow ? 46 : 44,
+      padding: EdgeInsets.symmetric(horizontal: flow ? 3 : 8),
       decoration: BoxDecoration(
-        color: selected ? palette.sky.withValues(alpha: 0.14) : null,
+        color: selected
+            ? (flow ? palette.sky : palette.sky.withValues(alpha: 0.14))
+            : null,
         borderRadius: BorderRadius.circular(8),
         border: Border.all(color: selected ? palette.sky : palette.glassBorder),
       ),
       alignment: Alignment.center,
-      child: FittedBox(
-        fit: BoxFit.scaleDown,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 18, color: color),
-            const SizedBox(width: 6),
-            Text(
-              label,
-              style: TextStyle(
-                color: selected ? palette.sky : palette.textPrimary,
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                fontFeatures: const [FontFeature.tabularFigures()],
+      child: flow
+          ? LayoutBuilder(
+              builder: (context, bounds) {
+                final ink = selected ? palette.onAccent : palette.textPrimary;
+                final text = MediaQuery.textScalerOf(context).scale(13);
+                if (bounds.maxWidth < text * label.length * .55) {
+                  return Icon(icon, size: 20, color: ink);
+                }
+                return FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    label,
+                    style: TextStyle(
+                      color: ink,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                );
+              },
+            )
+          : FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(icon, size: 18, color: color),
+                  const SizedBox(width: 6),
+                  Text(
+                    label,
+                    style: TextStyle(
+                      color: selected ? palette.sky : palette.textPrimary,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ],
               ),
             ),
-          ],
-        ),
-      ),
     );
     final semantics = Semantics(
       button: true,
       toggled: onTap == null ? null : selected,
       label: semanticsLabel ?? label,
+      onTap: onTap,
       excludeSemantics: true,
       child: onTap == null
           ? body
@@ -2657,7 +3477,10 @@ class _PracticeToggle extends StatelessWidget {
 /// section; sections without that position follow their first lane of the
 /// kind.
 class PlayAlongLaneSelector extends ConsumerWidget {
-  const PlayAlongLaneSelector({super.key});
+  const PlayAlongLaneSelector({super.key}) : _flow = false;
+  const PlayAlongLaneSelector._flow() : _flow = true;
+
+  final bool _flow;
 
   static String _label(PlayAlongFollowOption option) => [
     option.label,
@@ -2692,15 +3515,102 @@ class PlayAlongLaneSelector extends ConsumerWidget {
         options.where((option) => option.kind == effectiveKind).firstOrNull ??
         options.firstOrNull;
     if (current == null) return const SizedBox.shrink();
+    void follow((SongLaneKind, int) selection) {
+      if (selection == (current.kind, current.index)) return;
+      ref.read(songwriterPracticeProvider.notifier)
+        ..setFollowedLane(selection.$1, selection.$2)
+        ..setFollowedView(
+          initialLaneView(
+            ref.read(songwriterProvider),
+            selection.$1,
+            selection.$2,
+          ),
+        );
+    }
+
+    // On a large arrangement reserve a slot for the active track so
+    // choosing a part from More never leaves its name out of sight.
+    if (_flow) {
+      final palette = StudioPalette.of(context);
+      final visible = options.length <= 4 ? options : options.take(3).toList();
+      if (!visible.contains(current)) {
+        visible.last = current;
+      }
+      return Row(
+        key: const Key('playAlongLane'),
+        spacing: 6,
+        children: [
+          for (final option in visible)
+            Expanded(
+              flex: option.label.length.clamp(7, 11),
+              child: Semantics(
+                selected: option == current,
+                child: Tooltip(
+                  message: _label(option),
+                  child: FilledButton(
+                    key: Key(
+                      'playAlongLane_${option.kind.name}_${option.index}',
+                    ),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: option == current
+                          ? palette.sky
+                          : palette.surface,
+                      foregroundColor: option == current
+                          ? palette.onAccent
+                          : palette.textPrimary,
+                      textStyle: TextStyle(
+                        fontFamily: palette.fontFamily,
+                        fontSize: MediaQuery.sizeOf(context).width >= 900
+                            ? 16
+                            : 13,
+                        fontWeight: FontWeight.w700,
+                      ),
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(7),
+                      ),
+                    ),
+                    onPressed: () => follow((option.kind, option.index)),
+                    child: Text(
+                      _label(option),
+                      key: option == current
+                          ? const Key('playAlongLaneLabel')
+                          : null,
+                      textAlign: TextAlign.center,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          if (visible.length < options.length)
+            PopupMenuButton<(SongLaneKind, int)>(
+              tooltip: 'More tracks',
+              icon: const Icon(Icons.more_horiz),
+              onSelected: follow,
+              itemBuilder: (_) => [
+                for (final option in options)
+                  if (!visible.contains(option))
+                    PopupMenuItem(
+                      key: Key(
+                        'playAlongLane_${option.kind.name}_${option.index}',
+                      ),
+                      value: (option.kind, option.index),
+                      child: Text(_label(option)),
+                    ),
+              ],
+            ),
+        ],
+      );
+    }
     return PopupMenuButton<(SongLaneKind, int)>(
       key: const Key('playAlongLane'),
       enableFeedback: false,
       borderRadius: BorderRadius.zero,
       tooltip: 'Lane to play along with',
       initialValue: (current.kind, current.index),
-      onSelected: (selection) => ref
-          .read(songwriterPracticeProvider.notifier)
-          .setFollowedLane(selection.$1, selection.$2),
+      onSelected: follow,
       itemBuilder: (context) {
         final menuPalette = StudioPalette.of(context);
         return [
@@ -2732,7 +3642,10 @@ class PlayAlongLaneSelector extends ConsumerWidget {
 /// for a Melody lane. Absent for the fixed views (Harmony, Guitar Strum
 /// and the Drum sequencer, which has a single view). Session-only.
 class PlayAlongViewSelector extends ConsumerWidget {
-  const PlayAlongViewSelector({super.key});
+  const PlayAlongViewSelector({super.key}) : _flow = false;
+  const PlayAlongViewSelector._flow() : _flow = true;
+
+  final bool _flow;
 
   static String _label(PlayAlongView view) => switch (view) {
     PlayAlongView.piano => 'Piano',
@@ -2770,12 +3683,41 @@ class PlayAlongViewSelector extends ConsumerWidget {
             ),
         ];
       },
-      child: _PlayAlongTrigger(
-        icon: Icons.visibility,
-        value: 'View · ${_label(current)}',
-        valueKey: const Key('playAlongViewLabel'),
-        semanticsLabel: 'View: ${_label(current)}',
-      ),
+      child: _flow
+          ? ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 44),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: Text(
+                      'View: ${_label(current)}',
+                      key: const Key('playAlongViewLabel'),
+                      textAlign: TextAlign.end,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: StudioPalette.of(context).sky,
+                        decoration: TextDecoration.underline,
+                        decorationColor: StudioPalette.of(context).sky,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Icon(
+                    Icons.swap_horiz,
+                    size: 18,
+                    color: StudioPalette.of(context).sky,
+                  ),
+                ],
+              ),
+            )
+          : _PlayAlongTrigger(
+              icon: Icons.visibility,
+              value: 'View · ${_label(current)}',
+              valueKey: const Key('playAlongViewLabel'),
+              semanticsLabel: 'View: ${_label(current)}',
+            ),
     );
   }
 }

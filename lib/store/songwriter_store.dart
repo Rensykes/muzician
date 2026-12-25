@@ -6,6 +6,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart'
     show ErrorDescription, FlutterError, FlutterErrorDetails, ValueListenable;
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/fretboard.dart';
@@ -4228,6 +4229,212 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
 
   void updateMelodyPattern(NotePattern updated) {
     saveMelodyPattern(updated);
+  }
+
+  /// Saves [variation] as a separate muted take of the selected Melody block.
+  ///
+  /// [variation]'s ID must still identify the source pattern. The entire
+  /// last-note span must fit at the source bar. Returns false with a reason in
+  /// [lastHarmonyMutationError] if the take cannot be saved.
+  Future<bool> saveMelodyVariation({
+    required String sectionId,
+    required String laneId,
+    required String blockId,
+    required NotePattern variation,
+  }) async {
+    lastHarmonyMutationError = null;
+    bool refuse(String reason) {
+      lastHarmonyMutationError = reason;
+      return false;
+    }
+
+    if (ref.read(writerProjectWriteFenceProvider)) {
+      return refuse('Finish or recover the pending Writer save first.');
+    }
+    final projectId = ref.read(saveSystemProvider).selectedProjectId;
+    final location = _blocksById(state)[blockId];
+    if (projectId == null || location == null) {
+      return refuse('The source melody is no longer available.');
+    }
+    final (section, lane, source) = location;
+    final original = state.melodyPatterns
+        .where((pattern) => pattern.id == variation.id)
+        .firstOrNull;
+    final saves = ref.read(saveSystemProvider.notifier);
+    final link = saves.resolveWriterBlockLink(projectId, blockId);
+    if (section.id != sectionId ||
+        lane.id != laneId ||
+        lane.kind != SongLaneKind.melody ||
+        source.spanBars <= 0 ||
+        source.patternId != variation.id ||
+        original == null ||
+        original.notes.isEmpty ||
+        link == null ||
+        link.sectionId != sectionId ||
+        link.laneKind != SongLaneKind.melody ||
+        link.saveId != source.saveId) {
+      return refuse('Reopen the original melody before saving a variation.');
+    }
+    final canonical = saves.resolveSaveForProject(projectId, link.saveId);
+    if (!isCanonicalMelodyForBlock(canonical?.snapshot, source) ||
+        !_jsonEqual(
+          canonical?.snapshot.toJson(),
+          writerBlockSnapshotFor(state, lane, source)?.toJson(),
+        )) {
+      return refuse('The saved melody has changed. Reopen it and try again.');
+    }
+    if (!isValidSaveName(variation.name)) {
+      return refuse('Enter a variation name of up to 80 characters.');
+    }
+    if (variation.notes.isEmpty) {
+      return refuse('Add notes before saving a variation.');
+    }
+    // Check the actual note ends before melodyBarCount can clamp them.
+    final measureTicks = state.config.measureTicks;
+    final maxTicks = melodyMaxBars * measureTicks;
+    if (variation.lengthTicks <= 0 || variation.lengthTicks > maxTicks) {
+      return refuse('The variation must fit within $melodyMaxBars bars.');
+    }
+    final noteIds = <String>{};
+    for (final note in variation.notes) {
+      if (note.id.isEmpty ||
+          !noteIds.add(note.id) ||
+          note.midiNote < 0 ||
+          note.midiNote > 127 ||
+          note.startTick < 0 ||
+          note.durationTicks <= 0) {
+        return refuse('The variation contains an invalid note.');
+      }
+      if (note.durationTicks > maxTicks - note.startTick) {
+        return refuse('The variation must fit within $melodyMaxBars bars.');
+      }
+    }
+    final pattern = quantizeMelodyPatternLength(variation, measureTicks)
+        .copyWith(
+          id: generateId(),
+          name: variation.name.trim(),
+          notes: List.unmodifiable(variation.notes),
+          highlightedNotes: List.unmodifiable(variation.highlightedNotes),
+        );
+    final copy = lane.copyWith(
+      id: generateId(),
+      order: section.lanes.length,
+      label: pattern.name,
+      repeat: 1,
+      muted: true,
+      blocks: const [],
+    );
+    final block = makePatternBlock(
+      patternId: pattern.id,
+      startBar: source.startBar,
+      spanBars: pattern.lengthTicks ~/ measureTicks,
+    );
+    if (!isValidMelodyPlacement(
+      section: section,
+      lane: copy,
+      candidate: block,
+      melodyBars: melodyPlacementBarLimit(pattern, measureTicks),
+    )) {
+      return refuse('The full variation does not fit in this section.');
+    }
+
+    final performances = {...state.melodyPerformancesByPatternId};
+    final performance = performances[original.id];
+    if (performance != null) {
+      // A retuned string could match a changed pitch. Require the position
+      // to play both the old and new note under the current configuration.
+      final fretboard = ref.read(fretboardProvider);
+      final valid = reconcileFretboardPositions(
+        pattern: original,
+        positions: performance.fretboardPositionsByNoteId,
+        state: fretboard,
+      );
+      performances[pattern.id] = performance.copyWith(
+        fretboardPositionsByNoteId: reconcileFretboardPositions(
+          pattern: pattern,
+          positions: valid,
+          state: fretboard,
+        ),
+      );
+    }
+    final updated = section.copyWith(
+      lanes: [
+        ...section.lanes,
+        copy.copyWith(blocks: [block]),
+      ],
+    );
+    final next = state.copyWith(
+      sections: [
+        for (final item in state.sections)
+          if (item.id == sectionId) updated else item,
+      ],
+      melodyPatterns: [...state.melodyPatterns, pattern],
+      melodyPerformancesByPatternId: performances,
+    );
+    return _commitMelodyVariation(projectId, next);
+  }
+
+  /// Stages the new lane and its canonical Save together. Unlike ordinary
+  /// live edits, a rejected save must not leave a duplicate on retry.
+  Future<bool> _commitMelodyVariation(
+    String projectId,
+    SongwriterProjectSnapshot next,
+  ) async {
+    final saves = ref.read(saveSystemProvider.notifier);
+    final prepared = _prepareWriterStructure(projectId, state, next);
+    if (prepared == null) {
+      lastHarmonyMutationError ??=
+          saves.lastMutationError ?? 'Could not prepare the variation.';
+      return false;
+    }
+    final sync = ref.read(writerSaveSyncProvider.notifier);
+    final sessions = ref.read(songwriterSessionsProvider.notifier);
+    final bindings = ref.read(writerSaveBindingProvider.notifier);
+    final drafts = {...sessions.state, projectId: prepared.project};
+    final fence = ref.read(writerProjectWriteFenceProvider.notifier);
+    fence.state = true;
+    sessions.pauseProjectWrites();
+    bindings.pauseProjectWrites();
+    try {
+      await sync.commitWriterTransactionAfterPersist(
+        projectId: projectId,
+        saveSystemState: prepared.saveSystem,
+        writerDrafts: drafts,
+        writerBindings: {
+          for (final entry in bindings.state.entries)
+            entry.key: entry.value.toJson(),
+        },
+        commitMemory: () {
+          sessions.commitState(drafts);
+          saves.publishPreparedWriterProjectSwitch(prepared.saveSystem);
+          sessions.resumeProjectWrites(persistCurrent: false);
+          bindings.resumeProjectWrites(persistCurrent: false);
+          fence.state = false;
+          _applyState(prepared.project, persistDraft: false);
+        },
+      );
+      lastHarmonyMutationError = null;
+      return true;
+    } on StateError {
+      if (sync.state) {
+        // An accepted journal owns recovery. Do not let a retry overwrite it.
+        lastHarmonyMutationError =
+            'Restart the app to recover the pending Writer save.';
+      } else {
+        lastHarmonyMutationError = 'Could not save the variation. Try again.';
+      }
+      return false;
+    } on PlatformException {
+      lastHarmonyMutationError =
+          'Could not write the variation to device storage.';
+      return false;
+    } finally {
+      if (fence.state && !sync.state) {
+        fence.state = false;
+        sessions.resumeProjectWrites();
+        bindings.resumeProjectWrites();
+      }
+    }
   }
 
   /// Saves a Piano Roll melody edit, normalizing its stored length to whole

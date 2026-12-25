@@ -56,9 +56,14 @@ class PianoKeyboard extends ConsumerStatefulWidget {
   final int? controlledRangeStartMidi;
   final int? controlledRangeEndMidi;
 
+  /// Scroll controller shared with an overview strip; the keyboard owns one
+  /// when this is null.
+  final ScrollController? scrollController;
+
   const PianoKeyboard({
     super.key,
     this.hideToolbar = false,
+    this.scrollController,
     this.controlledMidiNotes,
     this.controlledRangeStartMidi,
     this.controlledRangeEndMidi,
@@ -69,11 +74,14 @@ class PianoKeyboard extends ConsumerStatefulWidget {
 }
 
 class _PianoKeyboardState extends ConsumerState<PianoKeyboard> {
-  final _scrollController = ScrollController();
+  ScrollController? _ownScrollController;
+
+  ScrollController get _scrollController =>
+      widget.scrollController ?? (_ownScrollController ??= ScrollController());
 
   @override
   void dispose() {
-    _scrollController.dispose();
+    _ownScrollController?.dispose();
     super.dispose();
   }
 
@@ -201,10 +209,11 @@ class _PianoKeyboardState extends ConsumerState<PianoKeyboard> {
         ? (isHighlighted ? 1.0 : 0.3)
         : 1.0;
 
+    final palette = StudioPalette.of(context);
     final baseBg = key.isBlack
-        ? const Color(0xFF0F172A)
+        ? (palette.isStudio ? const Color(0xFF13191E) : const Color(0xFF0F172A))
         : const Color(0xFFF8FAFC);
-    final accentBg = key.isNatural
+    final accentBg = key.isNatural || palette.isStudio
         ? StudioPalette.of(context).sky
         : StudioPalette.of(context).purple;
     final bgColor = (isSelected || isFocusedPitchClass) ? accentBg : baseBg;
@@ -233,18 +242,36 @@ class _PianoKeyboardState extends ConsumerState<PianoKeyboard> {
       alignment: Alignment.bottomCenter,
       padding: const EdgeInsets.only(bottom: 8),
       child: showLabel
-          ? Text(
-              note_utils.formatMidiNoteLabel(key.midiNote, spelling: spelling),
-              style: TextStyle(
-                color: (isSelected || isFocusedPitchClass)
-                    ? StudioPalette.of(context).onAccent
-                    : key.isBlack
-                    ? StudioPalette.of(context).textPrimary
-                    : const Color(0xFF0F172A),
-                fontSize: key.isBlack ? 9 : 10,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 0.2,
-              ),
+          ? Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (palette.isStudio && isSelected) ...[
+                  Icon(Icons.circle, size: 8, color: palette.onAccent),
+                  const SizedBox(height: 6),
+                ],
+                Text(
+                  note_utils.formatMidiNoteLabel(
+                    key.midiNote,
+                    spelling: spelling,
+                  ),
+                  style: TextStyle(
+                    color: (isSelected || isFocusedPitchClass)
+                        ? StudioPalette.of(context).onAccent
+                        : key.isBlack
+                        ? StudioPalette.of(context).textPrimary
+                        : const Color(0xFF0F172A),
+                    fontSize: key.isBlack
+                        ? 9
+                        : palette.isStudio
+                        ? 12
+                        : 10,
+                    fontWeight: palette.isStudio && !isSelected
+                        ? FontWeight.w500
+                        : FontWeight.w700,
+                    letterSpacing: 0.2,
+                  ),
+                ),
+              ],
             )
           : null,
     );

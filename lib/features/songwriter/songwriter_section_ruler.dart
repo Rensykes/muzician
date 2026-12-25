@@ -29,6 +29,18 @@ class SongwriterSectionRuler extends ConsumerWidget {
     final startTick = ref.watch(songwriterStartTickProvider);
     final bars = section.lengthBars < 1 ? 1 : section.lengthBars;
     final measureTicks = config.measureTicks;
+    final flow = StudioPalette.of(context).isStudio;
+    final firstBar = flow
+        ? sectionBarGlobalTick(
+                    sections,
+                    config,
+                    section.id,
+                    0,
+                    instanceIndex: instanceIndex,
+                  ) ~/
+                  measureTicks +
+              1
+        : 1;
 
     int? markerBar;
     final pos = activePositionForBar(sections, startTick ~/ measureTicks);
@@ -64,7 +76,7 @@ class SongwriterSectionRuler extends ConsumerWidget {
           onTapDown: (d) => setStartFromDx(d.localPosition.dx, w),
           onHorizontalDragUpdate: (d) => setStartFromDx(d.localPosition.dx, w),
           child: SizedBox(
-            height: 18,
+            height: flow ? 22 : 18,
             width: w,
             child: Stack(
               children: [
@@ -72,10 +84,12 @@ class SongwriterSectionRuler extends ConsumerWidget {
                   child: CustomPaint(
                     painter: _RulerPainter(
                       bars: bars,
-                      lineColor: StudioPalette.of(
-                        context,
-                      ).textPrimary.withValues(alpha: 0.18),
+                      flow: flow,
+                      firstBar: firstBar,
+                      lineColor: StudioPalette.of(context).textPrimary
+                          .withValues(alpha: 0.18),
                       numberColor: StudioPalette.of(context).textMuted,
+                      fontFamily: StudioPalette.of(context).fontFamily,
                     ),
                   ),
                 ),
@@ -112,12 +126,18 @@ class SongwriterSectionRuler extends ConsumerWidget {
 class _RulerPainter extends CustomPainter {
   _RulerPainter({
     required this.bars,
+    required this.flow,
+    required this.firstBar,
     required this.lineColor,
     required this.numberColor,
+    this.fontFamily,
   });
   final int bars;
+  final bool flow;
+  final int firstBar;
   final Color lineColor;
   final Color numberColor;
+  final String? fontFamily;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -126,23 +146,32 @@ class _RulerPainter extends CustomPainter {
     final line = Paint()
       ..color = lineColor
       ..strokeWidth = 1;
-    for (var i = 0; i < n; i++) {
+    final step = flow && cell > 0 ? (28 / cell).ceil().clamp(1, n) : 1;
+    for (var i = 0; i < n; i += step) {
       final x = i * cell;
       if (i > 0) canvas.drawLine(Offset(x, 0), Offset(x, size.height), line);
       final tp = TextPainter(
         text: TextSpan(
-          text: '${i + 1}',
-          style: TextStyle(color: numberColor, fontSize: 9),
+          text: '${firstBar + i}',
+          style: TextStyle(
+            fontFamily: fontFamily,
+            color: numberColor,
+            fontSize: flow ? 12 : 9,
+            fontWeight: flow ? FontWeight.w600 : FontWeight.w400,
+          ),
         ),
         textDirection: TextDirection.ltr,
       )..layout();
-      tp.paint(canvas, Offset(x + 2, 2));
+      tp.paint(canvas, Offset(x + (flow ? 9 : 2), 2));
     }
   }
 
   @override
   bool shouldRepaint(_RulerPainter old) =>
       old.bars != bars ||
+      old.flow != flow ||
+      old.firstBar != firstBar ||
+      old.fontFamily != fontFamily ||
       old.lineColor != lineColor ||
       old.numberColor != numberColor;
 }

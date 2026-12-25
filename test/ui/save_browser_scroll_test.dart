@@ -1,5 +1,5 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/rendering.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:muzician/models/fretboard.dart';
@@ -12,9 +12,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  testWidgets('a short save browser scrolls as one area from a save row', (
-    tester,
-  ) async {
+  testWidgets('a short save browser scrolls as one area', (tester) async {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
@@ -49,9 +47,13 @@ void main() {
         expect(verticalScrollables, findsOneWidget);
         final panelScroll = tester.state<ScrollableState>(verticalScrollables);
 
-        await tester.drag(find.text('Save 00'), const Offset(0, -700));
+        await tester.dragUntilVisible(
+          find.text('Save 19'),
+          verticalScrollables,
+          const Offset(0, -120),
+        );
         await tester.pumpAndSettle();
-        await tester.drag(find.text('Save 12'), const Offset(0, -300));
+        await tester.drag(verticalScrollables, const Offset(0, -300));
         await tester.pumpAndSettle();
 
         expect(panelScroll.position.pixels, greaterThan(0));
@@ -66,7 +68,7 @@ void main() {
     }
   });
 
-  testWidgets('save row delete and reorder controls expose 44px targets', (
+  testWidgets('Organise rows expose 44px targets and accessible reordering', (
     tester,
   ) async {
     final semantics = tester.ensureSemantics();
@@ -83,40 +85,29 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('saveBrowserEditToggle')));
+    await tester.tap(find.byKey(const Key('libraryOrganise')));
     await tester.pumpAndSettle();
 
-    for (final control in [
-      find.byKey(const Key('saveBrowserDelete-save-00')),
-      find.byKey(const Key('saveBrowserMoveUp-save-01')),
-      find.byKey(const Key('saveBrowserMoveDown-save-01')),
-    ]) {
-      final rect = tester.getRect(control);
-      expect(rect.width, greaterThanOrEqualTo(44));
-      expect(rect.height, greaterThanOrEqualTo(44));
-      final data = tester.getSemantics(control).getSemanticsData();
-      expect(data.flagsCollection.isButton, isTrue);
-      expect(data.hasAction(SemanticsAction.tap), isTrue);
-    }
+    final handle = tester.getSize(find.byKey(const Key('libraryDrag-save-01')));
+    expect(handle.width, greaterThanOrEqualTo(44));
+    expect(handle.height, greaterThanOrEqualTo(44));
+    expect(
+      tester
+          .getSize(find.byKey(const Key('libraryRow-project-save-01')))
+          .height,
+      greaterThanOrEqualTo(44),
+    );
 
-    expect(
-      tester
-          .getSemantics(find.byKey(const Key('saveBrowserDelete-save-00')))
-          .label,
-      'Delete save',
+    final row = find.semantics.byLabel(RegExp('^Save 01'));
+    expect(row, findsOne);
+    tester.semantics.customAction(
+      row,
+      const CustomSemanticsAction(label: 'Move up'),
     );
-    expect(
-      tester
-          .getSemantics(find.byKey(const Key('saveBrowserMoveUp-save-01')))
-          .label,
-      'Move save up',
-    );
-    expect(
-      tester
-          .getSemantics(find.byKey(const Key('saveBrowserMoveDown-save-01')))
-          .label,
-      'Move save down',
-    );
+    await tester.pumpAndSettle();
+    final saves = [...container.read(saveSystemProvider).saves]
+      ..sort((a, b) => a.order.compareTo(b.order));
+    expect(saves.take(2).map((save) => save.id), ['save-01', 'save-00']);
     semantics.dispose();
   });
 }

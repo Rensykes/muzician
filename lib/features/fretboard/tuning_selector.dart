@@ -3,6 +3,7 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../models/fretboard.dart';
 import '../../schema/rules/fretboard_rules.dart';
 import '../../store/fretboard_store.dart';
@@ -10,23 +11,22 @@ import '../../store/settings_store.dart';
 import '../../theme/studio_theme.dart';
 import '../../utils/note_utils.dart';
 
-const _categories = [
-  TuningCategory.standard,
-  TuningCategory.metal,
-  TuningCategory.midwestEmo,
-];
-
-Color _categoryColor(BuildContext context, TuningCategory category) =>
-    switch (category) {
-      TuningCategory.standard => StudioPalette.of(context).sky,
-      TuningCategory.metal => StudioPalette.of(context).red,
-      TuningCategory.midwestEmo => StudioPalette.of(context).violet,
-    };
+Color _categoryColor(BuildContext context, TuningCategory category) {
+  final palette = StudioPalette.of(context);
+  if (palette.isStudio) return palette.sky;
+  return switch (category) {
+    TuningCategory.standard => palette.sky,
+    TuningCategory.drop => palette.red,
+    TuningCategory.open => palette.violet,
+    TuningCategory.alternate => palette.emerald,
+  };
+}
 
 const _catLabel = {
   TuningCategory.standard: 'Standard',
-  TuningCategory.metal: 'Metal',
-  TuningCategory.midwestEmo: 'Midwest Emo',
+  TuningCategory.drop: 'Drop',
+  TuningCategory.open: 'Open',
+  TuningCategory.alternate: 'Alternate',
 };
 
 class TuningSelector extends ConsumerStatefulWidget {
@@ -54,6 +54,11 @@ class _TuningSelectorState extends ConsumerState<TuningSelector> {
       settingsProvider.select((settings) => settings.noteSpelling),
     );
     final notifier = ref.read(fretboardProvider.notifier);
+    // An import or a loaded Save can change the tuning while this panel stays
+    // mounted: show the group that holds it.
+    ref.listen(fretboardProvider.select((s) => s.currentTuning), (_, name) {
+      setState(() => _activeCategory = tunings[name]!.category);
+    });
     final color = _categoryColor(context, _activeCategory);
     final bg = color.withValues(alpha: 0.12);
     final studio = StudioPalette.of(context).isStudio;
@@ -76,7 +81,7 @@ class _TuningSelectorState extends ConsumerState<TuningSelector> {
             ),
           ),
           child: Row(
-            children: _categories.map((cat) {
+            children: TuningCategory.values.map((cat) {
               final isTab = cat == _activeCategory;
               final c = _categoryColor(context, cat);
               return Expanded(
@@ -169,8 +174,12 @@ class _TuningSelectorState extends ConsumerState<TuningSelector> {
 }
 
 String formatTuningName(Tuning tuning, NoteSpelling spelling) {
-  if (tuning.name == TuningName.ebStandard) {
-    return '${formatRootChoiceLabel('Eb', spelling: spelling)} Standard';
-  }
-  return tuning.displayName;
+  String root(String note) => formatRootChoiceLabel(note, spelling: spelling);
+  return switch (tuning.name) {
+    TuningName.ebStandard => '${root('Eb')} Standard',
+    TuningName.cSharpStandard => '${root('C#')} Standard',
+    TuningName.dropCSharp => 'Drop ${root('C#')}',
+    TuningName.dropASharp => 'Drop ${root('A#')}',
+    _ => tuning.displayName,
+  };
 }

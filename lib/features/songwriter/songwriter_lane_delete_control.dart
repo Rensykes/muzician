@@ -32,45 +32,53 @@ class SongwriterLaneDeleteControl extends ConsumerWidget {
         color: StudioPalette.of(context).textMuted,
       ),
       iconSize: 18,
-      onPressed: () {
-        final writer = ref.read(songwriterProvider.notifier);
-        final container = ProviderScope.containerOf(context, listen: false);
-        final projectId = container.read(saveSystemProvider).selectedProjectId;
-        showStudioDialog<void>(
-          context: context,
-          builder: (context) => MuzicianDialog(
-            titleWidget: Text(
-              'Delete $label lane?',
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
-            content: Text(
-              'This lane and its contents will be removed from the section. Saved ideas remain available.',
-              style: TextStyle(color: StudioPalette.of(context).textSecondary),
-            ),
-            actions: [
-              MuzicianDialogButton(
-                'Cancel',
-                onPressed: () => Navigator.of(context).pop(),
-              ),
-              MuzicianDialogButton(
-                'Delete',
-                key: const Key('confirmDeleteWriterLane'),
-                emphasis: MuzicianDialogEmphasis.destructive,
-                onPressed: () {
-                  Navigator.of(context).pop();
-                  if (container.read(saveSystemProvider).selectedProjectId !=
-                      projectId) {
-                    return;
-                  }
-                  HapticFeedback.mediumImpact();
-                  writer.removeLane(sectionId: section.id, laneId: lane.id);
-                },
-              ),
-            ],
+      onPressed: () => confirm(context, ref, section, lane),
+    );
+  }
+
+  static void confirm(
+    BuildContext context,
+    WidgetRef ref,
+    SongSection section,
+    SongLane lane,
+  ) {
+    final label = lane.label ?? laneKindFallbackLabel(lane.kind);
+    final writer = ref.read(songwriterProvider.notifier);
+    final container = ProviderScope.containerOf(context, listen: false);
+    final projectId = container.read(saveSystemProvider).selectedProjectId;
+    showStudioDialog<void>(
+      context: context,
+      builder: (context) => MuzicianDialog(
+        titleWidget: Text(
+          'Delete $label lane?',
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
+        content: Text(
+          'This lane and its contents will be removed from the section. Saved ideas remain available.',
+          style: TextStyle(color: StudioPalette.of(context).textSecondary),
+        ),
+        actions: [
+          MuzicianDialogButton(
+            'Cancel',
+            onPressed: () => Navigator.of(context).pop(),
           ),
-        );
-      },
+          MuzicianDialogButton(
+            'Delete',
+            key: const Key('confirmDeleteWriterLane'),
+            emphasis: MuzicianDialogEmphasis.destructive,
+            onPressed: () {
+              Navigator.of(context).pop();
+              if (container.read(saveSystemProvider).selectedProjectId !=
+                  projectId) {
+                return;
+              }
+              HapticFeedback.mediumImpact();
+              writer.removeLane(sectionId: section.id, laneId: lane.id);
+            },
+          ),
+        ],
+      ),
     );
   }
 }

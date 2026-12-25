@@ -231,6 +231,31 @@ PlayAlongView defaultPlayAlongView(SongLaneKind kind) => switch (kind) {
   _ => PlayAlongView.piano,
 };
 
+/// Prefer saved guitar fingerings when first following a melody. The view
+/// selector can subsequently change the display without changing the sound.
+PlayAlongView initialLaneView(
+  SongwriterProjectSnapshot project,
+  SongLaneKind kind,
+  int index,
+) {
+  if (kind == SongLaneKind.melody) {
+    for (final section in project.sections) {
+      final lane = section.lanes
+          .where((l) => l.kind == kind)
+          .elementAtOrNull(index);
+      if (lane == null) continue;
+      for (final block in lane.blocks) {
+        final performance =
+            project.melodyPerformancesByPatternId[block.patternId];
+        if (performance?.fretboardPositionsByNoteId.isNotEmpty ?? false) {
+          return PlayAlongView.fretboard;
+        }
+      }
+    }
+  }
+  return defaultPlayAlongView(kind);
+}
+
 /// One lane play along can follow: its kind, its position among its kind's
 /// lanes in each section, its name, and its Harmony instrument when every
 /// section agrees. [index] is the position among *all* lanes of the kind

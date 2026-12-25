@@ -6,13 +6,12 @@ import 'package:muzician/models/save_system.dart';
 import 'package:muzician/models/songwriter.dart';
 import 'package:muzician/store/save_system_store.dart';
 import 'package:muzician/ui/save_browser_panel.dart';
+import 'package:muzician/ui/save_library_widgets.dart';
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  testWidgets('Writer links appear in their lane category once', (
-    tester,
-  ) async {
+  testWidgets('Writer links appear once, under their section', (tester) async {
     final state = _stateWithSectionSave();
     final container = ProviderContainer(
       overrides: [
@@ -37,15 +36,14 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Verse'));
-    await tester.pumpAndSettle();
-    expect(find.text('Harmony'), findsOneWidget);
-    expect(find.text('Shared chord'), findsNothing);
-    await tester.tap(find.text('Harmony'));
-    await tester.pumpAndSettle();
-
+    expect(_heading('Verse'), findsOneWidget);
+    expect(
+      find.text('Harmony'),
+      findsNothing,
+      reason: 'lane folders are an implementation detail of Writer',
+    );
     expect(find.text('Shared chord'), findsOneWidget);
-    expect(find.text('Writer link'), findsOneWidget);
+    expect(find.byIcon(libraryWriterIcon), findsOneWidget);
   });
 
   testWidgets('cross-section link displays the canonical source save once', (
@@ -105,13 +103,17 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Chorus'));
+    expect(_heading('Verse'), findsOneWidget);
+    expect(_heading('Chorus'), findsOneWidget);
+    expect(
+      find.text('Shared chord'),
+      findsNWidgets(2),
+      reason: 'the same save is listed once in each section that uses it',
+    );
+    await tester.enterText(find.byKey(const Key('librarySearch')), 'shared');
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Harmony'));
-    await tester.pumpAndSettle();
-
     expect(find.text('Shared chord'), findsOneWidget);
-    expect(find.text('Writer link'), findsOneWidget);
+    expect(find.textContaining('Project › Verse, Chorus'), findsOneWidget);
     expect(
       container
           .read(saveSystemProvider)
@@ -155,30 +157,31 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Edit'));
+    await tester.tap(find.byKey(const Key('libraryOrganise')));
     await tester.pumpAndSettle();
     expect(find.byIcon(Icons.lock_outline), findsOneWidget);
-    await tester.tap(find.text('Verse'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Harmony'));
-    await tester.pumpAndSettle();
     expect(
-      find.byType(TextField),
+      find.byKey(const Key('libraryFolderMenu-section-folder')),
       findsNothing,
       reason: 'managed folder names are controlled by Writer',
     );
 
     await tester.tap(find.text('Shared chord'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), 'Renamed chord');
-    await tester.tap(find.text('OK'));
+    await tester.tap(find.byKey(const Key('libraryOrganise-Rename')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('libraryNameField')),
+      'Renamed chord',
+    );
+    await tester.tap(find.byKey(const Key('libraryNameConfirm')));
     await tester.pumpAndSettle();
 
     expect(renamedId, 'save');
     expect(renamedName, 'Renamed chord');
   });
 
-  testWidgets('ordinary folder delete control is tappable and at least 44px', (
+  testWidgets('an ordinary folder can be deleted from a 44px menu', (
     tester,
   ) async {
     final container = ProviderContainer(
@@ -199,21 +202,19 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Edit'));
+    await tester.tap(find.byKey(const Key('libraryOrganise')));
     await tester.pumpAndSettle();
 
-    final deleteButton = find.ancestor(
-      of: find.byIcon(Icons.delete_outline),
-      matching: find.byType(IconButton),
-    );
-    expect(deleteButton, findsOneWidget);
-    final buttonSize = tester.getSize(deleteButton);
-    expect(buttonSize.width, greaterThanOrEqualTo(44));
-    expect(buttonSize.height, greaterThanOrEqualTo(44));
-
-    await tester.tap(deleteButton);
+    final menu = find.byKey(const Key('libraryFolderMenu-ordinary-folder'));
+    final size = tester.getSize(menu);
+    expect(size.width, greaterThanOrEqualTo(44));
+    expect(size.height, greaterThanOrEqualTo(44));
+    await tester.tap(menu);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Delete'));
+    await tester.tap(find.text('Delete').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Delete “Ordinary folder”?'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('libraryConfirmDelete')));
     await tester.pumpAndSettle();
 
     expect(
@@ -248,25 +249,26 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Verse'));
+    await tester.tap(find.byKey(const Key('libraryOrganise')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Harmony'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Edit'));
+    await tester.tap(find.text('Shared chord'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Writer link · rename in Writer'), findsOneWidget);
-    expect(
-      find.byWidgetPredicate(
-        (widget) =>
-            widget is Tooltip &&
-            (widget.message?.startsWith('Remove linked Writer blocks') ??
-                false),
-      ),
-      findsOneWidget,
-    );
+    for (final (action, message) in [
+      ('Rename', 'Rename this linked save from Writer.'),
+      ('Delete', 'Remove linked Writer blocks before deleting this save.'),
+      ('Move', 'Writer keeps “Shared chord” in its section.'),
+    ]) {
+      await tester.tap(find.byKey(Key('libraryOrganise-$action')));
+      await tester.pumpAndSettle();
+      expect(find.text(message), findsOneWidget);
+    }
+    expect(container.read(saveSystemProvider).saves, hasLength(1));
   });
 }
+
+Finder _heading(String title) =>
+    find.widgetWithText(LibraryGroupHeading, title);
 
 SaveSystemState _stateWithOrdinaryFolder() {
   const project = SaveFolder(

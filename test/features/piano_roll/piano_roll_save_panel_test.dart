@@ -6,6 +6,7 @@ import 'package:muzician/models/piano_roll.dart';
 import 'package:muzician/models/save_system.dart';
 import 'package:muzician/store/piano_roll_store.dart';
 import 'package:muzician/store/save_system_store.dart';
+import 'package:muzician/ui/save_browser_panel.dart';
 
 /// Builds a container with the Dump folder selected so the project-scoped
 /// save panel renders its browser instead of the project-required placeholder.
@@ -17,7 +18,7 @@ ProviderContainer _containerWithDumpSelected() {
 }
 
 void main() {
-  testWidgets('PianoRollSavePanel renders with SaveBrowserPanel', (
+  testWidgets('PianoRollSavePanel offers to save and organise phrases', (
     tester,
   ) async {
     final container = _containerWithDumpSelected();
@@ -29,24 +30,11 @@ void main() {
       ),
     );
 
-    // Should show the SAVES header
-    expect(find.text('SAVES'), findsOneWidget);
-    // Should have a "+ Folder" button
-    expect(find.text('+ Folder'), findsOneWidget);
-  });
-
-  testWidgets('PianoRollSavePanel shows save/load controls', (tester) async {
-    final container = _containerWithDumpSelected();
-    addTearDown(container.dispose);
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: MaterialApp(home: Scaffold(body: PianoRollSavePanel())),
-      ),
-    );
-
-    // Should have an Edit button
-    expect(find.text('Edit'), findsOneWidget);
+    expect(find.byType(SaveBrowserPanel), findsOneWidget);
+    expect(find.text('Save this phrase'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('libraryOrganise')));
+    await tester.pumpAndSettle();
+    expect(find.text('New folder'), findsOneWidget);
   });
 
   testWidgets('captureSnapshot produces valid PianoRollSnapshot', (

@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:muzician/main.dart';
-import 'package:muzician/features/_mockup_shell.dart';
 import 'package:muzician/features/instrument_shared/instrument_screen.dart';
 import 'package:muzician/features/fretboard/capo_control.dart';
 import 'package:muzician/features/piano/piano_range_selector.dart';
@@ -139,7 +138,7 @@ void main() {
               : container.read(pianoProvider);
           await container
               .read(settingsProvider.notifier)
-              .setThemeVariant(AppThemeVariant.studioMuzician);
+              .setThemeVariant(AppThemeVariant.flowLime);
           await tester.pumpAndSettle();
           expect(tester.getTopLeft(clearButton), clearPosition);
           expect(
@@ -164,8 +163,8 @@ void main() {
           );
           expect(
             find.descendant(
-              of: find.byType(
-                size.height < 600 ? CompactAppBar : WorkspaceHeader,
+              of: find.byWidgetPredicate(
+                (w) => w.runtimeType.toString() == '_FlowHeader',
               ),
               matching: find.text(guitar ? 'Fretboard' : 'Piano'),
             ),

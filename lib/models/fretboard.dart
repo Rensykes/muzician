@@ -3,6 +3,7 @@
 library;
 
 /// Supported guitar tuning presets.
+/// Saves store [Enum.name]: add values, never rename or remove one.
 enum TuningName {
   standard,
   dropD,
@@ -14,10 +15,28 @@ enum TuningName {
   openG,
   dadgad,
   facgce,
+  cSharpStandard,
+  cStandard,
+  bStandard,
+  dropCSharp,
+  dropASharp,
+  dropA,
+  doubleDropD,
+  openDMinor,
+  openE,
+  openGMinor,
+  openA,
+  openC,
+  daeacsharpe,
+  cgdgbd,
+  allFourths,
+  newStandard,
 }
 
-/// Grouping label for the tuning selector UI.
-enum TuningCategory { standard, metal, midwestEmo }
+/// Grouping of the tuning selector, by how the strings relate rather than by
+/// genre: [standard] keeps standard intervals at any pitch, [drop] lowers the
+/// outer strings from one, [open] rings a chord, [alternate] is the rest.
+enum TuningCategory { standard, drop, open, alternate }
 
 /// View modes for selected notes on the fretboard.
 enum FretboardViewMode { exact, exactFocus }

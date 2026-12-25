@@ -11,7 +11,7 @@ import '../../store/settings_store.dart';
 import '../../store/songwriter_store.dart';
 import '../../theme/studio_theme.dart';
 import '../../ui/core/muzician_dialog.dart';
-import '../../ui/project_required_placeholder.dart';
+import '../../ui/library_sheet.dart';
 import '../../ui/save_browser_panel.dart';
 import '../../utils/note_utils.dart';
 
@@ -198,7 +198,7 @@ class _SongwriterSavePanelState extends ConsumerState<SongwriterSavePanel> {
               .where((lane) => lane.id == laneId)
               .firstOrNull;
           return MuzicianDialog(
-            title: 'Use in Writer',
+            title: 'Add to Writer',
             content: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -344,6 +344,8 @@ class _SongwriterSavePanelState extends ConsumerState<SongwriterSavePanel> {
     ScaffoldMessenger.maybeOf(context)
       ?..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(message)));
+    // The message shows on the screen below the Library.
+    LibrarySheetScope.maybeOf(context)?.close();
   }
 
   @override
@@ -351,12 +353,21 @@ class _SongwriterSavePanelState extends ConsumerState<SongwriterSavePanel> {
     final selected = ref.watch(selectedProjectProvider);
     final saveState = ref.watch(saveSystemProvider);
     if (selected == null || selected.kind == SaveFolderKind.dump) {
-      return const ProjectRequiredPlaceholder(
+      return const LibraryProjectRequired(
+        title: 'Writer saves',
         message: 'Songwriter needs a real project.\nDump is not allowed here.',
         allowDump: false,
       );
     }
     final notifier = ref.read(songwriterProvider.notifier);
+    final sheet = LibrarySheetScope.maybeOf(context);
+    Widget below(Widget library) => sheet == null
+        ? library
+        : LibrarySheetScope(
+            close: sheet.close,
+            headerDrawn: true,
+            child: library,
+          );
 
     return DefaultTabController(
       length: 2,
@@ -364,10 +375,13 @@ class _SongwriterSavePanelState extends ConsumerState<SongwriterSavePanel> {
       child: Column(
         mainAxisSize: MainAxisSize.max,
         children: [
+          if (sheet != null)
+            LibraryHeader(title: 'Writer saves', detail: selected.name),
           TabBar(
             labelColor: StudioPalette.of(context).sky,
             unselectedLabelColor: StudioPalette.of(context).textSecondary,
             indicatorColor: StudioPalette.of(context).sky,
+            dividerColor: StudioPalette.of(context).glassBorder,
             tabs: const [
               Tab(text: 'Writer versions'),
               Tab(text: 'Section blocks'),
@@ -376,28 +390,32 @@ class _SongwriterSavePanelState extends ConsumerState<SongwriterSavePanel> {
           Expanded(
             child: TabBarView(
               children: [
-                SaveBrowserPanel(
-                  rootFolderId: selected.id,
-                  instrumentFilter: 'songwriter',
-                  captureSnapshot: () => notifier.materializeCurrentContent(),
-                  onLoadEntry: _loadWriterVersion,
-                  onSaved: (saveId) => notifier.bindNamedSave(saveId),
+                below(
+                  SaveBrowserPanel(
+                    rootFolderId: selected.id,
+                    instrumentFilter: 'songwriter',
+                    captureSnapshot: () => notifier.materializeCurrentContent(),
+                    onLoadEntry: _loadWriterVersion,
+                    onSaved: (saveId) => notifier.bindNamedSave(saveId),
+                  ),
                 ),
-                SaveBrowserPanel(
-                  rootFolderId: selected.id,
-                  allowedInstruments: _sectionBlockInstruments,
-                  onRenameLinkedSave: (saveId, name) =>
-                      notifier.renameLinkedSave(saveId: saveId, name: name),
-                  onUseInWriter: _useInWriter,
-                  canUseInWriter: (entry) =>
-                      isFolderInProject(
-                        saveState.folders,
-                        entry.folderId,
-                        selected.id,
-                      ) &&
-                      entry.snapshot is WriterBlockSnapshot &&
-                      (entry.snapshot as WriterBlockSnapshot).laneKind !=
-                          SongLaneKind.harmony,
+                below(
+                  SaveBrowserPanel(
+                    rootFolderId: selected.id,
+                    allowedInstruments: _sectionBlockInstruments,
+                    onRenameLinkedSave: (saveId, name) =>
+                        notifier.renameLinkedSave(saveId: saveId, name: name),
+                    onUseInWriter: _useInWriter,
+                    canUseInWriter: (entry) =>
+                        isFolderInProject(
+                          saveState.folders,
+                          entry.folderId,
+                          selected.id,
+                        ) &&
+                        entry.snapshot is WriterBlockSnapshot &&
+                        (entry.snapshot as WriterBlockSnapshot).laneKind !=
+                            SongLaneKind.harmony,
+                  ),
                 ),
               ],
             ),

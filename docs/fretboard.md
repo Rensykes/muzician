@@ -14,15 +14,19 @@ Each menu explains its choices and retains a minimum 44px touch target. Setup
 contains tuning and capo; its shortcut exposes tuning/capo in a tooltip.
 
 One compact selection row below the instrument shows the detected
-chord or selected-note count. **Actions** opens the selection sheet with exact
-MIDI notes, **Save idea**, and **Add to Writer**. The sheet explains why Free or
-invalid shapes cannot enter Writer and preserves recognized versus exact-note
-handoff. Selection actions stay in this single location across Notes, Voicings
+chord or selected-note count with its notes, **Save idea** and **Add to
+Writer**. The row explains why Free or invalid shapes cannot enter Writer and
+preserves recognized versus exact-note handoff; tap the chord for the exact MIDI
+notes. Selection actions stay in this single location across Notes, Voicings
 and Setup, including when the inspector is collapsed.
 
-**Library** opens the existing save browser for loading, renaming and linked-Save
-updates. **Scale** opens the shared scale picker; an active key replaces the
-Scale label, and an off-key chord adds a warning icon.
+**Library** opens the project's saves: tap a card to hear it, then **Load** or
+**Add to Writer**; search by name, chord or note; the folder button organises
+them ([save_system.md](save_system.md)). It also holds linked-Save updates.
+**Scale** opens the shared scale picker. While a scale or project key
+is applied the button is outlined and tinted, its name is in the header and in
+the button's accessible label, and an off-key chord turns it to the warning
+colour and icon.
 
 The inline inspector defaults to **Voicings**. Notes / Voicings / Setup tabs
 and the Scale / Library footer remain reachable while its content scrolls.
@@ -122,7 +126,8 @@ for entering complete chords. The renderer keeps its pointer scroll guard,
 physical capo mapping and horizontal scrolling. Legacy/controlled hosts keep
 their existing geometry.
 
-Studio and Studio Muzician share this layout. Sheets, diagrams and the native
+Mint and Lime share this layout: the menus sit beside the title, and the notes,
+**Save idea** and **Add to Writer** on one row. Sheets, diagrams and the native
 canvas consume the inherited immutable palette and repaint when it changes.
 Theme switching keeps the project, notes, focus, picker and committed state.
 Unthemed legacy hosts retain the previous fixed Scale/Chord dock composition.
@@ -156,8 +161,13 @@ middle-click are ignored on web and desktop.
   double markers at 12 and 24. Older Saves open on the complete 24-fret board
   while retaining their notes, tuning and capo. Stored Saves are not rewritten
   until explicitly saved again.
-- **Tuning:** presets are grouped as Standard, Metal and Midwest Emo. Tuning
-  choices use stored MIDI pitches; display spelling follows Sharps/Flats.
+- **Tuning:** 26 presets grouped by structure. **Standard** keeps the standard
+  intervals from E down to B; **Drop** lowers the bottom string (Drop D down to
+  Drop A, plus Double Drop D); **Open** rings a chord on the open strings (D,
+  Dm, E, G, Gm, A, C); **Alternate** holds DADGAD, FACGCE, DAEAC#E, CGDGBD, All
+  Fourths and New Standard. Tuning choices use stored MIDI pitches; display
+  spelling follows Sharps/Flats. The panel opens on the group of the current
+  tuning and follows it when an import or a Save changes it.
 - **Capo:** Off or physical frets 1–11. The capo scrolls into view and selected
   pitches transpose by the capo delta. Voicing loading uses physical frets;
   the renderer never applies capo offset twice.
@@ -200,7 +210,7 @@ custom Save names and exact Harmony labels stay literal and unchanged.
   the moveable-shape library, placement and degree labels in
   `lib/schema/rules/moveable_shape_rules.dart`.
 - `capo_control.dart`, `tuning_selector.dart`, `fretboard_save_panel.dart`:
-  instrument settings and Save browser integration.
+  instrument settings and Library integration.
 - `lib/models/fretboard.dart`, `lib/schema/rules/fretboard_rules.dart`,
   `lib/store/fretboard_store.dart`: immutable model, musical rules and state.
 
@@ -215,10 +225,10 @@ duplicate-string notes. Free is excluded from Writer handoff, saved-source
 reuse, linked editing, and playback. Free-to-melody conversion is outside this
 phase.
 
-In the save browser, **Use in Writer** explicitly links that
-existing project-root save to a selected Writer section and placement without
-moving or copying it; its ID and root folder stay unchanged as it becomes a
-Harmony Save. Dump-root ideas stay in Dump. A fresh **Add to Writer**
+In the Library, **Add to Writer** explicitly links that existing save, from any
+folder of the project, to a selected Writer section and placement without
+moving or copying it; its ID and folder stay unchanged as it becomes a
+Harmony Save. Dump ideas stay in Dump. A fresh **Add to Writer**
 handoff creates a new named save after the destination is chosen. Harmony
 chord saves keep the symbolic Writer chord together with its native Fretboard
 realization. **Add exact notes as Harmony** accepts valid Chord selections

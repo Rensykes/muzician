@@ -19,7 +19,7 @@ lib/
   store/save_system_store.dart     ← Riverpod NotifierProvider
   store/project_config_sync.dart   ← pushes config to instrument stores
   store/settings_store.dart        ← app-wide preferences provider
-  ui/save_browser_panel.dart       ← reusable nested folder save browser
+  ui/save_browser_panel.dart       ← the Library: search, filters, cards by folder, Organise
   features/save_system/
     save_system.dart               ← feature barrel export
 ```
@@ -153,7 +153,7 @@ realization. Named exact Harmony has a user label and pitch classes, with root,
 quality, and Roman numeral absent; its native snapshot preserves exact MIDI
 notes and positions. Recognition is not a prerequisite for reuse or
 Change/Replace. Native edits update the exact selection without inventing a
-chord identity. Use in Writer promotes an eligible project-root native Save
+chord identity. Add to Writer promotes an eligible native Save of the project
 under the same ID and folder in the placement's journal transaction; existing
 Save/Voicing links continue resolving its native notes.
 
@@ -167,7 +167,7 @@ Full piano-roll session: tempo, key, time signature, total measures, notes, pitc
 
 - `selectedNotes` resolves pitch classes at the saved column tick (or all unique PCs if no tick is set).
 - `pendingChord` and `pendingScale` are derived from those pitch classes.
-- Save browser shows note chips for quick identification.
+- The Library shows a miniature of the notes, their count and the bars.
 
 ### SongwriterProjectSnapshot (`type: 'songwriter'`)
 
@@ -220,7 +220,7 @@ Storage keys: `saveSystemStorageKey` (`@muzician/save-system/v3`), `legacySaveSy
 | `getChildFolders(folders, parentId)` | Direct child folders of a node (sorted) |
 | `getDescendantFolderIds(folders, folderId)` | All descendant IDs (for safe delete) |
 | `buildFolderBreadcrumb(folders, folderId)` | Breadcrumb list for navigation UI |
-| `getAdjacentSaves(saves, session)` | Previous/next save IDs for prev/next navigation |
+| `getAdjacentSaves(saves, session)` | Previous/next save IDs around the active session |
 | `serialiseState({folders, saves, selectedProjectId})` | Encode full state to JSON string |
 | `deserialiseState(raw)` | Parse JSON → `({folders, saves, selectedProjectId})?` |
 | `getProjectFolders(folders)` | Top-level project folders (sorted) |
@@ -316,22 +316,49 @@ journal before exposing workspaces.
 
 ## Widgets
 
-### `SaveBrowserPanel` (`lib/ui/save_browser_panel.dart`)
-A reusable nested folder browser used by instrument save panels. Renders folder navigation with breadcrumbs, create/rename/delete for ordinary folders and saves, and instrument-specific save/load actions. Writer section folders are managed by Writer. Linked saves appear in each linked section folder; one canonical save can therefore be visible through more than one link.
+### The Library: `SaveBrowserPanel` (`lib/ui/save_browser_panel.dart`)
+Every instrument, the drum editor and Writer open the same Library in a tall
+sheet (`showLibrarySheet`, `lib/ui/library_sheet.dart`). It lists the saves of
+the selected project under one heading per folder, with nothing to navigate:
+**Unfiled** first, then the folders, nested ones as `Ideas › Intro`. Writer's
+lane folders are not shown: a section lists its saves once, and one canonical
+save linked from two sections appears in both. The rules behind the list are
+pure functions in `lib/schema/rules/save_library_rules.dart`.
+
+- **Cards** show a miniature (vertical chord box with muted/open strings, base
+  fret and capo; keyboard; notes; drum rows; song sections), the name, and the
+  chord with its notes. A pencil marks saves used in Writer, a warning sign
+  notes outside the project key. A save opened last is marked **Loaded**.
+- **Tap a card** to hear it (up to 4 s, `lib/schema/rules/save_audition_rules.dart`)
+  and get its actions: **Load**, **Add to Writer** when the save is eligible,
+  and **⋯** with Rename, Move to folder… and Delete. Tapping it again, or ✕,
+  stops the sound and deselects. **Load** restores the save and closes the
+  Library.
+- **Search** covers names, chords and notes: an exact name comes first, then
+  the chord, partial names, chords on the same root, and last the shapes that
+  contain every note asked for, shown as `contains C E`. Either accidental
+  spelling works. Results tell their folder.
+- **Filters** (Chords, Free ideas, In Writer) appear only when they would
+  narrow the list.
+- **Save this idea / phrase / loop / version** asks for a name, with
+  suggestions from the current chord, notes and scale, and for a folder.
+- **Organise** (the folder button) selects several saves to move or delete,
+  renames one, reorders by dragging the handle (or with the row's screen-reader
+  actions), and creates, renames, reorders and deletes folders. Writer section
+  folders are locked. Deleting always asks first and says when a folder also
+  holds saves of other instruments. Saves used in Writer cannot be deleted, and
+  those in a section folder cannot be moved; the reason is shown in the sheet.
+
+From 720 px (scaled with the text size) the Library has three panes: folders,
+saves, details with the actions. On short screens search and filters scroll with
+the saves. All targets are at least 44×44 px.
 
 When Writer reconciliation preserves two different versions of a save, the
 recovered entry is labeled **Recovered · “original name”** and the original
-entry is labeled **Original · “recovered name”**. These names let the user
-identify both versions from the Writer recovery review without needing to
-interpret internal save IDs. Save Browser header controls provide 44×44px
-targets and button semantics while keeping their compact visual style. Edit-mode
-save delete and reorder controls use the same target size and expose action names.
-Header action chips size to their labels and wrap naturally, rather than each
-occupying a full row. Linked instrument updates remain a full-width action above
-the browser; breadcrumb navigation and folder/save actions remain reachable.
-The header, breadcrumbs, folders, and saves share one vertical scroll area at
-bounded heights; in content-sized instrument sheets, the panel can still grow
-with its contents.
+entry is labeled **Original · “recovered name”**, so both versions can be
+identified without interpreting internal save IDs. A linked instrument update
+stays a full-width action above the saves; its result shows on the instrument
+after the Library closes.
 
 | Prop | Type | Description |
 |---|---|---|
@@ -340,7 +367,9 @@ with its contents.
 | `captureSnapshot` | `InstrumentSnapshot Function()?` | Captures a snapshot from the current instrument state for saving |
 | `onLoad` | `void Function(InstrumentSnapshot)?` | Applies a loaded snapshot to the current instrument |
 | `onPick` | `void Function(SaveEntry)?` | Callback for picking a save entry (alternative to onLoad) |
-| `rootFolderId` | `String?` | Virtual root — navigation stops at this folder and Back cannot escape it; `null` = full tree |
+| `onUseInWriter` / `canUseInWriter` | callbacks | Show **Add to Writer** for the saves that qualify; the host picks the destination |
+| `banner` | `Widget?` | Shown above the saves, e.g. **Update linked save** |
+| `rootFolderId` | `String?` | The project (or Dump) whose saves are listed; `null` = every folder |
 
 ### Instrument save panels
 Each instrument has a thin save panel widget that wraps `SaveBrowserPanel` with the appropriate filter and capture/load callbacks:
@@ -355,7 +384,7 @@ Each instrument has a thin save panel widget that wraps `SaveBrowserPanel` with 
 The Writer panel separates whole-project **Writer versions** from individual
 **Section blocks**. A Writer-native block save can be browsed, renamed, or used
 in Writer, but is never loaded as a whole Writer version. Fretboard and Piano
-ideas in a project root have an explicit **Use in Writer** action; Dump-root
+ideas in any folder of a project have an explicit **Add to Writer** action; Dump
 ideas stay in Dump. Opening a linked voicing for editing offers **Update linked
 save** only while that save still has a Writer link.
 
@@ -377,14 +406,15 @@ Stores app-wide preferences persisted to `SharedPreferences`:
 | `guitarTone` | `clean` | Device-local Clean or Distorted electric guitar, chosen in Fretboard's Sound menu; shared with Writer Harmony, Guitar Strum and legacy Melody guitar playback, but not explicit Melody lane sounds |
 | `showNoteLabels` | `true` | Render note-name text on instrument canvases |
 | `noteSpelling` | `sharps` | Global musical-label spelling; **Prefer flat note names** selects `flats` |
-| `themeVariant` | `studio` | Device-local **Studio** or **Studio Muzician** appearance preference |
+| `themeVariant` | `flowMint` | Device-local `flowMint` or `flowLime` palette |
 | `humSensitivity` | `balanced` | Hum-to-MIDI pitch sensitivity preset |
 | `metronomeEnabled` | `true` | Piano roll metronome toggle |
 
 Appearance and spelling are persisted in the existing settings JSON; missing or
-unknown theme values select **Studio**, and missing or unknown spelling values
-use Sharps. Settings → **Appearance** offers **Studio** (default graphite/mint)
-and **Studio Muzician** (night/sky/teal/violet). The device-local theme applies
+unknown theme values, including the retired `studio` and `studioMuzician`,
+select **Studio Flow · Mint**, and missing or unknown spelling values use
+Sharps. Settings → **Appearance** offers **Studio Flow · Mint** (default) and
+**Studio Flow · Lime**. The device-local theme applies
 to Fretboard, Piano, Piano Roll, Writer, and shared panels. Theme selection is independent of project config
 and named Saves. Spelling is also a presentation preference: recognized chord
 summaries retain their quality and slash bass, while custom Save names, exact
@@ -411,7 +441,7 @@ App start
                          │
                User opens SaveBrowserPanel
                          │
-             Navigates folders / creates saves
+              Searches, organises, creates saves
                          │
           saveSystemProvider.saveSnapshot(...)
                          │

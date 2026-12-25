@@ -1023,7 +1023,8 @@ final songwriterPlaybackProvider =
       SongwriterPlaybackNotifier.new,
     );
 
-/// Sheet-space playhead position, or null when the transport is idle.
+/// Sheet-space playhead position, or null when the transport is idle. A paused
+/// run keeps its position, so the sheet still shows where Play resumes.
 final songwriterActivePositionProvider = Provider<SongwriterActivePosition?>((
   ref,
 ) {
@@ -1032,9 +1033,10 @@ final songwriterActivePositionProvider = Provider<SongwriterActivePosition?>((
   final (status, bar) = ref.watch(
     songwriterPlaybackProvider.select((p) => (p.status, p.currentBar)),
   );
-  if (status != SongwriterPlaybackStatus.playing || bar == null) {
-    return null;
-  }
+  final running =
+      status == SongwriterPlaybackStatus.playing ||
+      status == SongwriterPlaybackStatus.paused;
+  if (!running || bar == null) return null;
   final sections = ref.watch(songwriterProvider.select((p) => p.sections));
   return activePositionForBar(sections, bar);
 });
@@ -1048,6 +1050,16 @@ final songwriterPlayheadFracProvider = Provider<double>((ref) {
   );
   if (tick == null || measureTicks <= 0) return 0.0;
   return (tick % measureTicks) / measureTicks;
+});
+
+/// Tick inside the current bar. Like [songwriterPlayheadFracProvider] it moves
+/// every tick: only the lane segment that holds the playhead should watch it.
+final songwriterTickInBarProvider = Provider<int>((ref) {
+  final (tick, measureTicks) = ref.watch(
+    songwriterPlaybackProvider.select((p) => (p.currentTick, p.measureTicks)),
+  );
+  if (tick == null || measureTicks <= 0) return 0;
+  return tick % measureTicks;
 });
 
 /// The parked playback start tick, set by the per-section ruler and read by the

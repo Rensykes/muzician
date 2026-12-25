@@ -79,5 +79,10 @@ hooks:
 
 flutter:
   uses-material-design: true
+  fonts:
+    - family: Outfit
+      fonts:
+        - asset: assets/fonts/Outfit.ttf
   assets:
+    - assets/fonts/OFL.txt
     - schemas/muzician-exchange.v1.schema.json

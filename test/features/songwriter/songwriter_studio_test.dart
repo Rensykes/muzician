@@ -32,9 +32,8 @@ class _StudioHost extends ConsumerWidget {
       child: MaterialApp(
         theme: StudioTheme.data(variant),
         builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(
-            context,
-          ).copyWith(textScaler: TextScaler.linear(scale)),
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: TextScaler.linear(scale)),
           child: child!,
         ),
         home: Scaffold(body: child),
@@ -256,13 +255,6 @@ void main() {
       for (final control in [('barsPill', 'Bars'), ('repeatPill', 'Verses')]) {
         final disclosure = find.byKey(Key('${control.$1}_${section.id}'));
         expect(tester.getSize(disclosure).height, greaterThanOrEqualTo(44));
-        expect(
-          find.descendant(
-            of: disclosure,
-            matching: find.byIcon(Icons.keyboard_arrow_down_rounded),
-          ),
-          findsOneWidget,
-        );
         await tester.tap(disclosure);
         await tester.pumpAndSettle();
         expect(find.text(control.$2), findsOneWidget);
@@ -275,7 +267,7 @@ void main() {
           of: find.byKey(Key('sectionMixer_${section.id}')),
           matching: find.text('Mixer'),
         ),
-        size.width >= 700 ? findsOneWidget : findsNothing,
+        findsOneWidget,
       );
       expect(tester.takeException(), isNull);
       await tester.tap(find.byKey(Key('sheetSectionMenu_${section.id}')));
@@ -412,7 +404,7 @@ void main() {
       );
       await tester.pump(const Duration(milliseconds: 600));
       expect(find.text('Writer'), findsOneWidget);
-      expect(find.text('Save version'), findsOneWidget);
+      expect(find.byKey(const Key('writerMenuButton')), findsOneWidget);
       expect(find.byKey(const Key('songwriterPlay')), findsOneWidget);
       expect(tester.takeException(), isNull);
 
@@ -428,13 +420,13 @@ void main() {
       final history = writer.historyRevision;
       container
           .read(settingsProvider.notifier)
-          .setThemeVariant(AppThemeVariant.studioMuzician);
+          .setThemeVariant(AppThemeVariant.flowLime);
       await tester.pumpAndSettle();
       expect(container.read(songwriterProvider), same(before));
       expect(writer.historyRevision, history);
       expect(
         StudioPalette.of(tester.element(find.byType(SongwriterScreenSheet))),
-        StudioPalette.studioMuzician,
+        StudioPalette.flowLime,
       );
       expect(tester.takeException(), isNull);
 
@@ -469,11 +461,11 @@ void main() {
       }
       await tester.pumpAndSettle();
       expect(find.byType(IndexedStack), findsOneWidget);
-      expect(find.byKey(const Key('writerSaveButton')), findsOneWidget);
+      expect(find.byKey(const Key('writerMenuButton')), findsOneWidget);
       expect(tester.takeException(), isNull);
       container
           .read(settingsProvider.notifier)
-          .setThemeVariant(AppThemeVariant.studioMuzician);
+          .setThemeVariant(AppThemeVariant.flowLime);
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
@@ -530,13 +522,10 @@ void main() {
       final before = container.read(songwriterProvider);
       container
           .read(settingsProvider.notifier)
-          .setThemeVariant(AppThemeVariant.studioMuzician);
+          .setThemeVariant(AppThemeVariant.flowLime);
       await tester.pumpAndSettle();
       final action = find.byKey(const Key('barActionChangeChord'));
-      expect(
-        StudioPalette.of(tester.element(action)),
-        StudioPalette.studioMuzician,
-      );
+      expect(StudioPalette.of(tester.element(action)), StudioPalette.flowLime);
       expect(container.read(songwriterProvider), same(before));
       await tester.tap(find.byKey(const Key('barActionLyrics')));
       await tester.pumpAndSettle();
@@ -599,15 +588,12 @@ void main() {
       expect(screen.showSavePanels, isFalse);
       container
           .read(settingsProvider.notifier)
-          .setThemeVariant(AppThemeVariant.studioMuzician);
+          .setThemeVariant(AppThemeVariant.flowLime);
       await tester.pumpAndSettle();
       expect(tester.element(roll), same(element));
       expect(ProviderScope.containerOf(tester.element(roll)), same(editor));
       expect(editor.read(pianoRollProvider), same(edited));
-      expect(
-        StudioPalette.of(tester.element(roll)),
-        StudioPalette.studioMuzician,
-      );
+      expect(StudioPalette.of(tester.element(roll)), StudioPalette.flowLime);
       expect(
         container.read(songwriterProvider).melodyPatterns.single,
         same(parentPattern),

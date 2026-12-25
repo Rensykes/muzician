@@ -3,6 +3,7 @@
 library;
 
 import 'package:material_ui/material_ui.dart';
+
 import '../../theme/studio_theme.dart';
 
 const double _kbW = 126;
@@ -51,18 +52,20 @@ class PianoChordDiagram extends StatelessWidget {
         constraints: BoxConstraints(minWidth: studio ? cardWidth : _kbW + 16),
         margin: EdgeInsets.only(right: studio ? 0 : 8),
         padding: EdgeInsets.symmetric(horizontal: 8, vertical: studio ? 6 : 8),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(studio ? 6 : 12),
-          color: isSelected
-              ? StudioPalette.of(context).violet.withValues(alpha: 0.12)
-              : Colors.white.withValues(alpha: 0.05),
-          border: Border.all(
-            color: isSelected
-                ? StudioPalette.of(context).violet.withValues(alpha: 0.45)
-                : Colors.white.withValues(alpha: 0.14),
-            width: isSelected ? 1.0 : 0.5,
-          ),
-        ),
+        decoration: StudioPalette.of(context).isStudio
+            ? null
+            : BoxDecoration(
+                borderRadius: BorderRadius.circular(12),
+                color: isSelected
+                    ? StudioPalette.of(context).violet.withValues(alpha: 0.12)
+                    : Colors.white.withValues(alpha: 0.05),
+                border: Border.all(
+                  color: isSelected
+                      ? StudioPalette.of(context).violet.withValues(alpha: 0.45)
+                      : Colors.white.withValues(alpha: 0.14),
+                  width: isSelected ? 1.0 : 0.5,
+                ),
+              ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -113,7 +116,9 @@ class _PianoChordPainter extends CustomPainter {
   });
 
   Color _fillFor(int midi) =>
-      (rootPc != null && midi % 12 == rootPc) ? colors.sky : colors.violet;
+      colors.isStudio || (rootPc != null && midi % 12 == rootPc)
+      ? colors.sky
+      : colors.violet;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -145,13 +150,25 @@ class _PianoChordPainter extends CustomPainter {
       if (midiSet.contains(midi)) {
         canvas.drawRect(
           rect,
-          Paint()..color = _fillFor(midi).withValues(alpha: 0.6),
+          Paint()
+            ..color = _fillFor(midi)
+                .withValues(alpha: colors.isStudio ? 1 : .6),
         );
+        if (colors.isStudio) {
+          canvas.drawCircle(
+            Offset(rect.center.dx, rect.bottom - 5),
+            whiteW * .23,
+            Paint()..color = colors.onAccent,
+          );
+        }
       }
     }
 
     // Black keys (drawn on top)
-    final blackFill = Paint()..color = const Color(0xFF0A0F1E);
+    final blackFill = Paint()
+      ..color = colors.isStudio
+          ? const Color(0xFF13191E)
+          : const Color(0xFF0A0F1E);
     for (var i = 0; i < whiteKeys - 1; i++) {
       final within = i % 7;
       if (!_blackAfter.contains(within)) continue;

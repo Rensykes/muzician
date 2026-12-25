@@ -70,8 +70,8 @@ void main() {
         final shell = tester.element(find.byType(IndexedStack).first);
 
         for (final variant in [
-          AppThemeVariant.studioMuzician,
-          AppThemeVariant.studio,
+          AppThemeVariant.flowLime,
+          AppThemeVariant.flowMint,
         ]) {
           await tester.tap(find.byKey(const ValueKey('nav_Settings')));
           await tester.pumpAndSettle();
@@ -83,9 +83,9 @@ void main() {
           expect(container.read(settingsProvider).themeVariant, variant);
           expect(
             StudioPalette.of(tester.element(choice)),
-            variant == AppThemeVariant.studio
-                ? StudioPalette.studio
-                : StudioPalette.studioMuzician,
+            variant == AppThemeVariant.flowMint
+                ? StudioPalette.flowMint
+                : StudioPalette.flowLime,
           );
           for (final destination in ['Fretboard', 'Piano', 'Roll', 'Writer']) {
             await tester.tap(find.byKey(ValueKey('nav_$destination')));

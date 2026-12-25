@@ -12,7 +12,7 @@ Widget _host(ProviderContainer container, Widget child) =>
     UncontrolledProviderScope(
       container: container,
       child: MaterialApp(
-        theme: StudioTheme.data(AppThemeVariant.studio),
+        theme: StudioTheme.data(AppThemeVariant.flowMint),
         home: Scaffold(body: child),
       ),
     );

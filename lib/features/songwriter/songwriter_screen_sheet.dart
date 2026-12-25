@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -13,12 +14,15 @@ import '../../models/harmony_lane_instrument.dart';
 import '../../schema/rules/save_system_rules.dart' show resolveSaveInProject;
 import '../../schema/rules/songwriter_library_match_rules.dart';
 import '../../schema/rules/songwriter_playback_rules.dart';
+import '../../schema/rules/songwriter_play_along_rules.dart'
+    show initialLaneView;
 import '../../schema/rules/songwriter_rules.dart';
 import '../../schema/rules/songwriter_third_above_rules.dart';
 import '../../schema/rules/songwriter_voicing_rules.dart';
 import '../../models/save_system.dart';
 import '../../store/save_system_store.dart';
 import '../../store/writer_save_binding_store.dart';
+import '../../ui/library_sheet.dart';
 import '../../ui/save_card_label.dart';
 import '../../store/songwriter_playback_store.dart';
 import '../../store/songwriter_stretch_controller.dart';
@@ -55,6 +59,7 @@ import 'songwriter_lane_delete_control.dart';
 import 'songwriter_section_ruler.dart';
 import 'songwriter_melody_pattern_editor.dart';
 import 'songwriter_melody_timeline.dart';
+import 'songwriter_flow_preview.dart';
 import 'songwriter_move_bars_dialog.dart';
 import 'songwriter_section_ops_dialogs.dart';
 import '../../store/songwriter_view_store.dart';
@@ -83,10 +88,8 @@ class _SongwriterScreenSheetState extends ConsumerState<SongwriterScreenSheet> {
   final _coachKeys = WriterCoachKeys();
 
   void _openSaveLoad(BuildContext context, {int initialTabIndex = 0}) {
-    showWidgetSheet(
+    showLibrarySheet(
       context: context,
-      title: 'Writer saves',
-      scrollBody: false,
       child: SongwriterSavePanel(initialTabIndex: initialTabIndex),
     );
   }
@@ -164,6 +167,7 @@ class _SongwriterScreenSheetState extends ConsumerState<SongwriterScreenSheet> {
     ref.watch(songwriterStretchTempoWatcherProvider);
     final project = ref.watch(songwriterProvider);
     final notifier = ref.read(songwriterProvider.notifier);
+    final flow = StudioPalette.of(context).isStudio;
     final selectedProjectId = ref.watch(
       saveSystemProvider.select((saveState) => saveState.selectedProjectId),
     );
@@ -235,27 +239,40 @@ class _SongwriterScreenSheetState extends ConsumerState<SongwriterScreenSheet> {
                     final twoColumns =
                         constraints.maxWidth >= 1100 &&
                         project.sections.length > 1;
+                    final wide = flow && constraints.maxWidth >= 1000;
+                    final inset = wide
+                        ? 32.0
+                        : (constraints.maxWidth < 700 ? 16.0 : 24.0);
                     final columnWidth = twoColumns
-                        ? (constraints.maxWidth - 48 - 24) / 2
+                        ? (constraints.maxWidth - 2 * inset - 24) / 2
                         : null;
+                    if (flow && project.sections.isEmpty) {
+                      return _FlowStart(
+                        key: _coachKeys.addSection,
+                        onAdd: () =>
+                            notifier.addSection(label: null, lengthBars: 8),
+                        onImport: () => showWriterImportFlow(context, ref),
+                      );
+                    }
                     return ListView(
                       padding: EdgeInsets.fromLTRB(
-                        constraints.maxWidth < 700 ? 16 : 24,
-                        4,
-                        constraints.maxWidth < 700 ? 16 : 24,
+                        inset,
+                        wide ? 20 : 4,
+                        inset,
                         80,
                       ),
                       children: [
                         if (project.sections.isEmpty)
                           _EmptyState(
                             key: const Key('songwriterEmptyHint'),
+                            onImport: () => showWriterImportFlow(context, ref),
                             onAddSection: () =>
                                 notifier.addSection(label: null, lengthBars: 8),
                           ),
-                        if (project.sections.length > 1)
+                        if (project.sections.length > 1 && !flow)
                           Padding(
                             padding: const EdgeInsets.only(bottom: 8),
-                            child: Row(
+                            child: Wrap(
                               children: [
                                 TextButton.icon(
                                   key: const Key('writerCollapseAllSections'),
@@ -318,7 +335,7 @@ class _SongwriterScreenSheetState extends ConsumerState<SongwriterScreenSheet> {
                         else
                           for (final section in project.sections)
                             Padding(
-                              padding: const EdgeInsets.only(bottom: 24),
+                              padding: EdgeInsets.only(bottom: flow ? 10 : 24),
                               child: _SectionSheet(
                                 sectionId: section.id,
                                 onEditInstrumentSave:
@@ -399,7 +416,12 @@ class _SectionSheet extends ConsumerWidget {
     var harmonyLanes = section.lanes
         .where((l) => l.kind == SongLaneKind.harmony)
         .toList();
-    if (harmonyLanes.isEmpty) {
+    if (harmonyLanes.isEmpty &&
+        !section.lanes.any(
+          (lane) =>
+              lane.kind == SongLaneKind.melody ||
+              lane.kind == SongLaneKind.drum,
+        )) {
       // Placeholder so the empty bar grid still renders; the first chord tap
       // creates the real lane via onEnsureLane.
       harmonyLanes = const [
@@ -441,11 +463,12 @@ class _SectionSheet extends ConsumerWidget {
       );
     }
 
+    final flow = StudioPalette.of(context).isStudio;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _SectionHeading(section: section),
-        const SizedBox(height: 8),
+        SizedBox(height: flow ? 0 : 8),
         for (var i = 0; i < section.repeat.clamp(1, 32); i++)
           Padding(
             padding: EdgeInsets.only(bottom: i == section.repeat - 1 ? 0 : 18),
@@ -465,6 +488,12 @@ class _SectionSheet extends ConsumerWidget {
                 label: 'Harmony',
               ),
             ),
+          ),
+        if (harmonyLanes.isEmpty && !flow)
+          TextButton.icon(
+            icon: const Icon(Icons.add),
+            label: const Text('Add Harmony'),
+            onPressed: () => _addHarmonyLane(context, ref, sectionId),
           ),
         // Save-lane blocks are rendered inline on the bar grid (badge over a
         // chord, or a standalone save cell), so no separate lane summary here.
@@ -516,6 +545,14 @@ class _SectionInstance extends ConsumerWidget {
         }
       },
     );
+    final flow = StudioPalette.of(context).isStudio;
+    final short =
+        flow &&
+        MediaQuery.sizeOf(context).height < 500 &&
+        MediaQuery.sizeOf(context).width >= 600;
+    final emptyLyrics =
+        instanceIndex >= section.lyrics.length ||
+        section.lyrics[instanceIndex].isEmpty;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -531,8 +568,18 @@ class _SectionInstance extends ConsumerWidget {
               ),
             ),
           ),
-        SongwriterSectionRuler(section: section, instanceIndex: instanceIndex),
-        const SizedBox(height: 6),
+        Padding(
+          padding: EdgeInsets.only(
+            left: short && harmonyLanes.isEmpty && section.lengthBars <= 4
+                ? _flowTrackInset(context)
+                : 0,
+          ),
+          child: SongwriterSectionRuler(
+            section: section,
+            instanceIndex: instanceIndex,
+          ),
+        ),
+        if (!flow) const SizedBox(height: 6),
         for (var li = 0; li < harmonyLanes.length; li++) ...[
           _HarmonyLaneHeader(
             section: section,
@@ -571,31 +618,35 @@ class _SectionInstance extends ConsumerWidget {
             onEditInstrumentSave: onEditInstrumentSave,
           ),
         ],
-        // Drum lanes (one strip per drum lane on this section).
-        for (final lane in section.lanes.where(
-          (l) => l.kind == SongLaneKind.drum,
-        )) ...[
-          const SizedBox(height: 8),
-          _DrumLaneRow(
-            key: Key('sheetDrumLane_${lane.id}_$instanceIndex'),
-            section: section,
-            lane: lane,
-            instanceIndex: instanceIndex,
-          ),
-        ],
-        for (final lane in section.lanes.where(
-          (l) => l.kind == SongLaneKind.melody,
-        )) ...[
-          const SizedBox(height: 8),
-          _PatternLaneRow(
-            key: Key('sheetMelodyLane_${lane.id}_$instanceIndex'),
-            section: section,
-            lane: lane,
-            instanceIndex: instanceIndex,
-            isMelody: true,
-            onEditMelodyPerformance: onEditMelodyPerformance,
-          ),
-        ],
+        for (final kind
+            in flow
+                ? const [SongLaneKind.melody, SongLaneKind.drum]
+                : const [SongLaneKind.drum, SongLaneKind.melody])
+          for (final lane in section.lanes.where((l) => l.kind == kind)) ...[
+            SizedBox(
+              height: short
+                  ? 6
+                  : flow
+                  ? 2
+                  : 8,
+            ),
+            if (kind == SongLaneKind.drum)
+              _DrumLaneRow(
+                key: Key('sheetDrumLane_${lane.id}_$instanceIndex'),
+                section: section,
+                lane: lane,
+                instanceIndex: instanceIndex,
+              )
+            else
+              _PatternLaneRow(
+                key: Key('sheetMelodyLane_${lane.id}_$instanceIndex'),
+                section: section,
+                lane: lane,
+                instanceIndex: instanceIndex,
+                isMelody: true,
+                onEditMelodyPerformance: onEditMelodyPerformance,
+              ),
+          ],
         for (final lane in section.lanes.where(
           (l) => l.kind == SongLaneKind.guitarStrum,
         )) ...[
@@ -634,8 +685,70 @@ class _SectionInstance extends ConsumerWidget {
             ),
           ),
         // Free-text lyrics for this verse — decoupled from bars.
-        const SizedBox(height: 8),
-        _SectionLyrics(section: section, instanceIndex: instanceIndex),
+        if (flow && harmonyLanes.isEmpty)
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Flexible(
+                child: TextButton.icon(
+                  style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                  icon: const Icon(Icons.add, size: 18),
+                  label: const Text('Add Harmony'),
+                  onPressed: () => _addHarmonyLane(context, ref, section.id),
+                ),
+              ),
+              Flexible(
+                child: PopupMenuButton<String>(
+                  tooltip: 'Add lane',
+                  onSelected: (value) {
+                    if (value == 'lyrics') {
+                      _SectionLyrics(
+                        section: section,
+                        instanceIndex: instanceIndex,
+                      )._edit(context, ref, '');
+                    } else {
+                      _addPatternLane(ref, section, value);
+                    }
+                  },
+                  itemBuilder: (_) => [
+                    ..._laneChoices(includeStrum: false),
+                    if (emptyLyrics)
+                      PopupMenuItem(
+                        key: Key('sectionLyrics_${section.id}_$instanceIndex'),
+                        value: 'lyrics',
+                        child: const ListTile(
+                          leading: Icon(Icons.lyrics_outlined),
+                          title: Text('Add lyrics'),
+                        ),
+                      ),
+                  ],
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 44),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.add, size: 17),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            'Add lane',
+                            style: TextStyle(
+                              color: StudioPalette.of(context).textSecondary,
+                              fontSize: 14,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        if (!(flow && harmonyLanes.isEmpty && emptyLyrics)) ...[
+          const SizedBox(height: 8),
+          _SectionLyrics(section: section, instanceIndex: instanceIndex),
+        ],
       ],
     );
   }
@@ -916,6 +1029,19 @@ class _SectionLyrics extends ConsumerWidget {
     final text = instanceIndex < section.lyrics.length
         ? section.lyrics[instanceIndex]
         : '';
+    final palette = StudioPalette.of(context);
+    if (palette.isStudio && text.isEmpty) {
+      return Align(
+        alignment: Alignment.centerRight,
+        child: TextButton.icon(
+          key: Key('sectionLyrics_${section.id}_$instanceIndex'),
+          style: TextButton.styleFrom(foregroundColor: palette.textSecondary),
+          onPressed: () => _edit(context, ref, text),
+          icon: const Icon(Icons.add, size: 18),
+          label: const Text('Add lyrics'),
+        ),
+      );
+    }
     return GestureDetector(
       key: Key('sectionLyrics_${section.id}_$instanceIndex'),
       behavior: HitTestBehavior.opaque,
@@ -1104,70 +1230,108 @@ class _SectionHeading extends ConsumerWidget {
       writerCollapsedSectionsProvider.select((ids) => ids.contains(section.id)),
     );
     final canAddGuitarStrumLane = notifier.canAddGuitarStrumLane(section.id);
-    final studio = StudioPalette.of(context).isStudio;
+    final flow = StudioPalette.of(context).isStudio;
+    final size = MediaQuery.sizeOf(context);
+    final short = size.height < 500;
     final disclosureStyle = TextButton.styleFrom(
       minimumSize: const Size(44, 44),
-      padding: const EdgeInsets.symmetric(horizontal: 8),
+      padding: EdgeInsets.symmetric(horizontal: flow ? 4 : 8),
       foregroundColor: StudioPalette.of(context).textSecondary,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-      textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+      textStyle: TextStyle(
+        fontFamily: StudioPalette.of(context).fontFamily,
+        fontSize: flow ? 14 : 12,
+        fontWeight: FontWeight.w600,
+      ),
     );
     final title = (section.label?.isNotEmpty ?? false)
-        ? (studio ? section.label! : section.label!.toUpperCase())
-        : (studio ? 'Section' : 'SECTION');
+        ? (flow ? section.label! : section.label!.toUpperCase())
+        : (flow ? 'Section' : 'SECTION');
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: flow
+          ? CrossAxisAlignment.stretch
+          : CrossAxisAlignment.start,
       children: [
         Wrap(
+          alignment: flow ? WrapAlignment.spaceBetween : WrapAlignment.start,
           crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 4,
+          spacing: flow ? 0 : 4,
           children: [
-            IconButton(
-              key: Key('writerSectionFold_${section.id}'),
-              tooltip: collapsed ? 'Expand section' : 'Collapse section',
-              constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-              padding: EdgeInsets.zero,
-              icon: Icon(
-                collapsed ? Icons.expand_more : Icons.expand_less,
-                size: 20,
-                color: StudioPalette.of(context).textSecondary,
+            if (!flow)
+              IconButton(
+                key: Key('writerSectionFold_${section.id}'),
+                tooltip: collapsed ? 'Expand section' : 'Collapse section',
+                constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+                padding: EdgeInsets.zero,
+                icon: Icon(
+                  collapsed ? Icons.expand_more : Icons.expand_less,
+                  size: 20,
+                  color: StudioPalette.of(context).textSecondary,
+                ),
+                onPressed: () => ref
+                    .read(writerCollapsedSectionsProvider.notifier)
+                    .toggle(section.id),
               ),
-              onPressed: () => ref
-                  .read(writerCollapsedSectionsProvider.notifier)
-                  .toggle(section.id),
-            ),
             SizedBox(
-              width: studio ? 96 : double.infinity,
+              width: flow
+                  ? (size.width < 360
+                        ? 78
+                        : size.width < 600
+                        ? 98
+                        : 146)
+                  : double.infinity,
               child: GestureDetector(
-                onTap: () => _editName(context, notifier),
+                onTap: flow
+                    ? () => ref
+                          .read(writerCollapsedSectionsProvider.notifier)
+                          .toggle(section.id)
+                    : () => _editName(context, notifier),
+                key: flow ? Key('writerSectionFold_${section.id}') : null,
                 behavior: HitTestBehavior.opaque,
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: 44),
+                  constraints: BoxConstraints(
+                    minHeight: flow && !short ? 56 : 44,
+                  ),
                   child: Align(
                     alignment: Alignment.centerLeft,
-                    child: Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: StudioPalette.of(context).textPrimary,
-                        fontSize: studio ? 15 : 20,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.2,
-                      ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: StudioPalette.of(context).textPrimary,
+                              fontSize: 20,
+                              fontWeight: flow
+                                  ? FontWeight.w800
+                                  : FontWeight.w700,
+                              letterSpacing: flow ? -.6 : 0.2,
+                            ),
+                          ),
+                        ),
+                        if (flow)
+                          Icon(
+                            collapsed ? Icons.expand_more : Icons.expand_less,
+                            size: 17,
+                            semanticLabel: collapsed
+                                ? 'Expand section'
+                                : 'Collapse section',
+                          ),
+                      ],
                     ),
                   ),
                 ),
               ),
             ),
-            if (!studio) const SizedBox(width: 8),
-            if (studio)
-              TextButton.icon(
+            if (!flow) const SizedBox(width: 8),
+            if (flow)
+              TextButton(
                 key: Key('barsPill_${section.id}'),
                 style: disclosureStyle,
-                iconAlignment: IconAlignment.end,
-                icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 16),
-                label: Text('${section.lengthBars} bars'),
+                child: Text('${section.lengthBars} bars'),
                 onPressed: () => _openStepper(
                   context,
                   title: 'Bars',
@@ -1205,16 +1369,14 @@ class _SectionHeading extends ConsumerWidget {
                   ),
                 ),
               ),
-            if (!studio) const SizedBox(width: 10),
+            if (!flow) const SizedBox(width: 10),
             // Always-visible repeat control: \u00d7N tiles the section into N verses.
             // Muted at \u00d71 so it stays discoverable; accented once repeated.
-            if (studio)
-              TextButton.icon(
+            if (flow)
+              TextButton(
                 key: Key('repeatPill_${section.id}'),
                 style: disclosureStyle,
-                iconAlignment: IconAlignment.end,
-                icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 16),
-                label: Text('×${section.repeat}'),
+                child: Text('×${section.repeat}'),
                 onPressed: () => _openStepper(
                   context,
                   title: 'Verses',
@@ -1251,7 +1413,7 @@ class _SectionHeading extends ConsumerWidget {
                   ),
                 ),
               ),
-            if (studio && MediaQuery.sizeOf(context).width < 700)
+            if (flow && size.width < 360)
               IconButton(
                 key: Key('sectionMixer_${section.id}'),
                 tooltip: 'Mixer',
@@ -1265,11 +1427,14 @@ class _SectionHeading extends ConsumerWidget {
             else
               TextButton.icon(
                 key: Key('sectionMixer_${section.id}'),
-                icon: Icon(
-                  Icons.tune,
-                  size: 18,
-                  color: StudioPalette.of(context).textPrimary,
-                ),
+                style: flow ? disclosureStyle : null,
+                icon: flow
+                    ? null
+                    : Icon(
+                        Icons.tune,
+                        size: 18,
+                        color: StudioPalette.of(context).textPrimary,
+                      ),
                 label: const Text('Mixer'),
                 onPressed: () => showSongwriterMixerSheet(
                   context,
@@ -1280,10 +1445,13 @@ class _SectionHeading extends ConsumerWidget {
             PopupMenuButton<String>(
               key: Key('sheetSectionMenu_${section.id}'),
               icon: Icon(
-                Icons.more_vert,
+                flow ? Icons.more_horiz : Icons.more_vert,
                 color: StudioPalette.of(context).textPrimary,
               ),
               onSelected: (value) async {
+                if (value == 'renameSection') {
+                  _editName(context, notifier);
+                }
                 if (value == 'removeSection') {
                   _removeSection(context, ref, notifier);
                 }
@@ -1320,112 +1488,18 @@ class _SectionHeading extends ConsumerWidget {
                 }
                 if (value == 'addHarmonyLane') {
                   if (!context.mounted) return;
-                  final instrument = await _promptHarmonyLaneInstrument(
-                    context,
-                  );
-                  if (instrument == null || !context.mounted) return;
-                  final harmonyCount = ref
-                      .read(songwriterProvider)
-                      .sections
-                      .firstWhere((s) => s.id == section.id)
-                      .lanes
-                      .where((l) => l.kind == SongLaneKind.harmony)
-                      .length;
-                  ref
-                      .read(songwriterProvider.notifier)
-                      .addHarmonyLane(
-                        sectionId: section.id,
-                        harmonyInstrument: instrument,
-                        label: harmonyLaneFallbackLabel(harmonyCount),
-                      );
+                  await _addHarmonyLane(context, ref, section.id);
                 }
-                if (value == 'addDrumLane') {
-                  final notifier = ref.read(songwriterProvider.notifier);
-                  notifier.runHistoryGroup(() {
-                    notifier.addLane(
-                      sectionId: section.id,
-                      kind: SongLaneKind.drum,
-                      label: 'Beat',
-                    );
-                    final laneId = ref
-                        .read(songwriterProvider)
-                        .sections
-                        .firstWhere((s) => s.id == section.id)
-                        .lanes
-                        .lastWhere((l) => l.kind == SongLaneKind.drum)
-                        .id;
-                    final patternId = notifier.addDrumPattern(name: 'Pattern');
-                    notifier.addDrumBlock(
-                      sectionId: section.id,
-                      laneId: laneId,
-                      patternId: patternId,
-                      startBar: 0,
-                      spanBars: section.lengthBars,
-                    );
-                  });
-                }
-                if (value == 'addAudioLane') {
-                  ref
-                      .read(songwriterProvider.notifier)
-                      .addLane(
-                        sectionId: section.id,
-                        kind: SongLaneKind.audio,
-                        label: 'Sample',
-                      );
-                }
-                if (value == 'addMelodyLane') {
-                  final notifier = ref.read(songwriterProvider.notifier);
-                  notifier.runHistoryGroup(() {
-                    final laneId = notifier.addLane(
-                      sectionId: section.id,
-                      kind: SongLaneKind.melody,
-                      label: 'Melody',
-                    );
-                    final patternId = notifier.addMelodyPattern(
-                      name: 'Melody',
-                      lengthTicks: ref
-                          .read(songwriterProvider)
-                          .config
-                          .measureTicks,
-                    );
-                    notifier.addMelodyBlock(
-                      sectionId: section.id,
-                      laneId: laneId,
-                      patternId: patternId,
-                      startBar: 0,
-                      spanBars: 1,
-                    );
-                  });
-                }
-                if (value == 'addGuitarStrumLane') {
-                  final notifier = ref.read(songwriterProvider.notifier);
-                  notifier.runHistoryGroup(() {
-                    final laneId = notifier.addLane(
-                      sectionId: section.id,
-                      kind: SongLaneKind.guitarStrum,
-                      label: 'Guitar Strum',
-                    );
-                    if (laneId.isEmpty) return;
-                    final patternId = notifier.addGuitarStrumPattern(
-                      name: 'Strum',
-                      lengthTicks: ref
-                          .read(songwriterProvider)
-                          .config
-                          .measureTicks,
-                    );
-                    notifier.addGuitarStrumBlock(
-                      sectionId: section.id,
-                      laneId: laneId,
-                      patternId: patternId,
-                      startBar: 0,
-                      spanBars: section.lengthBars,
-                    );
-                  });
+                if (value == 'addDrumLane' ||
+                    value == 'addAudioLane' ||
+                    value == 'addMelodyLane' ||
+                    value == 'addGuitarStrumLane') {
+                  _addPatternLane(ref, section, value);
                 }
               },
               tooltip: 'Section actions',
               itemBuilder: (_) => [
-                if (studio)
+                if (flow)
                   PopupMenuItem(
                     key: Key('removeSection_${section.id}'),
                     value: 'removeSection',
@@ -1481,6 +1555,14 @@ class _SectionHeading extends ConsumerWidget {
                       ),
                     ),
                 ],
+                if (flow)
+                  const PopupMenuItem(
+                    value: 'renameSection',
+                    child: ListTile(
+                      leading: Icon(Icons.edit_outlined),
+                      title: Text('Rename section'),
+                    ),
+                  ),
                 const PopupMenuItem(
                   key: Key('addHarmonyLaneSheetAction'),
                   value: 'addHarmonyLane',
@@ -1490,47 +1572,11 @@ class _SectionHeading extends ConsumerWidget {
                     dense: true,
                   ),
                 ),
-                const PopupMenuItem(
-                  key: Key('addDrumLaneSheetAction'),
-                  value: 'addDrumLane',
-                  child: ListTile(
-                    leading: Icon(Icons.graphic_eq),
-                    title: Text('Add drum lane'),
-                    dense: true,
-                  ),
-                ),
-                const PopupMenuItem(
-                  key: Key('addAudioLaneSheetAction'),
-                  value: 'addAudioLane',
-                  child: ListTile(
-                    leading: Icon(Icons.mic),
-                    title: Text('Add audio lane'),
-                    dense: true,
-                  ),
-                ),
-                const PopupMenuItem(
-                  key: Key('addMelodyLaneSheetAction'),
-                  value: 'addMelodyLane',
-                  child: ListTile(
-                    leading: Icon(Icons.music_note),
-                    title: Text('Add melody lane'),
-                    dense: true,
-                  ),
-                ),
-                if (canAddGuitarStrumLane)
-                  const PopupMenuItem(
-                    key: Key('addGuitarStrumLaneSheetAction'),
-                    value: 'addGuitarStrumLane',
-                    child: ListTile(
-                      leading: Icon(Icons.music_note_outlined),
-                      title: Text('Add guitar strum lane'),
-                      dense: true,
-                    ),
-                  ),
+                ..._laneChoices(includeStrum: canAddGuitarStrumLane),
               ],
             ),
-            if (!studio) const SizedBox(width: 4),
-            if (!studio)
+            if (!flow) const SizedBox(width: 4),
+            if (!flow)
               IconButton(
                 key: Key('removeSection_${section.id}'),
                 onPressed: () => _removeSection(context, ref, notifier),
@@ -1545,8 +1591,10 @@ class _SectionHeading extends ConsumerWidget {
               ),
           ],
         ),
-        SizedBox(height: studio ? 2 : 6),
-        Container(height: 1, color: StudioPalette.of(context).glassBorder),
+        if (!flow) ...[
+          const SizedBox(height: 6),
+          Container(height: 1, color: StudioPalette.of(context).glassBorder),
+        ],
       ],
     );
   }
@@ -2252,12 +2300,109 @@ class _HarmonyGuitarSound extends ConsumerWidget {
   }
 }
 
+List<PopupMenuItem<String>> _laneChoices({required bool includeStrum}) => [
+  for (final (value, icon, label) in [
+    ('addDrumLane', Icons.graphic_eq, 'Add drum lane'),
+    ('addAudioLane', Icons.mic, 'Add audio lane'),
+    ('addMelodyLane', Icons.music_note, 'Add melody lane'),
+    if (includeStrum)
+      (
+        'addGuitarStrumLane',
+        Icons.music_note_outlined,
+        'Add guitar strum lane',
+      ),
+  ])
+    PopupMenuItem(
+      key: Key('${value}SheetAction'),
+      value: value,
+      child: ListTile(leading: Icon(icon), title: Text(label), dense: true),
+    ),
+];
+
+void _addPatternLane(WidgetRef ref, SongSection section, String value) {
+  final notifier = ref.read(songwriterProvider.notifier);
+  final (kind, label) = switch (value) {
+    'addDrumLane' => (SongLaneKind.drum, 'Beat'),
+    'addAudioLane' => (SongLaneKind.audio, 'Sample'),
+    'addMelodyLane' => (SongLaneKind.melody, 'Melody'),
+    'addGuitarStrumLane' => (SongLaneKind.guitarStrum, 'Guitar Strum'),
+    _ => throw ArgumentError.value(value, 'value'),
+  };
+  notifier.runHistoryGroup(() {
+    final id = notifier.addLane(
+      sectionId: section.id,
+      kind: kind,
+      label: label,
+    );
+    if (id.isEmpty || kind == SongLaneKind.audio) return;
+    final ticks = ref.read(songwriterProvider).config.measureTicks;
+    if (kind == SongLaneKind.drum) {
+      notifier.addDrumBlock(
+        sectionId: section.id,
+        laneId: id,
+        patternId: notifier.addDrumPattern(name: 'Pattern'),
+        startBar: 0,
+        spanBars: section.lengthBars,
+      );
+    } else if (kind == SongLaneKind.melody) {
+      notifier.addMelodyBlock(
+        sectionId: section.id,
+        laneId: id,
+        patternId: notifier.addMelodyPattern(
+          name: 'Melody',
+          lengthTicks: ticks,
+        ),
+        startBar: 0,
+        spanBars: 1,
+      );
+    } else {
+      notifier.addGuitarStrumBlock(
+        sectionId: section.id,
+        laneId: id,
+        patternId: notifier.addGuitarStrumPattern(
+          name: 'Strum',
+          lengthTicks: ticks,
+        ),
+        startBar: 0,
+        spanBars: section.lengthBars,
+      );
+    }
+  });
+}
+
+Future<void> _addHarmonyLane(
+  BuildContext context,
+  WidgetRef ref,
+  String sectionId,
+) async {
+  final instrument = await _promptHarmonyLaneInstrument(context);
+  if (instrument == null || !context.mounted) return;
+  final section = ref
+      .read(songwriterProvider)
+      .sections
+      .where((s) => s.id == sectionId)
+      .firstOrNull;
+  if (section == null) return;
+  final count = section.lanes
+      .where((l) => l.kind == SongLaneKind.harmony)
+      .length;
+  ref
+      .read(songwriterProvider.notifier)
+      .addLane(
+        sectionId: sectionId,
+        kind: SongLaneKind.harmony,
+        harmonyInstrument: instrument,
+        label: harmonyLaneFallbackLabel(count),
+      );
+}
+
 Future<HarmonyLaneInstrument?> _promptHarmonyLaneInstrument(
   BuildContext context,
 ) => showStudioModalBottomSheet<HarmonyLaneInstrument>(
   context: context,
+  isScrollControlled: true,
   builder: (context) => SafeArea(
-    child: Padding(
+    child: SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -4259,6 +4404,200 @@ String _barCellSemanticsLabel(
   return '$label, bar ${startBar + 1}$broken';
 }
 
+double _flowTrackInset(BuildContext context) =>
+    (MediaQuery.sizeOf(context).width * .34).clamp(246.0, 300.0);
+
+class _FlowTrack extends ConsumerWidget {
+  const _FlowTrack({
+    required this.section,
+    required this.lane,
+    required this.instance,
+    required this.name,
+    required this.actions,
+    required this.child,
+  });
+
+  final SongSection section;
+  final SongLane lane;
+  final int instance;
+  final String name;
+  final Widget actions;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final palette = StudioPalette.of(context);
+    final drum = lane.kind == SongLaneKind.drum;
+    final followed = _isFollowed(ref, section, lane);
+    final accent = followed ? palette.sky : palette.textPrimary;
+    final sound = drum
+        ? 'Drum kit'
+        : switch (lane.melodySound) {
+            MelodyLaneSound.cleanGuitar => 'Clean guitar',
+            MelodyLaneSound.distortedGuitar => 'Distorted guitar',
+            MelodyLaneSound.piano => 'Piano',
+            null => 'Pattern sound',
+          };
+    final title = lane.label ?? name;
+    final size = MediaQuery.sizeOf(context);
+    final inline =
+        size.height < 500 && size.width >= 600 && section.lengthBars <= 4;
+    final header = Row(
+      children: [
+        _FollowPart(section, lane, instance),
+        if (lane.muted)
+          Tooltip(
+            message: 'Muted · Use Mixer to unmute',
+            child: Icon(
+              Icons.volume_off_outlined,
+              size: 17,
+              color: palette.orange,
+            ),
+          ),
+        Expanded(
+          flex: 3,
+          child: Tooltip(
+            message: {title, name, sound}.join(' · '),
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: accent,
+                fontWeight: FontWeight.w700,
+                fontSize: 15,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 4),
+        if (!inline || size.width >= 790)
+          Flexible(
+            flex: 2,
+            fit: FlexFit.tight,
+            child: Text(
+              inline && sound == 'Clean guitar'
+                  ? 'Clean'
+                  : inline && sound == 'Distorted guitar'
+                  ? 'Distorted'
+                  : sound,
+              textAlign: TextAlign.right,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 13, color: palette.textSecondary),
+            ),
+          ),
+        actions,
+      ],
+    );
+    if (inline) {
+      return Row(
+        children: [
+          SizedBox(width: _flowTrackInset(context), child: header),
+          Expanded(child: child),
+        ],
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [header, child],
+    );
+  }
+}
+
+int _partIndex(SongSection section, SongLane lane) => section.lanes
+    .takeWhile((candidate) => candidate.id != lane.id)
+    .where((candidate) => candidate.kind == lane.kind)
+    .length;
+
+bool _isFollowed(WidgetRef ref, SongSection section, SongLane lane) {
+  final index = _partIndex(section, lane);
+  return ref.watch(
+    songwriterPracticeProvider.select(
+      (p) => p.followedLaneKind == lane.kind && p.followedLaneIndex == index,
+    ),
+  );
+}
+
+class _FollowPart extends ConsumerWidget {
+  const _FollowPart(this.section, this.lane, this.instanceIndex);
+
+  final SongSection section;
+  final SongLane lane;
+  final int instanceIndex;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final index = _partIndex(section, lane);
+    final followed = _isFollowed(ref, section, lane);
+    final palette = StudioPalette.of(context);
+    final partIcon = lane.kind == SongLaneKind.drum
+        ? Icons.graphic_eq
+        : lane.melodySound == MelodyLaneSound.piano
+        ? Icons.piano_outlined
+        : Icons.grid_on_outlined;
+    Widget indicator(bool active) {
+      final color = active ? palette.sky : palette.textPrimary;
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            active ? Icons.radio_button_checked : Icons.radio_button_unchecked,
+            color: color,
+            size: 16,
+          ),
+          const SizedBox(width: 6),
+          Icon(partIcon, size: 17, color: color),
+        ],
+      );
+    }
+
+    return IconButton(
+      key: Key('followLane_${lane.id}_$instanceIndex'),
+      tooltip:
+          'Follow ${lane.label ?? laneKindFallbackLabel(lane.kind)} in Play along',
+      isSelected: followed,
+      alignment: StudioPalette.of(context).isStudio
+          ? Alignment.centerLeft
+          : Alignment.center,
+      padding: StudioPalette.of(context).isStudio ? EdgeInsets.zero : null,
+      selectedIcon: palette.isStudio
+          ? indicator(true)
+          : Icon(
+              Icons.radio_button_checked,
+              color: StudioPalette.of(context).sky,
+            ),
+      icon: palette.isStudio
+          ? indicator(false)
+          : const Icon(Icons.radio_button_unchecked),
+      iconSize: 18,
+      onPressed: () {
+        final project = ref.read(songwriterProvider);
+        final practice = ref.read(songwriterPracticeProvider.notifier);
+        if (!followed) {
+          practice
+            ..setFollowedLane(lane.kind, index)
+            ..setFollowedView(initialLaneView(project, lane.kind, index));
+        }
+        if (ref.read(songwriterPlaybackProvider).status ==
+            SongwriterPlaybackStatus.idle) {
+          ref
+              .read(songwriterStartTickProvider.notifier)
+              .setTick(
+                sectionBarGlobalTick(
+                  project.sections,
+                  project.config,
+                  section.id,
+                  0,
+                  instanceIndex: instanceIndex,
+                ),
+              );
+        }
+      },
+    );
+  }
+}
+
 class _DrumLaneRow extends ConsumerWidget {
   const _DrumLaneRow({
     super.key,
@@ -4284,6 +4623,121 @@ class _DrumLaneRow extends ConsumerWidget {
     final patternsById = {
       for (final p in ref.read(songwriterProvider).drumPatterns) p.id: p,
     };
+    final block = lane.blocks.length == 1 ? lane.blocks.single : null;
+    final pattern = patternsById[block?.patternId];
+    final palette = StudioPalette.of(context);
+    if (palette.isStudio &&
+        block != null &&
+        block.startBar >= 0 &&
+        block.spanBars > 0 &&
+        block.endBar <= bars &&
+        pattern != null &&
+        pattern.lengthTicks > 0) {
+      final entry = writerSaveEntryForBlock(saveState, block);
+      if (entry != null || block.saveId == null) {
+        final followed = _isFollowed(ref, section, lane);
+        final measureTicks = ref.watch(
+          songwriterProvider.select((p) => p.config.measureTicks),
+        );
+        FlowDrumPainter drumPainter({int? soundingTick}) => FlowDrumPainter(
+          pattern: pattern,
+          bars: block.spanBars,
+          measureTicks: measureTicks,
+          palette: palette,
+          soundingTick: soundingTick,
+        );
+        return _FlowTrack(
+          section: section,
+          lane: lane,
+          instance: instanceIndex,
+          name: entry?.name ?? pattern.name,
+          actions: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (entry != null)
+                writerLinkedBlockActionsMenu(
+                  context,
+                  ref,
+                  section: section,
+                  lane: lane,
+                  block: block,
+                  entry: entry,
+                  onDeleteLane: () => SongwriterLaneDeleteControl.confirm(
+                    context,
+                    ref,
+                    section,
+                    lane,
+                  ),
+                )
+              else
+                SongwriterLaneDeleteControl(
+                  section: section,
+                  lane: lane,
+                  instanceIndex: instanceIndex,
+                ),
+            ],
+          ),
+          child: SongwriterPlayheadRow(
+            sectionId: section.id,
+            instanceIndex: instanceIndex,
+            rowStartBar: 0,
+            barsInRow: bars,
+            child: FractionallySizedBox(
+              widthFactor: block.spanBars / bars,
+              alignment: block.spanBars == bars
+                  ? Alignment.center
+                  : Alignment(
+                      2 * block.startBar / (bars - block.spanBars) - 1,
+                      0,
+                    ),
+              child: Semantics(
+                button: true,
+                label: 'Edit drum pattern ${pattern.name}',
+                child: InkWell(
+                  key: Key('sheetDrumTile_${pattern.id}'),
+                  onTap: () => showSongwriterDrumPatternSheet(
+                    context: context,
+                    patternId: pattern.id,
+                    sectionId: section.id,
+                  ),
+                  child: Container(
+                    height: flowPreviewHeight(context),
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    decoration: BoxDecoration(
+                      color: palette.surface,
+                      borderRadius: BorderRadius.circular(7),
+                      border: followed
+                          ? Border.all(color: palette.sky, width: 2)
+                          : null,
+                    ),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        CustomPaint(painter: drumPainter()),
+                        // A muted lane keeps the playhead, but none of its hits
+                        // sound.
+                        if (!lane.muted)
+                          SongwriterPlayingTick(
+                            sectionId: section.id,
+                            instanceIndex: instanceIndex,
+                            startBar: block.startBar,
+                            endBar: block.endBar,
+                            originBar: block.startBar,
+                            measureTicks: measureTicks,
+                            builder: (_, tick) => CustomPaint(
+                              painter: drumPainter(soundingTick: tick),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      }
+    }
     return LayoutBuilder(
       builder: (context, constraints) {
         const perRow = 4;
@@ -4423,6 +4877,7 @@ class _DrumLaneRow extends ConsumerWidget {
               padding: const EdgeInsets.only(left: 4, bottom: 4),
               child: Row(
                 children: [
+                  _FollowPart(section, lane, instanceIndex),
                   Expanded(
                     child: Text(
                       lane.label ?? laneKindFallbackLabel(lane.kind),
@@ -4445,7 +4900,13 @@ class _DrumLaneRow extends ConsumerWidget {
             for (var r = 0; r < rows.length; r++)
               Padding(
                 padding: EdgeInsets.only(bottom: r == rows.length - 1 ? 0 : 6),
-                child: Row(children: rows[r]),
+                child: SongwriterPlayheadRow(
+                  sectionId: section.id,
+                  instanceIndex: instanceIndex,
+                  rowStartBar: r * perRow,
+                  barsInRow: (bars - r * perRow).clamp(1, perRow),
+                  child: Row(children: rows[r]),
+                ),
               ),
           ],
         );
@@ -4563,6 +5024,7 @@ class _PatternLaneRow extends ConsumerWidget {
         showSongwriterMelodyPatternEditor(
           context: context,
           patternId: patternId,
+          source: (sectionId: section.id, laneId: lane.id, blockId: block.id),
         );
       } else {
         showGuitarStrumPatternSheet(context: context, patternId: patternId);
@@ -4877,237 +5339,261 @@ class _PatternLaneRow extends ConsumerWidget {
       );
     }
 
+    final block = lane.blocks.length == 1 ? lane.blocks.single : null;
+    final flow =
+        StudioPalette.of(context).isStudio &&
+        isMelody &&
+        block != null &&
+        block.startBar >= 0 &&
+        block.endBar <= section.lengthBars &&
+        block.spanBars > 0 &&
+        project.melodyPatterns.any(
+          (p) => p.id == block.patternId && p.notes.isNotEmpty,
+        ) &&
+        lane.repeat == 1 &&
+        (block.saveId == null ||
+            isCanonicalMelodyForBlock(
+              writerSaveEntryForBlock(saveState, block)?.snapshot,
+              block,
+            ));
+    Widget laneControls({SongLane? current}) => Padding(
+      padding: const EdgeInsets.only(left: 4, bottom: 4),
+      child: Wrap(
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 6,
+        children: [
+          if (isMelody && !flow)
+            _FollowPart(section, lane, instanceIndex)
+          else if (!isMelody)
+            Icon(
+              Icons.music_note_outlined,
+              size: 13,
+              color: StudioPalette.of(context).isStudio
+                  ? StudioPalette.of(context).sky
+                  : StudioPalette.of(context).emerald,
+            ),
+          if (lane.muted)
+            Tooltip(
+              message: 'Muted · Use Mixer to unmute',
+              child: Icon(
+                Icons.volume_off_outlined,
+                size: 18,
+                color: StudioPalette.of(context).orange,
+              ),
+            ),
+          ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: StudioPalette.of(context).isStudio ? 112 : 240,
+            ),
+            child: Text(
+              lane.label ?? laneKindFallbackLabel(lane.kind),
+              style: TextStyle(
+                color: StudioPalette.of(context).textMuted,
+                fontSize: 13,
+                letterSpacing: 0.3,
+              ),
+            ),
+          ),
+          if (isMelody)
+            PopupMenuButton<int>(
+              key: Key('melodyLaneRepeat_${lane.id}_$instanceIndex'),
+              tooltip: 'Melody lane repeats',
+              onSelected: (repeat) => notifier.setLaneRepeat(
+                sectionId: section.id,
+                laneId: lane.id,
+                repeat: repeat,
+              ),
+              itemBuilder: (_) => [
+                for (
+                  var count = 1;
+                  count <= section.lengthBars.clamp(1, 64);
+                  count++
+                )
+                  PopupMenuItem(value: count, child: Text('$count repeats')),
+              ],
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Text(
+                  'Repeat: ${current?.repeat ?? lane.repeat}',
+                  style: TextStyle(
+                    color: StudioPalette.of(context).textSecondary,
+                  ),
+                ),
+              ),
+            ),
+          if (isMelody)
+            SizedBox(
+              width: 180,
+              child: Semantics(
+                label: 'Sound for ${lane.label ?? 'Melody'}',
+                child: DropdownButtonHideUnderline(
+                  child: DropdownButton<MelodyLaneSound>(
+                    key: Key('melodySound_${lane.id}_$instanceIndex'),
+                    value: (current ?? lane).melodySound,
+                    hint: const Text('Sound: Pattern sounds'),
+                    isExpanded: true,
+                    dropdownColor: StudioPalette.of(context).surface,
+                    style: TextStyle(
+                      color: StudioPalette.of(context).textSecondary,
+                      fontSize: 12,
+                    ),
+                    selectedItemBuilder: (_) => [
+                      for (final label in [
+                        'Piano',
+                        'Clean guitar',
+                        'Distorted guitar',
+                      ])
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            'Sound: $label',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                    ],
+                    items: const [
+                      DropdownMenuItem(
+                        value: MelodyLaneSound.piano,
+                        child: Text('Piano'),
+                      ),
+                      DropdownMenuItem(
+                        value: MelodyLaneSound.cleanGuitar,
+                        child: Text('Clean guitar'),
+                      ),
+                      DropdownMenuItem(
+                        value: MelodyLaneSound.distortedGuitar,
+                        child: Text('Distorted guitar'),
+                      ),
+                    ],
+                    onChanged: (sound) {
+                      if (sound != null) {
+                        notifier.setMelodyLaneSound(
+                          sectionId: section.id,
+                          laneId: lane.id,
+                          sound: sound,
+                        );
+                      }
+                    },
+                  ),
+                ),
+              ),
+            ),
+          if (!isMelody && !StudioPalette.of(context).isStudio)
+            Text(
+              'Source',
+              style: TextStyle(
+                color: StudioPalette.of(context).textMuted,
+                fontSize: 12,
+              ),
+            ),
+          if (!isMelody)
+            SizedBox(
+              width: StudioPalette.of(context).isStudio ? 132 : 220,
+              child: Semantics(
+                label:
+                    'Select Fretboard Harmony source for ${lane.label ?? 'Guitar Strum'}',
+                child: DropdownButtonHideUnderline(
+                  child: DropdownButton<String>(
+                    key: Key('strumAnchor_${lane.id}_$instanceIndex'),
+                    value: hasUnresolvedStrumAnchor
+                        ? null
+                        : resolvedAnchor ?? '',
+                    hint: hasUnresolvedStrumAnchor
+                        ? const Text('Unresolved')
+                        : null,
+                    selectedItemBuilder: StudioPalette.of(context).isStudio
+                        ? (_) =>
+                              [
+                                    'Unassigned',
+                                    for (final source in harmonyLanes)
+                                      source.label ??
+                                          fallbackHarmonyLaneLabels[source.id]!,
+                                  ]
+                                  .map(
+                                    (label) => Align(
+                                      alignment: Alignment.centerLeft,
+                                      child: Text(
+                                        'Source: $label',
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  )
+                                  .toList()
+                        : null,
+                    isDense: false,
+                    isExpanded: true,
+                    iconSize: 16,
+                    dropdownColor: StudioPalette.of(context).surface,
+                    style: TextStyle(
+                      color: StudioPalette.of(context).textSecondary,
+                      fontSize: 12,
+                    ),
+                    items: [
+                      const DropdownMenuItem(
+                        value: '',
+                        child: Text('Unassigned'),
+                      ),
+                      for (var index = 0; index < harmonyLanes.length; index++)
+                        DropdownMenuItem(
+                          value: harmonyLanes[index].id,
+                          child: Text(
+                            harmonyLanes[index].label ??
+                                fallbackHarmonyLaneLabels[harmonyLanes[index]
+                                    .id]!,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                    ],
+                    onChanged: (value) {
+                      notifier.setLaneAnchorLane(
+                        sectionId: section.id,
+                        laneId: lane.id,
+                        harmonyLaneId: value == null || value.isEmpty
+                            ? null
+                            : value,
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ),
+          if (!flow)
+            SongwriterLaneDeleteControl(
+              section: section,
+              lane: lane,
+              instanceIndex: instanceIndex,
+            ),
+        ],
+      ),
+    );
+    final followed = flow && _isFollowed(ref, section, lane);
+    Widget timeline() => SongwriterMelodyTimeline(
+      section: section,
+      lane: lane,
+      instanceIndex: instanceIndex,
+      compactTrack: flow,
+      followed: followed,
+      patternNames: patternNames,
+      patterns: {
+        for (final pattern in project.melodyPatterns) pattern.id: pattern,
+      },
+      measureTicks: project.config.measureTicks,
+      onEdit: openPattern,
+      onCreate: createPatternAt,
+      canEdit: (block) =>
+          patternNames.containsKey(block.patternId) &&
+          (block.saveId == null ||
+              isCanonicalMelodyForBlock(
+                writerSaveEntryForBlock(saveState, block)?.snapshot,
+                block,
+              )),
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: const EdgeInsets.only(left: 4, bottom: 4),
-          child: Wrap(
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 6,
-            children: [
-              Icon(
-                isMelody ? Icons.music_note : Icons.music_note_outlined,
-                size: 13,
-                color: isMelody
-                    ? StudioPalette.of(context).sky
-                    : (StudioPalette.of(context).isStudio
-                          ? StudioPalette.of(context).sky
-                          : StudioPalette.of(context).emerald),
-              ),
-              const SizedBox(width: 5),
-              ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxWidth: StudioPalette.of(context).isStudio ? 112 : 240,
-                ),
-                child: Text(
-                  lane.label ?? laneKindFallbackLabel(lane.kind),
-                  style: TextStyle(
-                    color: StudioPalette.of(context).textMuted,
-                    fontSize: 13,
-                    letterSpacing: 0.3,
-                  ),
-                ),
-              ),
-              if (isMelody)
-                PopupMenuButton<int>(
-                  key: Key('melodyLaneRepeat_${lane.id}_$instanceIndex'),
-                  tooltip: 'Melody lane repeats',
-                  onSelected: (repeat) => notifier.setLaneRepeat(
-                    sectionId: section.id,
-                    laneId: lane.id,
-                    repeat: repeat,
-                  ),
-                  itemBuilder: (_) => [
-                    for (
-                      var count = 1;
-                      count <= section.lengthBars.clamp(1, 64);
-                      count++
-                    )
-                      PopupMenuItem(
-                        value: count,
-                        child: Text('$count repeats'),
-                      ),
-                  ],
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Text(
-                      'Repeat: ${lane.repeat}',
-                      style: TextStyle(
-                        color: StudioPalette.of(context).textSecondary,
-                      ),
-                    ),
-                  ),
-                ),
-              if (isMelody)
-                SizedBox(
-                  width: 180,
-                  child: Semantics(
-                    label: 'Sound for ${lane.label ?? 'Melody'}',
-                    child: DropdownButtonHideUnderline(
-                      child: DropdownButton<MelodyLaneSound>(
-                        key: Key('melodySound_${lane.id}_$instanceIndex'),
-                        value: lane.melodySound,
-                        hint: const Text('Sound: Pattern sounds'),
-                        isExpanded: true,
-                        dropdownColor: StudioPalette.of(context).surface,
-                        style: TextStyle(
-                          color: StudioPalette.of(context).textSecondary,
-                          fontSize: 12,
-                        ),
-                        selectedItemBuilder: (_) => [
-                          for (final label in [
-                            'Piano',
-                            'Clean guitar',
-                            'Distorted guitar',
-                          ])
-                            Align(
-                              alignment: Alignment.centerLeft,
-                              child: Text(
-                                'Sound: $label',
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                        ],
-                        items: const [
-                          DropdownMenuItem(
-                            value: MelodyLaneSound.piano,
-                            child: Text('Piano'),
-                          ),
-                          DropdownMenuItem(
-                            value: MelodyLaneSound.cleanGuitar,
-                            child: Text('Clean guitar'),
-                          ),
-                          DropdownMenuItem(
-                            value: MelodyLaneSound.distortedGuitar,
-                            child: Text('Distorted guitar'),
-                          ),
-                        ],
-                        onChanged: (sound) {
-                          if (sound != null) {
-                            notifier.setMelodyLaneSound(
-                              sectionId: section.id,
-                              laneId: lane.id,
-                              sound: sound,
-                            );
-                          }
-                        },
-                      ),
-                    ),
-                  ),
-                ),
-              if (!isMelody && !StudioPalette.of(context).isStudio)
-                Text(
-                  'Source',
-                  style: TextStyle(
-                    color: StudioPalette.of(context).textMuted,
-                    fontSize: 12,
-                  ),
-                ),
-              if (!isMelody)
-                SizedBox(
-                  width: StudioPalette.of(context).isStudio ? 132 : 220,
-                  child: Semantics(
-                    label:
-                        'Select Fretboard Harmony source for ${lane.label ?? 'Guitar Strum'}',
-                    child: DropdownButtonHideUnderline(
-                      child: DropdownButton<String>(
-                        key: Key('strumAnchor_${lane.id}_$instanceIndex'),
-                        value: hasUnresolvedStrumAnchor
-                            ? null
-                            : resolvedAnchor ?? '',
-                        hint: hasUnresolvedStrumAnchor
-                            ? const Text('Unresolved')
-                            : null,
-                        selectedItemBuilder: StudioPalette.of(context).isStudio
-                            ? (_) =>
-                                  [
-                                        'Unassigned',
-                                        for (final source in harmonyLanes)
-                                          source.label ??
-                                              fallbackHarmonyLaneLabels[source
-                                                  .id]!,
-                                      ]
-                                      .map(
-                                        (label) => Align(
-                                          alignment: Alignment.centerLeft,
-                                          child: Text(
-                                            'Source: $label',
-                                            overflow: TextOverflow.ellipsis,
-                                          ),
-                                        ),
-                                      )
-                                      .toList()
-                            : null,
-                        isDense: false,
-                        isExpanded: true,
-                        iconSize: 16,
-                        dropdownColor: StudioPalette.of(context).surface,
-                        style: TextStyle(
-                          color: StudioPalette.of(context).textSecondary,
-                          fontSize: 12,
-                        ),
-                        items: [
-                          const DropdownMenuItem(
-                            value: '',
-                            child: Text('Unassigned'),
-                          ),
-                          for (
-                            var index = 0;
-                            index < harmonyLanes.length;
-                            index++
-                          )
-                            DropdownMenuItem(
-                              value: harmonyLanes[index].id,
-                              child: Text(
-                                harmonyLanes[index].label ??
-                                    fallbackHarmonyLaneLabels[harmonyLanes[index]
-                                        .id]!,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                        ],
-                        onChanged: (value) {
-                          notifier.setLaneAnchorLane(
-                            sectionId: section.id,
-                            laneId: lane.id,
-                            harmonyLaneId: value == null || value.isEmpty
-                                ? null
-                                : value,
-                          );
-                        },
-                      ),
-                    ),
-                  ),
-                ),
-              SongwriterLaneDeleteControl(
-                section: section,
-                lane: lane,
-                instanceIndex: instanceIndex,
-              ),
-            ],
-          ),
-        ),
+        if (!flow) laneControls(),
         if (isMelody) ...[
-          SongwriterMelodyTimeline(
-            section: section,
-            lane: lane,
-            instanceIndex: instanceIndex,
-            patternNames: patternNames,
-            patterns: {
-              for (final pattern in project.melodyPatterns) pattern.id: pattern,
-            },
-            measureTicks: project.config.measureTicks,
-            onEdit: openPattern,
-            onCreate: createPatternAt,
-            canEdit: (block) =>
-                patternNames.containsKey(block.patternId) &&
-                (block.saveId == null ||
-                    isCanonicalMelodyForBlock(
-                      writerSaveEntryForBlock(saveState, block)?.snapshot,
-                      block,
-                    )),
-          ),
+          if (!flow) timeline(),
           for (final block in lane.blocks)
             Builder(
               builder: (context) {
@@ -5129,62 +5615,80 @@ class _PatternLaneRow extends ConsumerWidget {
                         block.spanBars,
                         project.config,
                       );
-                return Semantics(
+                final controls = Semantics(
                   label: pattern != null && !safeContent
                       ? 'Unresolved melody content for $name. Placed bars ${block.startBar + 1} through ${block.endBar}.'
                       : 'Edit melody pattern $name. Pattern duration $duration. Placed bars ${block.startBar + 1} through ${block.endBar}. $summary.',
                   explicitChildNodes: true,
                   child: Row(
+                    mainAxisSize: flow ? MainAxisSize.min : MainAxisSize.max,
                     children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              name,
-                              style: TextStyle(
-                                color: StudioPalette.of(context).textPrimary,
-                              ),
-                            ),
-                            if (pattern != null && !safeContent)
+                      if (!flow)
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
                               Text(
-                                'Unresolved melody content',
+                                name,
                                 style: TextStyle(
-                                  color: StudioPalette.of(context).orange,
-                                  fontSize: 10,
+                                  color: StudioPalette.of(context).textPrimary,
                                 ),
                               ),
-                            if (duration != null)
-                              Text(
-                                'Duration: $duration',
-                                style: TextStyle(
-                                  color: StudioPalette.of(context)
-                                      .textSecondary,
-                                  fontSize: 10,
+                              if (pattern != null && !safeContent)
+                                Text(
+                                  'Unresolved melody content',
+                                  style: TextStyle(
+                                    color: StudioPalette.of(context).orange,
+                                    fontSize: 10,
+                                  ),
                                 ),
-                              ),
-                            if (summary != null)
-                              Text(
-                                'Placement: bars ${block.startBar + 1}–${block.endBar} · $summary',
-                                style: TextStyle(
-                                  color: StudioPalette.of(context)
-                                      .textSecondary,
-                                  fontSize: 10,
+                              if (duration != null)
+                                Text(
+                                  'Duration: $duration',
+                                  style: TextStyle(
+                                    color: StudioPalette.of(context)
+                                        .textSecondary,
+                                    fontSize: 10,
+                                  ),
                                 ),
-                              ),
-                          ],
+                              if (summary != null)
+                                Text(
+                                  'Placement: bars ${block.startBar + 1}–${block.endBar} · $summary',
+                                  style: TextStyle(
+                                    color: StudioPalette.of(context)
+                                        .textSecondary,
+                                    fontSize: 10,
+                                  ),
+                                ),
+                            ],
+                          ),
                         ),
-                      ),
-                      if (pattern != null)
+                      if (pattern != null &&
+                          (flow ||
+                              MediaQuery.textScalerOf(context).scale(14) > 18))
                         IconButton(
                           key: Key(
                             'editMelodyBlock_${block.id}_$instanceIndex',
                           ),
-                          tooltip: 'Edit melody $name',
+                          tooltip: 'Edit $name in Piano Roll',
                           onPressed: safeContent
                               ? () => openPattern(block)
                               : null,
                           icon: const Icon(Icons.edit_note),
+                        )
+                      else if (pattern != null)
+                        Tooltip(
+                          message: 'Edit melody $name',
+                          child: TextButton.icon(
+                            key: Key(
+                              'editMelodyBlock_${block.id}_$instanceIndex',
+                            ),
+                            onPressed: safeContent
+                                ? () => openPattern(block)
+                                : null,
+                            icon: const Icon(Icons.edit_note, size: 18),
+                            label: const Text('Piano Roll'),
+                          ),
                         ),
                       Semantics(
                         key: entry == null
@@ -5198,10 +5702,71 @@ class _PatternLaneRow extends ConsumerWidget {
                           key: Key(
                             'melodyBlockActions_${block.id}_$instanceIndex',
                           ),
+                          icon: flow
+                              ? const Icon(Icons.more_horiz, size: 20)
+                              : null,
                           tooltip: entry == null
                               ? 'Melody block actions'
                               : 'Actions for ${entry.name}',
                           onSelected: (action) {
+                            if (action == 'deleteLane') {
+                              SongwriterLaneDeleteControl.confirm(
+                                context,
+                                ref,
+                                section,
+                                lane,
+                              );
+                            }
+                            if (action == 'lane') {
+                              showStudioModalBottomSheet<void>(
+                                context: context,
+                                isScrollControlled: true,
+                                builder: (_) => SafeArea(
+                                  child: SingleChildScrollView(
+                                    padding: const EdgeInsets.all(16),
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          name,
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .titleMedium,
+                                        ),
+                                        Text('$duration · $summary'),
+                                        Consumer(
+                                          builder: (context, ref, _) {
+                                            final current = ref.watch(
+                                              songwriterProvider.select(
+                                                (song) => song.sections
+                                                    .where(
+                                                      (s) => s.id == section.id,
+                                                    )
+                                                    .expand((s) => s.lanes)
+                                                    .where(
+                                                      (l) => l.id == lane.id,
+                                                    )
+                                                    .firstOrNull,
+                                              ),
+                                            );
+                                            if (current == null) {
+                                              return const Text(
+                                                'Lane no longer available.',
+                                              );
+                                            }
+                                            return laneControls(
+                                              current: current,
+                                            );
+                                          },
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              );
+                            }
                             if (action == 'placement') {
                               _showPatternPlacementDialog(
                                 context,
@@ -5264,6 +5829,11 @@ class _PatternLaneRow extends ConsumerWidget {
                             }
                           },
                           itemBuilder: (_) => [
+                            if (flow)
+                              const PopupMenuItem(
+                                value: 'lane',
+                                child: Text('Sound & repeats'),
+                              ),
                             const PopupMenuItem(
                               value: 'placement',
                               child: Text('Adjust placement'),
@@ -5303,6 +5873,11 @@ class _PatternLaneRow extends ConsumerWidget {
                                 child: const Text('Make Unique'),
                               ),
                             ],
+                            if (flow)
+                              const PopupMenuItem(
+                                value: 'deleteLane',
+                                child: Text('Delete lane'),
+                              ),
                           ],
                         ),
                       ),
@@ -5340,6 +5915,15 @@ class _PatternLaneRow extends ConsumerWidget {
                         ),
                     ],
                   ),
+                );
+                if (!flow) return controls;
+                return _FlowTrack(
+                  section: section,
+                  lane: lane,
+                  instance: instanceIndex,
+                  name: name,
+                  actions: controls,
+                  child: timeline(),
                 );
               },
             ),
@@ -5486,6 +6070,19 @@ class _PatternLaneRow extends ConsumerWidget {
                               child: menu,
                             );
                     }
+                    final strumPreview = strumPattern == null
+                        ? null
+                        : _StrumPatternTimelinePreview(
+                            pattern: strumPattern,
+                            beatTicks: project.config.ticksPerBeat,
+                            measureTicks: project.config.measureTicks,
+                            sectionId: section.id,
+                            instanceIndex: instanceIndex,
+                            startBar: bar,
+                            endBar: bar + span,
+                            originBar: owner.startBar,
+                            muted: lane.muted,
+                          );
                     final inlineStrum =
                         StudioPalette.of(context).isStudio &&
                         !isMelody &&
@@ -5563,20 +6160,14 @@ class _PatternLaneRow extends ConsumerWidget {
                                               ),
                                             ),
                                           ),
-                                          if (strumPattern != null)
+                                          if (strumPreview != null)
                                             Expanded(
                                               child: Padding(
                                                 padding:
                                                     const EdgeInsets.symmetric(
                                                       horizontal: 8,
                                                     ),
-                                                child:
-                                                    _StrumPatternTimelinePreview(
-                                                      pattern: strumPattern,
-                                                      beatTicks: project
-                                                          .config
-                                                          .ticksPerBeat,
-                                                    ),
+                                                child: strumPreview,
                                               ),
                                             ),
                                           if (!isContinuation &&
@@ -5686,12 +6277,7 @@ class _PatternLaneRow extends ConsumerWidget {
                                               ),
                                             ),
                                           ],
-                                          if (!isMelody && strumPattern != null)
-                                            _StrumPatternTimelinePreview(
-                                              pattern: strumPattern,
-                                              beatTicks:
-                                                  project.config.ticksPerBeat,
-                                            ),
+                                          ?strumPreview,
                                         ],
                                       ),
                               ),
@@ -5754,7 +6340,13 @@ class _PatternLaneRow extends ConsumerWidget {
                       padding: EdgeInsets.only(
                         bottom: row == rows.length - 1 ? 0 : 6,
                       ),
-                      child: Row(children: rows[row]),
+                      child: SongwriterPlayheadRow(
+                        sectionId: section.id,
+                        instanceIndex: instanceIndex,
+                        rowStartBar: row * perRow,
+                        barsInRow: (bars - row * perRow).clamp(1, perRow),
+                        child: Row(children: rows[row]),
+                      ),
                     ),
                 ],
               );
@@ -5990,17 +6582,71 @@ class _PatternPlacementDialogState extends State<_PatternPlacementDialog> {
   }
 }
 
-class _StrumPatternTimelinePreview extends StatelessWidget {
+class _StrumPatternTimelinePreview extends ConsumerWidget {
   const _StrumPatternTimelinePreview({
     required this.pattern,
     required this.beatTicks,
+    required this.measureTicks,
+    required this.sectionId,
+    required this.instanceIndex,
+    required this.startBar,
+    required this.endBar,
+    required this.originBar,
+    required this.muted,
   });
 
   final GuitarStrumPattern pattern;
   final int beatTicks;
+  final int measureTicks;
+  final String sectionId;
+  final int instanceIndex;
+
+  /// Section bars this tile covers, and the bar its placement starts on.
+  final int startBar;
+  final int endBar;
+  final int originBar;
+  final bool muted;
+
+  /// Tick of the stroke ringing now, or null. The preview shows one pass of the
+  /// pattern, so the playing tick wraps into it.
+  int? _ringingStroke(WidgetRef ref) {
+    if (muted || pattern.lengthTicks <= 0) return null;
+    final localBar = ref.watch(
+      songwriterActivePositionProvider.select(
+        (p) => songwriterBarInRow(
+          p,
+          sectionId: sectionId,
+          instanceIndex: instanceIndex,
+          startBar: startBar,
+          endBar: endBar,
+        ),
+      ),
+    );
+    if (localBar == null) return null;
+    // Playback gates a stroke at half a beat, or at the next one.
+    final gate = math.max(1, beatTicks ~/ 2);
+    return ref.watch(
+      songwriterTickInBarProvider.select((tickInBar) {
+        final tick =
+            ((localBar - originBar) * measureTicks + tickInBar) %
+            pattern.lengthTicks;
+        int? stroke;
+        for (final event in pattern.events) {
+          if (event.tick <= tick &&
+              tick < event.tick + gate &&
+              event.tick > (stroke ?? -1)) {
+            stroke = event.tick;
+          }
+        }
+        return stroke;
+      }),
+    );
+  }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final palette = StudioPalette.of(context);
+    final ringing = _ringingStroke(ref);
     final lengthTicks = pattern.lengthTicks < 1 ? 1 : pattern.lengthTicks;
     final events = pattern.events.asMap().entries.toList()
       ..sort((a, b) {
@@ -6049,10 +6695,14 @@ class _StrumPatternTimelinePreview extends StatelessWidget {
                         entry.value.direction == GuitarStrumDirection.down
                             ? Icons.arrow_downward_rounded
                             : Icons.arrow_upward_rounded,
-                        size: 14,
-                        color: StudioPalette.of(context).isStudio
-                            ? StudioPalette.of(context).sky
-                            : StudioPalette.of(context).emerald,
+                        // Bigger as well as brighter, so the cue is not colour
+                        // alone.
+                        size: entry.value.tick == ringing ? 20 : 14,
+                        color: entry.value.tick == ringing
+                            ? palette.orange
+                            : palette.isStudio
+                            ? palette.sky
+                            : palette.emerald,
                       ),
                     ),
                 ],
@@ -6160,25 +6810,141 @@ class _AddSectionRule extends StatelessWidget {
   }
 }
 
+class _FlowStart extends StatelessWidget {
+  const _FlowStart({super.key, required this.onAdd, required this.onImport});
+
+  final VoidCallback onAdd;
+  final VoidCallback onImport;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = StudioPalette.of(context);
+    return LayoutBuilder(
+      builder: (context, bounds) {
+        final sideBySide = bounds.maxWidth > 600 && bounds.maxHeight < 440;
+        final wide = bounds.maxWidth >= 920;
+        final message = Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'WRITER',
+              style: TextStyle(
+                letterSpacing: 1.6,
+                color: palette.sky,
+                fontWeight: FontWeight.w800,
+                fontSize: 12,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              'Start a song',
+              style: TextStyle(
+                fontSize: wide
+                    ? 44
+                    : sideBySide
+                    ? 26
+                    : 33,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -1.2,
+                height: 1.12,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              'Write a first section or bring in a song you already have.',
+              style: TextStyle(
+                color: palette.textSecondary,
+                fontSize: wide ? 18 : 15,
+                height: 1.45,
+              ),
+            ),
+            SizedBox(height: sideBySide ? 16 : 30),
+            CustomPaint(
+              size: Size(double.infinity, sideBySide ? 60 : 82),
+              painter: FlowStaffPainter(palette),
+            ),
+          ],
+        );
+        final actions = Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(44, 54),
+                side: BorderSide(color: palette.glassBorder),
+              ),
+              key: const Key('writerEmptyAddSection'),
+              onPressed: onAdd,
+              icon: const Icon(Icons.add),
+              label: const Text('Start an 8-bar section'),
+            ),
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              key: const Key('writerEmptyImport'),
+              style: FilledButton.styleFrom(minimumSize: const Size(44, 54)),
+              onPressed: onImport,
+              icon: const Icon(Icons.upload_outlined),
+              label: const Text('Import a song'),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              'Guitar Pro    ·    MIDI    ·    Muzician',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 13, color: palette.textSecondary),
+            ),
+          ],
+        );
+        return Align(
+          key: const Key('songwriterEmptyHint'),
+          alignment: const Alignment(0, -.15),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(22),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 680),
+              child: sideBySide
+                  ? Row(
+                      children: [
+                        Expanded(child: message),
+                        const SizedBox(width: 32),
+                        Expanded(child: actions),
+                      ],
+                    )
+                  : Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [message, const SizedBox(height: 32), actions],
+                    ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
 class _EmptyState extends StatelessWidget {
-  const _EmptyState({super.key, required this.onAddSection});
+  const _EmptyState({
+    super.key,
+    required this.onAddSection,
+    required this.onImport,
+  });
 
   final VoidCallback onAddSection;
+  final VoidCallback onImport;
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 72),
+      padding: EdgeInsets.symmetric(
+        horizontal: 16,
+        vertical: MediaQuery.sizeOf(context).height < 500 ? 4 : 32,
+      ),
       child: Column(
         children: [
-          Icon(
-            Icons.menu_book_rounded,
-            size: 56,
-            color: StudioPalette.of(context).sky.withValues(alpha: 0.7),
-          ),
-          const SizedBox(height: 16),
           Text(
-            'Blank sheet',
+            'Start a song',
             style: TextStyle(
               color: StudioPalette.of(context).textPrimary,
               fontSize: 18,
@@ -6187,7 +6953,7 @@ class _EmptyState extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Text(
-            'Add a section, then tap a bar to drop a chord.',
+            'Write a first section or import Guitar Pro, MIDI or Muzician.',
             style: TextStyle(
               color: StudioPalette.of(context).textMuted,
               fontSize: 13,
@@ -6195,11 +6961,24 @@ class _EmptyState extends StatelessWidget {
             textAlign: TextAlign.center,
           ),
           const SizedBox(height: 18),
-          FilledButton.icon(
-            key: const Key('writerEmptyAddSection'),
-            onPressed: onAddSection,
-            icon: const Icon(Icons.add),
-            label: const Text('Start an 8-bar section'),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 12,
+            runSpacing: 8,
+            children: [
+              OutlinedButton.icon(
+                key: const Key('writerEmptyAddSection'),
+                onPressed: onAddSection,
+                icon: const Icon(Icons.add),
+                label: const Text('Start an 8-bar section'),
+              ),
+              FilledButton.icon(
+                key: const Key('writerEmptyImport'),
+                onPressed: onImport,
+                icon: const Icon(Icons.file_upload_outlined),
+                label: const Text('Import a song'),
+              ),
+            ],
           ),
         ],
       ),

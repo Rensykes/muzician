@@ -10,6 +10,8 @@ import 'package:muzician/store/songwriter_store.dart';
 import 'package:muzician/features/songwriter/songwriter_save_panel.dart';
 import 'package:muzician/features/_mockup_shell.dart';
 
+import '../../support/library_actions.dart';
+
 const _testStrumPattern = GuitarStrumPattern(
   id: 'test-strum-pattern',
   name: 'Down-up pattern',
@@ -82,7 +84,7 @@ void main() {
     await tester.tap(find.text('Section blocks'));
     await tester.pumpAndSettle();
     expect(find.text('Free strum'), findsOneWidget);
-    expect(find.text('Free idea'), findsOneWidget);
+    expect(find.textContaining('Strum · '), findsOneWidget);
     expect(find.text('Saved song'), findsNothing);
 
     await tester.tap(find.text('Free strum'));
@@ -188,18 +190,15 @@ void main() {
           verticalScrollables,
         );
         final initialScrollOffset = scrollableState.position.pixels;
-        var lastSaveRect = tester.getRect(find.text('Save 19'));
-        for (
-          var attempt = 0;
-          attempt < 20 &&
-              (lastSaveRect.top < browserViewport.top ||
-                  lastSaveRect.bottom > browserViewport.bottom);
-          attempt++
-        ) {
-          await tester.dragFrom(browserViewport.center, const Offset(0, -100));
-          await tester.pumpAndSettle();
-          lastSaveRect = tester.getRect(find.text('Save 19'));
-        }
+        await tester.dragUntilVisible(
+          find.text('Save 19'),
+          verticalScrollables,
+          const Offset(0, -60),
+          maxIteration: 60,
+        );
+        await tester.drag(verticalScrollables, const Offset(0, -300));
+        await tester.pumpAndSettle();
+        final lastSaveRect = tester.getRect(find.text('Save 19'));
 
         expect(
           scrollableState.position.pixels,
@@ -278,13 +277,7 @@ void main() {
       saveId,
     );
 
-    await tester.tap(find.text('Edit'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Free strum'));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), 'Renamed free strum');
-    await tester.tap(find.text('OK'));
-    await tester.pumpAndSettle();
+    await renameSelectedSave(tester, 'Renamed free strum');
     expect(
       container
           .read(saveSystemProvider)
@@ -419,8 +412,6 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.text('Section blocks'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Verse'));
-        await tester.pumpAndSettle();
         await tester.tap(find.text('Shared strum'));
         await tester.pumpAndSettle();
         await tester.ensureVisible(
@@ -462,13 +453,7 @@ void main() {
           hasLength(1),
         );
 
-        await tester.tap(find.text('Edit'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Shared strum'));
-        await tester.pumpAndSettle();
-        await tester.enterText(find.byType(TextField), 'Shared strum renamed');
-        await tester.tap(find.text('OK'));
-        await tester.pumpAndSettle();
+        await renameSelectedSave(tester, 'Shared strum renamed');
         expect(
           fixture.container
               .read(saveSystemProvider)

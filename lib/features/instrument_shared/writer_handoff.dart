@@ -16,7 +16,7 @@ import '../../schema/rules/songwriter_rules.dart'
         saveAnchorLane,
         tileLaneBlocks;
 import '../../schema/rules/save_system_rules.dart'
-    show isFolderInProject, isValidSaveName, resolveSaveInProject;
+    show isValidSaveName, resolveSaveInProject;
 import '../../store/save_system_store.dart';
 import '../../store/settings_store.dart';
 import '../../store/songwriter_store.dart';
@@ -47,16 +47,8 @@ Future<void> startWriterHandoff({
             reuseSave.id,
           );
     final instrument = binding.captureSnapshot(ref).instrument;
-    final isHarmonySave = current?.snapshot is HarmonyChordSnapshot;
     if (initialProjectId == null ||
         current == null ||
-        (isHarmonySave
-            ? !isFolderInProject(
-                ref.read(saveSystemProvider).folders,
-                current.folderId,
-                initialProjectId,
-              )
-            : current.folderId != initialProjectId) ||
         current.snapshot.instrument != instrument) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -353,16 +345,7 @@ Future<void> startWriterHandoff({
       );
       final currentHarmonySnapshot = currentSave?.snapshot;
       final reusingHarmonySave = payload.snapshot is HarmonyChordSnapshot;
-      final compatibleLocation = reusingHarmonySave
-          ? currentSave != null &&
-                isFolderInProject(
-                  ref.read(saveSystemProvider).folders,
-                  currentSave.folderId,
-                  projectId,
-                )
-          : currentSave?.folderId == projectId;
       if (currentSave == null ||
-          !compatibleLocation ||
           currentSave.snapshot.instrument != payload.snapshot!.instrument ||
           (reusingHarmonySave &&
               (currentHarmonySnapshot is! HarmonyChordSnapshot ||
@@ -423,8 +406,7 @@ Future<void> startWriterHandoff({
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              reason ??
-                  'That Writer bar is no longer available. Start again to choose another bar.',
+              reason ?? 'That Writer bar is no longer available. Start again to choose another bar.',
             ),
           ),
         );
@@ -488,15 +470,12 @@ void _showHandoffUnavailable(
       harmonyInstrument == HarmonyLaneInstrument.piano
           ? 'Piano Harmony saves need valid selected keys and matching Harmony notes to enter Writer.'
           : 'Fretboard Harmony saves need a valid Chord-mode shape with one note per string and matching Harmony notes to enter Writer.',
-    FretboardSnapshot() =>
-      'Fretboard selections need Chord mode with one note per string to enter Writer.',
-    PianoSnapshot() =>
-      'Piano selections need at least one unique key within the selected range to enter Writer.',
+    FretboardSnapshot() => 'Fretboard selections need Chord mode with one note per string to enter Writer.',
+    PianoSnapshot() => 'Piano selections need at least one unique key within the selected range to enter Writer.',
     _ => 'This instrument selection is not valid for Writer.',
   };
-  ScaffoldMessenger.maybeOf(
-    context,
-  )?.showSnackBar(SnackBar(content: Text(message)));
+  ScaffoldMessenger.maybeOf(context)
+      ?.showSnackBar(SnackBar(content: Text(message)));
 }
 
 Future<_OccupiedBarAction?> _showOccupiedBarDialog(

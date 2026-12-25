@@ -46,62 +46,69 @@ class StudioPalette extends ThemeExtension<StudioPalette> {
   final Color glassBorder;
   final Color onAccent;
   final List<Color> gradientColors;
+
+  /// False only for [legacy], the look of hosts without an app theme.
   final bool isStudio;
+
+  /// Typeface of this palette, for text the theme cannot reach: canvas
+  /// painters, and button styles that replace the themed text style.
+  /// Null keeps the platform face.
+  String? get fontFamily => isStudio ? 'Outfit' : null;
 
   /// Existing unthemed hosts deliberately retain the legacy presentation.
   static StudioPalette of(BuildContext context) =>
       Theme.of(context).extension<StudioPalette>() ?? legacy;
 
-  static const studio = StudioPalette._(
-    scaffoldBg: Color(0xFF171C1B),
-    surface: Color(0xFF1D2421),
-    dialogBg: Color(0xFF242B29),
-    textPrimary: Color(0xFFF1F5F3),
-    textSecondary: Color(0xFFB5C3BC),
-    textMuted: Color(0xFF99ABA1),
+  static const flowMint = StudioPalette._(
+    scaffoldBg: Color(0xFF10191C),
+    surface: Color(0xFF182529),
+    dialogBg: Color(0xFF233539),
+    textPrimary: Color(0xFFF4F9F7),
+    textSecondary: Color(0xFFB0C4C5),
+    textMuted: Color(0xFFA2B8B9),
     textDim: Color(0xFF63756B),
-    sky: Color(0xFF9EE7BF),
+    sky: Color(0xFF81EAC7),
     teal: Color(0xFF72C7AF),
     violet: Color(0xFFC5CFAB),
     purple: Color(0xFFC5CFAB),
     emerald: Color(0xFFE5C07B),
-    orange: Color(0xFFF0B86E),
+    orange: Color(0xFFFFCB83),
     red: Color(0xFFF08B88),
-    glassBg: Color(0xFF242B29),
-    glassBorder: Color(0xFF45534C),
-    onAccent: Color(0xFF14251B),
+    glassBg: Color(0xFF233539),
+    glassBorder: Color(0xFF405357),
+    onAccent: Color(0xFF0C2820),
     gradientColors: [
-      Color(0xFF171C1B),
-      Color(0xFF171C1B),
-      Color(0xFF171C1B),
-      Color(0xFF171C1B),
+      Color(0xFF10191C),
+      Color(0xFF10191C),
+      Color(0xFF10191C),
+      Color(0xFF10191C),
     ],
     isStudio: true,
   );
 
-  static const studioMuzician = StudioPalette._(
-    scaffoldBg: Color(0xFF0A0A1E),
-    surface: Color(0xFF0A0F1E),
-    dialogBg: Color(0xFF161B2E),
-    textPrimary: Color(0xFFF1F5F9),
-    textSecondary: Color(0xFF94A3B8),
-    textMuted: Color(0xFF8B9DC3),
-    textDim: Color(0xFF64748B),
-    sky: Color(0xFF38BDF8),
-    teal: Color(0xFF4ECDC4),
-    violet: Color(0xFFA78BFA),
-    purple: Color(0xFFC084FC),
-    emerald: Color(0xFF34D399),
-    orange: Color(0xFFFB923C),
-    red: Color(0xFFF87171),
-    glassBg: Color(0xFF161B2E),
-    glassBorder: Color(0xFF465578),
-    onAccent: Color(0xFF071722),
+  static const flowLime = StudioPalette._(
+    scaffoldBg: Color(0xFF0E0E10),
+    surface: Color(0xFF19191C),
+    dialogBg: Color(0xFF29292D),
+    textPrimary: Color(0xFFF5F4F1),
+    textSecondary: Color(0xFFC6C5CC),
+    textMuted: Color(0xFFAAA9B3),
+    textDim: Color(0xFF75757E),
+    sky: Color(0xFFE4FA67),
+    teal: Color(0xFFB7CA67),
+    violet: Color(0xFFC5CFAB),
+    purple: Color(0xFFC5CFAB),
+    emerald: Color(0xFFFFC98F),
+    orange: Color(0xFFFFAC85),
+    red: Color(0xFFF08B88),
+    glassBg: Color(0xFF29292D),
+    glassBorder: Color(0xFF434348),
+    onAccent: Color(0xFF141806),
     gradientColors: [
-      Color(0xFF0A0A1E),
-      Color(0xFF1A1034),
-      Color(0xFF16213E),
-      Color(0xFF0F3460),
+      Color(0xFF0E0E10),
+      Color(0xFF0E0E10),
+      Color(0xFF0E0E10),
+      Color(0xFF0E0E10),
     ],
     isStudio: true,
   );
@@ -210,9 +217,10 @@ class StudioPalette extends ThemeExtension<StudioPalette> {
 
 abstract final class StudioTheme {
   static ThemeData data(AppThemeVariant variant) {
-    final p = variant == AppThemeVariant.studio
-        ? StudioPalette.studio
-        : StudioPalette.studioMuzician;
+    final p = switch (variant) {
+      AppThemeVariant.flowMint => StudioPalette.flowMint,
+      AppThemeVariant.flowLime => StudioPalette.flowLime,
+    };
     final scheme = ColorScheme.dark(
       primary: p.sky,
       onPrimary: p.onAccent,
@@ -224,8 +232,18 @@ abstract final class StudioTheme {
       onError: p.onAccent,
       outline: p.textMuted,
     );
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(10),
+    );
+    const actionText = TextStyle(
+      fontFamily: 'Outfit',
+      fontSize: 14,
+      fontWeight: FontWeight.w700,
+    );
     return ThemeData(
       useMaterial3: true,
+      fontFamily: p.fontFamily,
+      visualDensity: VisualDensity.standard,
       brightness: Brightness.dark,
       colorScheme: scheme,
       scaffoldBackgroundColor: p.scaffoldBg,
@@ -234,6 +252,7 @@ abstract final class StudioTheme {
       disabledColor: p.textDim,
       iconTheme: IconThemeData(color: p.textSecondary),
       textTheme: ThemeData.dark().textTheme.apply(
+        fontFamily: p.fontFamily,
         bodyColor: p.textPrimary,
         displayColor: p.textPrimary,
       ),
@@ -251,11 +270,13 @@ abstract final class StudioTheme {
           side: BorderSide(color: p.glassBorder),
         ),
         titleTextStyle: TextStyle(
+          fontFamily: p.fontFamily,
           color: p.textPrimary,
           fontSize: 20,
           fontWeight: FontWeight.w700,
         ),
         contentTextStyle: TextStyle(
+          fontFamily: p.fontFamily,
           color: p.textSecondary,
           fontSize: 14,
           height: 1.4,
@@ -285,8 +306,8 @@ abstract final class StudioTheme {
           minimumSize: const Size(44, 44),
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           padding: const EdgeInsets.symmetric(horizontal: 12),
-          textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+          textStyle: actionText,
+          shape: shape,
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(
@@ -294,8 +315,8 @@ abstract final class StudioTheme {
           minimumSize: const Size(44, 44),
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           padding: const EdgeInsets.symmetric(horizontal: 12),
-          textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+          textStyle: actionText,
+          shape: shape,
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
@@ -304,9 +325,9 @@ abstract final class StudioTheme {
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           foregroundColor: p.textPrimary,
           padding: const EdgeInsets.symmetric(horizontal: 12),
-          textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+          textStyle: actionText,
           side: BorderSide(color: p.textMuted),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+          shape: shape,
         ),
       ),
       iconButtonTheme: IconButtonThemeData(
@@ -324,6 +345,7 @@ abstract final class StudioTheme {
           side: BorderSide(color: p.glassBorder),
         ),
         textStyle: TextStyle(
+          fontFamily: p.fontFamily,
           color: p.textPrimary,
           fontSize: 13,
           fontWeight: FontWeight.w500,

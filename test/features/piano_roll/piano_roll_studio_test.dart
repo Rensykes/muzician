@@ -192,7 +192,7 @@ void main() {
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
         final container = _container();
-        final theme = ValueNotifier(AppThemeVariant.studio);
+        final theme = ValueNotifier(AppThemeVariant.flowMint);
         addTearDown(container.dispose);
         addTearDown(theme.dispose);
         await tester.pumpWidget(_host(container, theme));
@@ -219,10 +219,10 @@ void main() {
         await tester.tap(duration);
         await tester.pumpAndSettle();
         final chooserElement = tester.element(find.byType(SimpleDialog));
-        theme.value = AppThemeVariant.studioMuzician;
+        theme.value = AppThemeVariant.flowLime;
         await tester.pumpAndSettle();
         expect(tester.element(find.byType(SimpleDialog)), same(chooserElement));
-        expect(StudioPalette.of(chooserElement), StudioPalette.studioMuzician);
+        expect(StudioPalette.of(chooserElement), StudioPalette.flowLime);
         await tester.tap(find.text('1/2').last);
         await tester.pumpAndSettle();
         final before = container.read(pianoRollProvider).notes.length;
@@ -271,6 +271,46 @@ void main() {
     );
   }
 
+  testWidgets('an applied scale marks the Scale action and names it', (
+    tester,
+  ) async {
+    for (final size in const [Size(390, 844), Size(1280, 800)]) {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final container = _container();
+      final theme = ValueNotifier(AppThemeVariant.flowLime);
+      addTearDown(container.dispose);
+      addTearDown(theme.dispose);
+      await tester.pumpWidget(_host(container, theme));
+      Color? foreground(String tooltip) => tester
+          .widget<TextButton>(
+            find.descendant(
+              of: find.byTooltip(tooltip),
+              matching: find.byType(TextButton),
+            ),
+          )
+          .style!
+          .foregroundColor!
+          .resolve({});
+      expect(foreground('Scale'), StudioPalette.flowLime.textSecondary);
+
+      container.read(pianoRollActiveScaleProvider.notifier).state = (
+        root: 'F',
+        scaleName: 'major pentatonic',
+      );
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Scale'), findsNothing);
+      expect(
+        foreground('Scale: F major pentatonic'),
+        StudioPalette.flowLime.emerald,
+      );
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    }
+  });
+
   testWidgets('all five Studio tools and Quick work on compact screen', (
     tester,
   ) async {
@@ -279,7 +319,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     final container = _container();
-    final theme = ValueNotifier(AppThemeVariant.studio);
+    final theme = ValueNotifier(AppThemeVariant.flowMint);
     addTearDown(container.dispose);
     addTearDown(theme.dispose);
     await tester.pumpWidget(_host(container, theme));
@@ -320,7 +360,7 @@ void main() {
     'Studio Selection distinguishes column from note selection and deletes explicitly',
     (tester) async {
       final container = _container();
-      final theme = ValueNotifier(AppThemeVariant.studio);
+      final theme = ValueNotifier(AppThemeVariant.flowMint);
       addTearDown(container.dispose);
       addTearDown(theme.dispose);
       await tester.pumpWidget(_host(container, theme));
@@ -361,7 +401,7 @@ void main() {
           endTickExclusive: 64,
         ),
       );
-      final theme = ValueNotifier(AppThemeVariant.studio);
+      final theme = ValueNotifier(AppThemeVariant.flowMint);
       addTearDown(container.dispose);
       addTearDown(theme.dispose);
       await tester.pumpWidget(_host(container, theme));
@@ -394,7 +434,7 @@ void main() {
           .map((widget) => widget.painter)
           .whereType<CustomPainter>()
           .toList();
-      theme.value = AppThemeVariant.studioMuzician;
+      theme.value = AppThemeVariant.flowLime;
       await tester.pumpAndSettle();
       expect(tester.state(find.byType(PianoRollGrid)), same(gridState));
       expect(
@@ -421,7 +461,7 @@ void main() {
       expect(after, hasLength(3));
       for (var i = 0; i < after.length; i++) {
         expect(after[i].shouldRepaint(painters[i]), isTrue);
-        expect((after[i] as dynamic).palette, StudioPalette.studioMuzician);
+        expect((after[i] as dynamic).palette, StudioPalette.flowLime);
       }
     },
   );
@@ -438,7 +478,7 @@ void main() {
       final container = _container(
         initial: _initial.copyWith(notes: [], selectedColumnTick: () => null),
       );
-      final theme = ValueNotifier(AppThemeVariant.studio);
+      final theme = ValueNotifier(AppThemeVariant.flowMint);
       addTearDown(container.dispose);
       addTearDown(theme.dispose);
       await tester.pumpWidget(_host(container, theme));
@@ -466,7 +506,7 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
       final container = _container();
-      final theme = ValueNotifier(AppThemeVariant.studio);
+      final theme = ValueNotifier(AppThemeVariant.flowMint);
       addTearDown(container.dispose);
       addTearDown(theme.dispose);
       await tester.pumpWidget(_host(container, theme));
@@ -485,12 +525,12 @@ void main() {
         if (label == 'Hum recorder') {
           final panelState = tester.state(panel);
           final notes = container.read(pianoRollProvider);
-          theme.value = AppThemeVariant.studioMuzician;
+          theme.value = AppThemeVariant.flowLime;
           await tester.pumpAndSettle();
           expect(tester.state(panel), same(panelState));
           expect(
             StudioPalette.of(tester.element(panel)),
-            StudioPalette.studioMuzician,
+            StudioPalette.flowLime,
           );
           expect(container.read(pianoRollProvider), same(notes));
         }
@@ -515,7 +555,7 @@ void main() {
             config: _initial.config.copyWith(tempo: 154),
           ),
         );
-        final theme = ValueNotifier(AppThemeVariant.studio);
+        final theme = ValueNotifier(AppThemeVariant.flowMint);
         addTearDown(root.dispose);
         addTearDown(isolated.dispose);
         addTearDown(theme.dispose);
@@ -540,7 +580,7 @@ void main() {
           ProviderScope.containerOf(tester.element(panel)),
           same(isolated),
         );
-        theme.value = AppThemeVariant.studioMuzician;
+        theme.value = AppThemeVariant.flowLime;
         await tester.pumpAndSettle();
         expect(
           ProviderScope.containerOf(tester.element(panel)),
@@ -548,7 +588,7 @@ void main() {
         );
         expect(
           StudioPalette.of(tester.element(panel)),
-          legacy ? StudioPalette.legacy : StudioPalette.studioMuzician,
+          legacy ? StudioPalette.legacy : StudioPalette.flowLime,
         );
         Navigator.of(tester.element(panel)).pop();
         await tester.pumpAndSettle();
@@ -576,7 +616,7 @@ void main() {
     tester,
   ) async {
     final container = _container();
-    final theme = ValueNotifier(AppThemeVariant.studio);
+    final theme = ValueNotifier(AppThemeVariant.flowMint);
     addTearDown(container.dispose);
     addTearDown(theme.dispose);
     await tester.pumpWidget(_host(container, theme, embedded: true));
@@ -596,7 +636,7 @@ void main() {
         )
         .painter;
     expect((painter as dynamic).palette, StudioPalette.legacy);
-    theme.value = AppThemeVariant.studioMuzician;
+    theme.value = AppThemeVariant.flowLime;
     await tester.pumpAndSettle();
     expect(
       (tester

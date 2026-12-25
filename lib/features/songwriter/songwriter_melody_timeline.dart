@@ -13,6 +13,8 @@ import '../../store/songwriter_store.dart';
 import '../../theme/studio_theme.dart';
 import '../../utils/pointer_buttons.dart';
 import 'songwriter_melody_preview.dart';
+import 'songwriter_flow_preview.dart';
+import 'songwriter_playhead.dart';
 
 /// Bar-aligned Melody placements; repeated occurrences retain their source.
 class SongwriterMelodyTimeline extends ConsumerStatefulWidget {
@@ -27,6 +29,8 @@ class SongwriterMelodyTimeline extends ConsumerStatefulWidget {
     required this.onEdit,
     required this.onCreate,
     required this.canEdit,
+    this.compactTrack = false,
+    this.followed = false,
   });
 
   final SongSection section;
@@ -38,6 +42,8 @@ class SongwriterMelodyTimeline extends ConsumerStatefulWidget {
   final ValueChanged<SongBlock> onEdit;
   final ValueChanged<int> onCreate;
   final bool Function(SongBlock) canEdit;
+  final bool compactTrack;
+  final bool followed;
 
   @override
   ConsumerState<SongwriterMelodyTimeline> createState() => _TimelineState();
@@ -288,13 +294,25 @@ class _TimelineState extends ConsumerState<SongwriterMelodyTimeline>
       lane: lane,
       sectionLengthBars: widget.section.lengthBars,
     );
-    final active = ref.watch(songwriterActivePositionProvider);
     final bars = widget.section.lengthBars.clamp(1, 64);
+    final activeBar = ref.watch(
+      songwriterActivePositionProvider.select(
+        (p) => songwriterBarInRow(
+          p,
+          sectionId: widget.section.id,
+          instanceIndex: widget.instanceIndex,
+          startBar: 0,
+          endBar: bars,
+        ),
+      ),
+    );
     final labelHeight = math.max(
       16.0,
       MediaQuery.textScalerOf(context).scale(14),
     );
-    final rowHeight = math.max(48.0, labelHeight + 24);
+    final rowHeight = widget.compactTrack
+        ? flowPreviewHeight(context)
+        : math.max(48.0, labelHeight + 24);
     List<Widget> cellsForRow(int start) {
       final cells = <Widget>[];
       var bar = start;
@@ -364,11 +382,17 @@ class _TimelineState extends ConsumerState<SongwriterMelodyTimeline>
                   '${cueBar + 1} through $end'
             : '';
         final highlighted =
-            active != null &&
-            active.sectionId == widget.section.id &&
-            active.instanceIndex == widget.instanceIndex &&
-            active.localBar >= segmentStart &&
-            active.localBar < end;
+            activeBar != null && activeBar >= segmentStart && activeBar < end;
+        SongwriterMelodyPreview preview({int? soundingTick}) =>
+            SongwriterMelodyPreview(
+              pattern: pattern!,
+              barCount: widget.compactTrack ? end - segmentStart : null,
+              followed: widget.followed,
+              segmentStartTick:
+                  (segmentStart - occurrence.startBar) * widget.measureTicks,
+              segmentEndTick: (end - occurrence.startBar) * widget.measureTicks,
+              soundingTick: soundingTick,
+            );
         cells.add(
           Expanded(
             flex: end - segmentStart,
@@ -378,8 +402,14 @@ class _TimelineState extends ConsumerState<SongwriterMelodyTimeline>
               ),
               margin: const EdgeInsets.symmetric(horizontal: 1),
               decoration: BoxDecoration(
-                color: palette.sky.withValues(alpha: automatic ? .07 : .18),
-                border: Border.all(color: palette.sky),
+                color: widget.compactTrack
+                    ? palette.surface
+                    : palette.sky.withValues(alpha: automatic ? .07 : .18),
+                border: widget.compactTrack
+                    ? (widget.followed
+                          ? Border.all(color: palette.sky, width: 2)
+                          : null)
+                    : Border.all(color: palette.sky),
                 borderRadius: BorderRadius.circular(6),
               ),
               foregroundDecoration: highlighted
@@ -393,21 +423,31 @@ class _TimelineState extends ConsumerState<SongwriterMelodyTimeline>
                 children: [
                   if (pattern != null)
                     Positioned(
-                      top: labelHeight,
+                      top: widget.compactTrack ? 3 : labelHeight,
                       left: 0,
                       right: 0,
                       bottom: 0,
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(5),
                         child: IgnorePointer(
-                          child: SongwriterMelodyPreview(
-                            pattern: pattern,
-                            segmentStartTick:
-                                (segmentStart - occurrence.startBar) *
-                                widget.measureTicks,
-                            segmentEndTick:
-                                (end - occurrence.startBar) *
-                                widget.measureTicks,
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              preview(),
+                              // A muted lane keeps the playhead, but none of
+                              // its notes sound.
+                              if (!widget.lane.muted)
+                                SongwriterPlayingTick(
+                                  sectionId: widget.section.id,
+                                  instanceIndex: widget.instanceIndex,
+                                  startBar: segmentStart,
+                                  endBar: math.min(end, silentTailStart ?? end),
+                                  originBar: occurrence.startBar,
+                                  measureTicks: widget.measureTicks,
+                                  builder: (_, tick) =>
+                                      preview(soundingTick: tick),
+                                ),
+                            ],
                           ),
                         ),
                       ),
@@ -457,34 +497,36 @@ class _TimelineState extends ConsumerState<SongwriterMelodyTimeline>
                               'sheetMelodyTile_${block.patternId ?? block.id}_${widget.instanceIndex}_$segmentStart',
                             ),
                             onTap: editable ? () => widget.onEdit(block) : null,
-                            child: Padding(
-                              padding: EdgeInsets.only(
-                                left: editable ? 4 : 18,
-                                right: 4,
-                              ),
-                              child: Align(
-                                alignment: Alignment.topLeft,
-                                child: SizedBox(
-                                  height: labelHeight,
-                                  child: Text(
-                                    key: Key(
-                                      'writerBlockName_${block.id}_${widget.instanceIndex}_$segmentStart',
+                            child: widget.compactTrack
+                                ? const SizedBox.expand()
+                                : Padding(
+                                    padding: EdgeInsets.only(
+                                      left: editable ? 4 : 18,
+                                      right: 4,
                                     ),
-                                    '$displayName${automatic
-                                        ? ' · repeat'
-                                        : segmentStart > occurrence.startBar
-                                        ? ' · continued'
-                                        : ''}',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      color: palette.textPrimary,
-                                      fontSize: 11,
+                                    child: Align(
+                                      alignment: Alignment.topLeft,
+                                      child: SizedBox(
+                                        height: labelHeight,
+                                        child: Text(
+                                          key: Key(
+                                            'writerBlockName_${block.id}_${widget.instanceIndex}_$segmentStart',
+                                          ),
+                                          '$displayName${automatic
+                                              ? ' · repeat'
+                                              : segmentStart > occurrence.startBar
+                                              ? ' · continued'
+                                              : ''}',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            color: palette.textPrimary,
+                                            fontSize: 11,
+                                          ),
+                                        ),
+                                      ),
                                     ),
                                   ),
-                                ),
-                              ),
-                            ),
                           ),
                         ),
                       ),
@@ -526,11 +568,23 @@ class _TimelineState extends ConsumerState<SongwriterMelodyTimeline>
                               child: SizedBox(
                                 width: 44,
                                 height: 46,
-                                child: Icon(
-                                  Icons.drag_handle,
-                                  size: 18,
-                                  color: palette.textSecondary,
-                                ),
+                                child: widget.compactTrack
+                                    ? Align(
+                                        alignment: Alignment.centerRight,
+                                        child: Container(
+                                          width: 3,
+                                          height: 18,
+                                          margin: const EdgeInsets.only(
+                                            right: 3,
+                                          ),
+                                          color: palette.textSecondary,
+                                        ),
+                                      )
+                                    : Icon(
+                                        Icons.drag_handle,
+                                        size: 18,
+                                        color: palette.textSecondary,
+                                      ),
                               ),
                             ),
                           ),
@@ -550,27 +604,34 @@ class _TimelineState extends ConsumerState<SongwriterMelodyTimeline>
       children: [
         for (var start = 0; start < bars; start += 4)
           Padding(
-            padding: const EdgeInsets.only(bottom: 6),
+            padding: EdgeInsets.only(bottom: widget.compactTrack ? 0 : 6),
             child: Column(
               children: [
-                Row(
-                  children: [
-                    for (var col = 0; col < _barsInRow(start); col++)
-                      Expanded(
-                        child: Text(
-                          'Bar ${start + col + 1}',
-                          style: TextStyle(
-                            color: palette.textMuted,
-                            fontSize: 10,
+                if (!widget.compactTrack || bars > 4)
+                  Row(
+                    children: [
+                      for (var col = 0; col < _barsInRow(start); col++)
+                        Expanded(
+                          child: Text(
+                            'Bar ${start + col + 1}',
+                            style: TextStyle(
+                              color: palette.textMuted,
+                              fontSize: 10,
+                            ),
                           ),
                         ),
-                      ),
-                  ],
-                ),
+                    ],
+                  ),
                 SizedBox(
                   key: _rowKeys.putIfAbsent(start, GlobalKey.new),
                   height: rowHeight,
-                  child: Row(children: cellsForRow(start)),
+                  child: SongwriterPlayheadRow(
+                    sectionId: widget.section.id,
+                    instanceIndex: widget.instanceIndex,
+                    rowStartBar: start,
+                    barsInRow: _barsInRow(start),
+                    child: Row(children: cellsForRow(start)),
+                  ),
                 ),
               ],
             ),

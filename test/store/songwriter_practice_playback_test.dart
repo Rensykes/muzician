@@ -515,6 +515,8 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 40));
     expect(container.read(songwriterPlaybackProvider).currentTick, frozenTick);
     expect(log, ['C']);
+    // The sheet keeps its playhead while paused.
+    expect(container.read(songwriterActivePositionProvider), isNotNull);
 
     transport.resumePlayback();
     await run;
@@ -533,6 +535,7 @@ void main() {
     expect(stopped.status, SongwriterPlaybackStatus.idle);
     expect(stopped.currentTick, isNull);
     expect(stopped.countInBeatsLeft, isNull);
+    expect(container.read(songwriterActivePositionProvider), isNull);
   });
 
   test('pause during count-in freezes the countdown', () async {

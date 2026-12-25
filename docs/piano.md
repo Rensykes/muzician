@@ -13,14 +13,19 @@ both display modes. Setup contains the current range, and the footer shortcut
 shows its full range label in a tooltip.
 
 One compact selection row below the keyboard shows a detected chord
-or selected-note count. **Actions** opens a sheet containing exact MIDI notes,
-**Save idea**, and **Add to Writer**, preserving recognized and exact-note handoff.
+or selected-note count with its notes, **Save idea** and **Add to Writer**,
+preserving recognized and exact-note handoff; tap the chord for the exact MIDI
+notes.
 These actions have one consistent home across all inspector tabs and remain
 available when the inspector is collapsed.
 
-**Library** opens the existing save browser for loading, renaming and linked-Save
-updates. **Scale** opens the shared picker, displays the active key and warns
-when a committed chord contains notes outside the project key.
+**Library** opens the project's saves: tap a card to hear it, then **Load** or
+**Add to Writer**; search by name, chord or note; the folder button organises
+them ([save_system.md](save_system.md)). It also holds linked-Save updates.
+**Scale** opens the shared picker. While a scale or project key is
+applied the button is outlined and tinted and the header names it; it turns to
+the warning colour and icon when a committed chord contains notes outside the
+project key.
 
 The inline inspector defaults to **Voicings**. Notes / Voicings / Setup tabs
 and the Scale / Library footer remain reachable while its content scrolls.
@@ -83,7 +88,12 @@ scrolling reveals the remaining range. Legacy hosts retain 42×210px white keys
 and 26×130px black keys. Named controls use at least 44px tap regions, while
 native black-key widths remain smaller.
 
-Studio and Studio Muzician share the layout. The keyboard, diagrams, sheets
+Mint and Lime share the layout: the menus sit beside the title, and the notes,
+**Save idea** and **Add to Writer** on one row. Below the keys an overview strip
+shows the whole range (`PianoBoard`): it marks
+the selected notes and the visible octaves; tap or drag it to scroll the
+keyboard without changing the selection. Screen readers get it as the
+**Visible keys** slider, one octave per step. The keyboard, diagrams, sheets
 and controls consume the inherited palette. Switching themes retains project,
 selected MIDI keys, focus and picker state. Unthemed legacy hosts retain the
 previous Scale/Chord dock composition.
@@ -142,18 +152,18 @@ change.
 - `piano_chord_picker.dart` / `piano_chord_diagram.dart`: search/application
   state and immutable palette-aware miniature painter. Shared voicing rules
   live in `lib/schema/rules/instrument_voicing_search_rules.dart`.
-- `piano_range_selector.dart` / `piano_save_panel.dart`: range and existing
-  Save browser/native linked-Save behavior.
+- `piano_range_selector.dart` / `piano_save_panel.dart`: range and
+  Library/native linked-Save behavior.
 - `lib/models/piano.dart`, `lib/schema/rules/piano_rules.dart`,
   `lib/store/piano_store.dart`: immutable model, range rules and state.
 
 ## Saves and Writer handoff
 
 Saving a piano voicing outside Writer stores a free idea in the selected
-project root. In the save browser, **Use in Writer** explicitly links that
-existing project-root save to a selected Writer section and placement without
-moving or copying it; its ID and root folder stay unchanged as it becomes a
-Harmony Save. Dump-root ideas stay in Dump. A fresh **Add to Writer**
+project root. In the Library, **Add to Writer** explicitly links that
+existing save, from any folder of the project, to a selected Writer section and
+placement without moving or copying it; its ID and folder stay unchanged as it
+becomes a Harmony Save. Dump ideas stay in Dump. A fresh **Add to Writer**
 handoff creates a new named save after the destination is chosen. Harmony
 chord saves keep the symbolic Writer chord together with its native Piano
 realization. **Add exact notes as Harmony** accepts any nonempty valid Piano

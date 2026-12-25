@@ -6,12 +6,11 @@ import 'package:muzician/features/fretboard/tuning_selector.dart';
 import 'package:muzician/features/piano/piano_keyboard.dart';
 import 'package:muzician/store/settings_store.dart';
 import 'package:muzician/utils/note_utils.dart';
+
 import '../support/test_settings_notifier.dart';
 
 void main() {
-  testWidgets('Eb Standard tuning title follows spelling preference', (
-    tester,
-  ) async {
+  testWidgets('tuning titles follow the spelling preference', (tester) async {
     final settings = TestSettingsNotifier(initialSpelling: NoteSpelling.flats);
     final container = ProviderContainer(
       overrides: [settingsProvider.overrideWith(() => settings)],
@@ -24,13 +23,20 @@ void main() {
         child: const MaterialApp(home: Scaffold(body: TuningSelector())),
       ),
     );
-    await tester.tap(find.text('Metal'));
-    await tester.pumpAndSettle();
-
     expect(find.text('Eb Standard'), findsOneWidget);
+    expect(find.text('Db Standard'), findsOneWidget);
     settings.changeSpelling(NoteSpelling.sharps);
     await tester.pumpAndSettle();
     expect(find.text('D# Standard'), findsOneWidget);
+    expect(find.text('C# Standard'), findsOneWidget);
+
+    await tester.tap(find.text('Drop'));
+    await tester.pumpAndSettle();
+    expect(find.text('Drop A#'), findsOneWidget);
+    settings.changeSpelling(NoteSpelling.flats);
+    await tester.pumpAndSettle();
+    expect(find.text('Drop Bb'), findsOneWidget);
+    expect(find.text('Drop Db'), findsOneWidget);
   });
 
   testWidgets('piano key labels and semantics react to spelling changes', (

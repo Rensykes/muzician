@@ -9,9 +9,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../models/save_system.dart';
 import '../../models/arrangement_content.dart';
 import '../../store/save_system_store.dart';
-import '../../ui/project_required_placeholder.dart';
+import '../../ui/library_sheet.dart';
 import '../../ui/save_browser_panel.dart';
-import '../_mockup_shell.dart';
 
 /// Opens the drum-loop library as a bottom sheet.
 Future<void> showDrumLoopLibrarySheet({
@@ -19,9 +18,8 @@ Future<void> showDrumLoopLibrarySheet({
   required DrumPattern currentPattern,
   required void Function(DrumPattern pattern) onApply,
 }) {
-  return showWidgetSheet(
+  return showLibrarySheet(
     context: context,
-    title: 'My Loops',
     child: DrumLoopSavePanel(currentPattern: currentPattern, onApply: onApply),
   );
 }
@@ -43,7 +41,7 @@ class DrumLoopSavePanel extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final selected = ref.watch(selectedProjectProvider);
     if (selected == null || selected.kind == SaveFolderKind.dump) {
-      return const ProjectRequiredPlaceholder(
+      return const LibraryProjectRequired(
         message: 'Drum loops need a real project.\nDump is not allowed here.',
         allowDump: false,
       );

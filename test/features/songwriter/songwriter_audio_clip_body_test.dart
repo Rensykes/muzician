@@ -8,7 +8,7 @@ void main() {
   testWidgets('waveform and broken overlay repaint with the host palette', (
     tester,
   ) async {
-    final variant = ValueNotifier(AppThemeVariant.studio);
+    final variant = ValueNotifier(AppThemeVariant.flowMint);
     addTearDown(variant.dispose);
     await tester.pumpWidget(
       ValueListenableBuilder<AppThemeVariant>(
@@ -40,9 +40,9 @@ void main() {
         .map((paint) => paint.painter!)
         .toList();
     final oldWaveform = oldPainters.whereType<AudioWaveformPainter>().single;
-    expect(oldWaveform.palette, StudioPalette.studio);
-    expect(oldWaveform.accent, StudioPalette.studio.teal);
-    variant.value = AppThemeVariant.studioMuzician;
+    expect(oldWaveform.palette, StudioPalette.flowMint);
+    expect(oldWaveform.accent, StudioPalette.flowMint.teal);
+    variant.value = AppThemeVariant.flowLime;
     await tester.pumpAndSettle();
     final newPainters = tester
         .widgetList<CustomPaint>(paints)
@@ -53,7 +53,7 @@ void main() {
     }
     expect(
       newPainters.whereType<AudioWaveformPainter>().single.palette,
-      StudioPalette.studioMuzician,
+      StudioPalette.flowLime,
     );
     expect(find.text('Take'), findsOneWidget);
   });

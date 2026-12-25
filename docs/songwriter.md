@@ -15,11 +15,10 @@ Settings does not change that preference.
 
 ## Studio workspace
 
-Writer follows the persistent **Studio** or **Studio Muzician** appearance in
-Settings. Editable project context and draft status come first. The next row
-pairs the Writer title with **Save version** and labelled Undo, Redo, and
-Writer versions icons. **Save version** saves through the existing named Save
-flow; **Writer versions** opens whole-project versions alongside **Section
+Writer follows the appearance chosen in Settings. The title row holds the
+editable project name, the draft status, **Undo** and the Writer menu; Undo
+stays available after the last section is removed. In that menu, **Save
+version** saves through the existing named Save flow; **Writer versions** opens whole-project versions alongside **Section
 blocks**. **Draft** means the active project session is saved automatically.
 **Draft changed** means it differs from the bound named Writer version; it is
 not a warning that the draft will disappear. The Writer menu retains New
@@ -128,7 +127,8 @@ drum editors also group steps by beat and scroll on short screens.
 Writer's chord, library, mixer, audio, drum, strum, structure, and melody editors
 follow live appearance changes. An open melody Piano Roll keeps its isolated
 notes, tool, and snap setting; its rename action and **Bars** stepper edit the
-melody name and canvas locally, and only **Save** commits both to Writer.
+melody name and canvas locally. **Save** or **Update** commits the pattern;
+**Save copy** commits a separate variation.
 The mixer uses compact lane rows separated by dividers, with volume, pan,
 rename, and mute controls, rather than a bordered card around each lane.
 
@@ -159,8 +159,8 @@ and section repeats do not create extra folders. Category folders beneath it
 group linked saves by lane kind: Harmony, Voicing, Drum, Audio, Melody, and
 Guitar strum. Each recoverable source block has one canonical `SaveEntry` and
 one link to its section/category. Repeated renderings of the same source block
-reuse that link. The Save browser shows linked entries inside the category
-folder while retaining one canonical save record.
+reuse that link. The Library lists linked entries once under their section,
+without the category folders, while retaining one canonical save record.
 
 The app-wide **Default Harmony instrument for new projects** setting selects
 Piano or Fretboard for projects created through the usual project flow. If it
@@ -340,7 +340,7 @@ same files as a behavioural oracle only (no code, comments or structure taken
 from `dart_gp_tab_reader` or any LGPL/GPL reader). Both readers fill the same
 intermediate score (`guitar_pro_score_rules.dart`: tracks, bars, tempo marks,
 raw notes with string/fret) and one mapper, `mapGuitarProScore`, builds the
-project and the report, so the dialog, the Fretboard tuning and its **Restore**
+project and the report, so the preview and the option to keep the current tuning
 are the same for every version. Differences from the XML formats: a version-3
 chord diagram, the mixer-change layout and the track block differ per version
 and are skipped by size; the strings of a file are listed highest first and are
@@ -425,16 +425,15 @@ the capo is tested with fixtures only and a real capo'd file has not been seen;
 that tempo unit 2 is the quarter note (the only unit in the real files; another
 unit is used as is and said). The GP6 drum table comes from one real file pair.
 
-**The dialog** has three parts: the headline; **How it came across** (not
+**The preview** opens before switching projects. Choose a section and a part
+to follow, then create the full project in Writer or start practice. It shows
+the headline; **How it came across** (not
 losses: the Fretboard tuning change, notes kept by pitch only, ties joined,
 repeats that became a repeat count); **Not carried over** (the losses). The
 tempo line gives the file's first tempo, its range and the average the project
-uses. The Fretboard tuning is a global setting: after creating the project the
-import sets it to the guitars' tuning, says so in the dialog and offers
-**Restore <previous tuning>** (strings and frets stay in the project and show
-whenever the Fretboard is on that tuning).
-
-The dialog at a 360 px-wide viewport (a generated fixture): `docs/screenshots/issue-49/gp-import-summary-360.png` and `…-scrolled.png`.
+uses. **Keep** opts out of changing the global tuning. Tuning and practice
+choices apply only after the project is created. Strings and frets stay in
+the project and show whenever the Fretboard is on the matching tuning.
 
 **Lost, listed in the dialog:** tempo, meter and key changes, tuplets and fine
 timing (rounded), grace notes, notes past the project's bar, drum sounds with
@@ -521,15 +520,14 @@ resolves to Fretboard. If it resolves to Piano or is absent, the anchor stays
 unassigned; a versioned null anchor stays unassigned when a guitar lane is
 added later.
 
-Fretboard and Piano saves made outside Writer stay in the project root as
-ideas. **Use in Writer** promotes an eligible native idea to a Harmony Save
+Fretboard and Piano saves made outside Writer stay in the project folder
+chosen for them as ideas. **Add to Writer** promotes an eligible native idea to a Harmony Save
 under the same ID and folder; all placements share edits until one is made
 unique. Existing Save/Voicing links retain that native realization. Writer-created
 saves live in a section folder while linked. Removing their last block moves
 them to the project root. Manually created saves keep their original folder.
 Managed section folders cannot be directly renamed, moved, or deleted in the
-instrument Save browser. The Writer Section blocks view and instrument save
-browser can rename a linked save; the new name applies to every placement that
+Library. The Writer Section blocks view and the instrument Library can rename a linked save; the new name applies to every placement that
 uses it. Remove or reposition its Writer block through Writer. Using a saved
 Writer-native block restores its pattern or clip data and copies its default
 lyrics into the new placement once; later lyric edits remain local.
@@ -578,12 +576,21 @@ pattern and its performance mapping, including A–B–A–B arrangements. A mel
 length is derived from its last note and stored in whole bars, with a one-bar
 minimum. In the melody editor, the **Bars** stepper extends the Piano Roll
 canvas from 1 to 32 bars and cannot shrink below the bar containing the last
-note; the rename action changes the pattern name. **Save** applies both the name
+note; the rename action changes the pattern name. **Save** or **Update** applies both the name
 and notes and quantizes the stored length to the last-note bar. A note ending
 inside a bar still occupies that whole bar, with silence after it. Changing
 Bars or shortening a placement never deletes notes. The melody Piano Roll locks
 its tempo and time signature to the project, so Bars and the saved project bars
 cannot diverge.
+
+**Explore** uses the roll's current selection or the notes overlapping a
+pattern bar, without writing instrument or Writer state. Suggestions use
+the same pitch containment and key filter as instrument voicings. A
+populated block's **Save copy** stages a new muted Melody lane, an
+independent pattern and canonical Save in one Writer journal transaction.
+Its full length must fit at the source start bar. A single undo removes the
+placement without deleting the reusable Save. Valid original fingering
+positions are retained for unchanged notes.
 
 The block's `spanBars` is shown separately against the section's total bars. A
 placement is a bar-aligned window over the melody: a new block uses the
@@ -884,7 +891,7 @@ versions can be inspected.
 ## Undo / Redo
 
 Writer's overflow menu contains **Undo** and **Redo**; Studio also exposes
-labelled history icons beside **Save version** and the version-browser icon. Both controls have
+an Undo icon in the title row. Both controls have
 accessible button labels, can be reached with Tab, and activate with Enter or
 Space. The active project keeps up to 50 prior immutable snapshots in memory,
 including melody and strum
@@ -927,8 +934,8 @@ The Writer save panel has two views:
   shared the same save linked together. A load starts clean against the
   materialized version.
 - **Section blocks** browse, rename, and use individual linked block saves.
-  A same-project Writer-native save in the project root or a managed section
-  folder can be placed with **Use in Writer**, restoring its pattern or clip
+  A same-project Writer-native save can be placed with **Add to Writer**,
+  restoring its pattern or clip
   and seeding local lyrics. Reusing a save in another section adds a link to
   the same canonical save. The destination picker asks for a section, one of
   that section's matching lanes, and a bar; when the section has no matching
@@ -943,9 +950,9 @@ Writer summarizes the difference before loading and applies the current
 project config to the active session. The saved version remains unchanged.
 Project config retrofits do not rewrite named Writer versions.
 
-The Writer save sheet keeps its title and tabs fixed while each Save Browser
-scrolls its own contents, so saves remain reachable on short screens.
-Its top-right Close action has a screen-reader label.
+**Writer saves** opens in the Library sheet: title and tabs stay fixed while
+each tab scrolls its own saves, so they remain reachable on short screens.
+Loading a version or adding a block closes it and shows the result in Writer.
 
 `songwriterCaptureForTest` exposes the current snapshot for widget tests.
 
@@ -996,10 +1003,10 @@ If no project is selected, the existing project picker opens before placement;
 dismissing it leaves the instrument selection and Writer unchanged. If the
 project has no Writer section, Writer offers to create its default eight-bar
 section. The blank Writer state also has a visible **Start an 8-bar section**
-action. A separately saved Fretboard/Piano idea can be linked from the project
-root with **Use in Writer**; a fresh instrument selection creates a new save.
+action. A separately saved Fretboard/Piano idea can be linked from the Library
+with **Add to Writer**; a fresh instrument selection creates a new save.
 
-Studio section Bars and Repeat use plain text disclosures with chevrons and 44-pixel targets; both open the existing steppers. Save version is also a text action. Mixer keeps its tooltip on compact screens and shows a label on wide screens. Chord-cell boundaries remain visible because they represent musical placement.
+Section Bars and Repeat use plain text disclosures with 44-pixel targets; both open the existing steppers. Mixer shows its label, or an icon with a tooltip below 360 pixels. Chord-cell boundaries remain visible because they represent musical placement.
 
 Studio Harmony cells in a mixed row share the tallest cell’s height so their top and bottom edges align. Entirely empty rows retain compact 44-pixel slots; scaled text, lyrics and Save names can increase row height.
 

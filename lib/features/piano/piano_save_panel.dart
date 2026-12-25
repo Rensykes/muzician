@@ -3,13 +3,14 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../models/harmony_lane_instrument.dart';
 import '../../models/save_system.dart';
 import '../../store/project_config_sync.dart';
 import '../../store/piano_store.dart';
 import '../../store/save_system_store.dart';
 import '../../store/songwriter_store.dart';
-import '../../ui/project_required_placeholder.dart';
+import '../../ui/library_sheet.dart';
 import '../../ui/save_browser_panel.dart';
 import '../../schema/rules/save_system_rules.dart';
 import '../../schema/rules/songwriter_rules.dart'
@@ -83,7 +84,7 @@ class _PianoSavePanelState extends ConsumerState<PianoSavePanel> {
     final selectedProjectRoot =
         selectedRoot != null && isProjectRoot(selectedRoot);
     if (selectedId == null) {
-      return const ProjectRequiredPlaceholder(
+      return const LibraryProjectRequired(
         message: 'Pick a project (or Dump)\nto save and load piano shapes.',
       );
     }
@@ -121,63 +122,50 @@ class _PianoSavePanelState extends ConsumerState<PianoSavePanel> {
         editTargetIsLinked && _pianoSnapshotFor(editSave?.snapshot) != null
         ? editSave
         : null;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (linkedEditEntry != null) ...[
-          harmonyLinkedSaveButton(
-            saveName: linkedEditEntry.name,
-            onPressed: () => _updateLinkedSave(
-              context,
-              linkedEditEntry,
-              getWriterLinksForSave(
-                saveState,
-                selectedId,
-                linkedEditEntry.id,
-              ).length,
+    return SaveBrowserPanel(
+      banner: linkedEditEntry == null
+          ? null
+          : harmonyLinkedSaveButton(
+              saveName: linkedEditEntry.name,
+              onPressed: () => _updateLinkedSave(
+                context,
+                linkedEditEntry,
+                getWriterLinksForSave(
+                  saveState,
+                  selectedId,
+                  linkedEditEntry.id,
+                ).length,
+              ),
             ),
-          ),
-          const SizedBox(height: 8),
-        ],
-        SaveBrowserPanel(
-          rootFolderId: selectedId,
-          instrumentFilter: 'piano',
-          onRenameLinkedSave: (saveId, name) => ref
-              .read(songwriterProvider.notifier)
-              .renameLinkedSave(saveId: saveId, name: name),
-          captureSnapshot: () => _captureSnapshot(ref),
-          onLoad: (snap) => _loadSnapshot(ref, snap),
-          onLoadSaveId: _onSaveLoaded,
-          canUseInWriter: (save) =>
-              selectedProjectRoot &&
-              (save.snapshot is HarmonyChordSnapshot
-                  ? isWriterEligibleHarmonySnapshot(
-                      save.snapshot as HarmonyChordSnapshot,
-                    )
-                  : isWriterEligibleNativeSelection(save.snapshot)) &&
-              _pianoSnapshotFor(save.snapshot) != null &&
-              (save.snapshot is HarmonyChordSnapshot
-                  ? isFolderInProject(
-                      saveState.folders,
-                      save.folderId,
-                      selectedId,
-                    )
-                  : save.folderId == selectedId),
-          onUseInWriter: (save) => startWriterHandoff(
-            context: context,
-            ref: ref,
-            binding: pianoBinding,
-            chordResults: const [],
-            onTransferComplete: () {
-              if (widget.onHandoffCompleted == null) return;
-              Navigator.of(context).maybePop();
-              widget.onHandoffCompleted!();
-            },
-            reuseSave: save,
-          ),
-        ),
-      ],
+      rootFolderId: selectedId,
+      instrumentFilter: 'piano',
+      onRenameLinkedSave: (saveId, name) => ref
+          .read(songwriterProvider.notifier)
+          .renameLinkedSave(saveId: saveId, name: name),
+      captureSnapshot: () => _captureSnapshot(ref),
+      onLoad: (snap) => _loadSnapshot(ref, snap),
+      onLoadSaveId: _onSaveLoaded,
+      canUseInWriter: (save) =>
+          selectedProjectRoot &&
+          (save.snapshot is HarmonyChordSnapshot
+              ? isWriterEligibleHarmonySnapshot(
+                  save.snapshot as HarmonyChordSnapshot,
+                )
+              : isWriterEligibleNativeSelection(save.snapshot)) &&
+          _pianoSnapshotFor(save.snapshot) != null &&
+          isFolderInProject(saveState.folders, save.folderId, selectedId),
+      onUseInWriter: (save) => startWriterHandoff(
+        context: context,
+        ref: ref,
+        binding: pianoBinding,
+        chordResults: const [],
+        onTransferComplete: () {
+          if (widget.onHandoffCompleted == null) return;
+          Navigator.of(context).maybePop();
+          widget.onHandoffCompleted!();
+        },
+        reuseSave: save,
+      ),
     );
   }
 
@@ -267,6 +255,8 @@ class _PianoSavePanelState extends ConsumerState<PianoSavePanel> {
           ),
         ),
       );
+    // The message shows on the screen below the Library.
+    LibrarySheetScope.maybeOf(context)?.close();
   }
 
   /// Builds a [PianoSnapshot] from the current store state.

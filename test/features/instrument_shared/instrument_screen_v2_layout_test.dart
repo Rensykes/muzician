@@ -144,7 +144,7 @@ void main() {
         (tester) async {
           final container = ProviderContainer();
           addTearDown(container.dispose);
-          final theme = ValueNotifier(AppThemeVariant.studio);
+          final theme = ValueNotifier(AppThemeVariant.flowMint);
           addTearDown(theme.dispose);
           await _pumpScreen(
             tester,
@@ -213,7 +213,7 @@ void main() {
   ) async {
     final container = ProviderContainer();
     addTearDown(container.dispose);
-    final theme = ValueNotifier(AppThemeVariant.studio);
+    final theme = ValueNotifier(AppThemeVariant.flowMint);
     addTearDown(theme.dispose);
     await _pumpScreen(
       tester,
@@ -248,7 +248,7 @@ void main() {
   ) async {
     final container = ProviderContainer();
     addTearDown(container.dispose);
-    final theme = ValueNotifier(AppThemeVariant.studio);
+    final theme = ValueNotifier(AppThemeVariant.flowMint);
     addTearDown(theme.dispose);
     final voicingsKey = GlobalKey<_PanelProbeState>();
     final setupKey = GlobalKey<_PanelProbeState>();
@@ -291,7 +291,7 @@ void main() {
         (tester) async {
           final container = ProviderContainer();
           addTearDown(container.dispose);
-          final theme = ValueNotifier(AppThemeVariant.studio);
+          final theme = ValueNotifier(AppThemeVariant.flowMint);
           addTearDown(theme.dispose);
           await _pumpScreen(
             tester,
@@ -319,7 +319,7 @@ void main() {
     (tester) async {
       final container = ProviderContainer();
       addTearDown(container.dispose);
-      final theme = ValueNotifier(AppThemeVariant.studio);
+      final theme = ValueNotifier(AppThemeVariant.flowMint);
       addTearDown(theme.dispose);
       final voicingsKey = GlobalKey<_PanelProbeState>();
       final setupKey = GlobalKey<_PanelProbeState>();
@@ -374,7 +374,7 @@ void main() {
         closeTo(setupOffset, 0.01),
       );
 
-      theme.value = AppThemeVariant.studioMuzician;
+      theme.value = AppThemeVariant.flowLime;
       await tester.pumpAndSettle();
       expect(setupKey.currentState, same(originalSetupState));
       expect(
@@ -394,12 +394,12 @@ void main() {
     },
   );
 
-  testWidgets('selection actions still save after rotating with sheet open', (
+  testWidgets('selection details survive rotation and the idea still saves', (
     tester,
   ) async {
     final container = ProviderContainer();
     addTearDown(container.dispose);
-    final theme = ValueNotifier(AppThemeVariant.studio);
+    final theme = ValueNotifier(AppThemeVariant.flowMint);
     addTearDown(theme.dispose);
     container.read(pianoProvider.notifier).loadExactMidis([60]);
     var saves = 0;
@@ -421,10 +421,13 @@ void main() {
       theme: theme,
       onSave: () => saves++,
     );
+    expect(find.byKey(const Key('instrumentSelectionSheet')), findsOneWidget);
+    await tester.tap(find.byTooltip('Close selection details'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('instrumentSelectionSheet')), findsNothing);
     await tester.tap(find.byKey(const Key('instrumentSaveIdea')));
     await tester.pumpAndSettle();
     expect(saves, 1);
-    expect(find.byKey(const Key('instrumentSelectionSheet')), findsNothing);
     expect(container.read(pianoProvider).selectedNotes, ['C']);
     expect(tester.takeException(), isNull);
   });
@@ -438,7 +441,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(
       MaterialApp(
-        theme: StudioTheme.data(AppThemeVariant.studio),
+        theme: StudioTheme.data(AppThemeVariant.flowMint),
         home: MediaQuery(
           data: const MediaQueryData(
             size: Size(320, 568),
@@ -481,7 +484,7 @@ void main() {
     (tester) async {
       final container = ProviderContainer();
       addTearDown(container.dispose);
-      final theme = ValueNotifier(AppThemeVariant.studio);
+      final theme = ValueNotifier(AppThemeVariant.flowMint);
       addTearDown(theme.dispose);
       container.read(pianoProvider.notifier).loadExactMidis([60]);
       await _pumpScreen(
@@ -499,7 +502,10 @@ void main() {
       expect(actionsRect.height, 44);
       expect(find.text('1 note'), findsOneWidget);
       expect(find.text('Exact selection'), findsNothing);
-      expect(find.byKey(const Key('instrumentSaveIdea')), findsNothing);
+      final save = find.byKey(const Key('instrumentSaveIdea'));
+      final handoff = find.byKey(const Key('addInstrumentSelectionToWriter'));
+      expect(save, findsOneWidget);
+      expect(handoff, findsOneWidget);
       for (final tab in ['Notes', 'Voicings', 'Setup']) {
         await tester.tap(find.byKey(Key('instrumentInspector$tab')));
         await tester.pumpAndSettle();
@@ -526,20 +532,18 @@ void main() {
         ),
         findsOneWidget,
       );
-      expect(find.byKey(const Key('instrumentSaveIdea')), findsOneWidget);
-      expect(
-        find.byKey(const Key('addInstrumentSelectionToWriter')),
-        findsOneWidget,
-      );
-      theme.value = AppThemeVariant.studioMuzician;
+      // The sheet only explains the notes; its actions stay on the workspace.
+      expect(save, findsOneWidget);
+      expect(handoff, findsOneWidget);
+      theme.value = AppThemeVariant.flowLime;
       await tester.pumpAndSettle();
       expect(
         StudioPalette.of(
           tester.element(find.byKey(const Key('instrumentSelectionSheet'))),
         ),
-        StudioPalette.studioMuzician,
+        StudioPalette.flowLime,
       );
-      await tester.tap(find.byTooltip('Close selection actions'));
+      await tester.tap(find.byTooltip('Close selection details'));
       await tester.pumpAndSettle();
       expect(find.byTooltip('Expand inspector'), findsOneWidget);
       expect(tester.getRect(canvas), canvasRect);

@@ -443,7 +443,7 @@ Each piano roll has one playback timbre, `PianoRollState.sound` (a `PianoRollSou
 
 ## Studio layout and utilities
 
-Studio and Studio Muzician share one layout. `PianoRollScreenV2` resolves the
+Mint and Lime share one layout. `PianoRollScreenV2` resolves the
 inherited `StudioPalette`; it never selects appearance from an isolated editor's
 settings container. Theme switching retains notes, time column, tool, selection,
 grid zoom/scroll and the open Stack Builder wizard. All three painters receive the
@@ -627,11 +627,10 @@ Displays:
 ---
 
 ### `PianoRollSavePanel`
-First-class piano-roll save/load UI. Wraps `SaveBrowserPanel` with `instrumentFilter: 'piano_roll'`:
+First-class piano-roll save/load UI, opened as the Library. Wraps `SaveBrowserPanel` with `instrumentFilter: 'piano_roll'`; tapping a phrase plays its first seconds:
 
 - **Save**: captures current `PianoRollState` as a `PianoRollSnapshot`
-- **Load**: applies a snapshot to restore tempo, signature, notes, range, selection, snap, and highlights
-- **Update**: overwrites an existing save with current state
+- **Load**: applies a snapshot to restore tempo, signature, notes, range, selection, snap, and highlights, then closes the Library
 
 Separate from the stack-import loader — this is for full piano roll sessions.
 
@@ -744,10 +743,10 @@ project's tonal centre.
 
 The standalone `Roll` tab (`PianoRollScreenV2`) uses `pianoRollProvider` with the default container and the selected Studio appearance. Writer's isolated melody editor inherits that Studio appearance while disabling Scale and Save/Import.
 Both use `PianoRollGrid` and `PianoRollDetectionPanel`, but the provider scope keeps their states independent. Utility and tempo sheets retain the launching editor container, so their Consumers edit that pattern rather than the standalone Roll.
-Closing the Writer melody editor writes a converted `NotePattern` back through the Writer store, so editing a melody pattern does not mutate the standalone Roll session.
+The embedded editor opens on the first note and omits the standalone project selector. Closing does not commit the draft. **Save** or **Update** writes the pattern back to Writer. **Explore** previews draft pitches and possible harmonies without changing either instrument. **Save copy** from a populated placement saves the whole edited phrase to a separate muted lane, leaving the original untouched. See the [Writer guide](writer_guide.md).
 
 ### Studio visual refinement (19 October 2026)
 
-Compact portrait keeps the active tool labelled, the other four tools available as labelled-by-tooltip icons, and Snap visible. The utility row uses Quick / Scale / Hum / Save / Import; Hum retains the full Hum recorder tooltip and panel title. Large text and short viewports retain scrolling rather than compressing targets below44px.
+Compact portrait keeps the active tool labelled, the other four tools available as labelled-by-tooltip icons, and Snap visible. The utility row uses Quick / Scale / Hum / Save / Import; Hum retains the full Hum recorder tooltip and panel title. While a scale or project key is applied, Scale is outlined and tinted and its tooltip names it. Large text and short viewports retain scrolling rather than compressing targets below44px.
 
-The ruler identifies each measure as bar:1 and labels its subsequent beats when zoom permits. Stronger beat lines, mint active-column notes and a2px selected-note outline distinguish musical state. With adequate vertical space, column context and existing selection actions sit under the grid while Stack Builder stays open. Wide canonical builders use a bounded panel; Custom and other inspectors retain their available editing space. Added notes from toolbar/builder operations are revealed vertically when no grid gesture is active; this does not change pitches, timing or the gesture state machine.
+The ruler identifies each measure as bar:1 and labels its subsequent beats when zoom permits. Stronger beat lines, accented active-column notes and a2px selected-note outline distinguish musical state. With adequate vertical space, column context and existing selection actions sit under the grid while Stack Builder stays open. Wide canonical builders use a bounded panel; Custom and other inspectors retain their available editing space. Added notes from toolbar/builder operations are revealed vertically when no grid gesture is active; this does not change pitches, timing or the gesture state machine.

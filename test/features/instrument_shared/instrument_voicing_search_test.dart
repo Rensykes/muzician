@@ -47,7 +47,7 @@ Future<void> _pumpSearch(
     UncontrolledProviderScope(
       container: container,
       child: MaterialApp(
-        theme: StudioTheme.data(AppThemeVariant.studio),
+        theme: StudioTheme.data(AppThemeVariant.flowMint),
         home: Scaffold(
           body: SingleChildScrollView(
             child: InstrumentVoicingSearch(guitar: guitar),
@@ -56,6 +56,22 @@ Future<void> _pumpSearch(
       ),
     ),
   );
+  await tester.pumpAndSettle();
+}
+
+/// The whole card is the tap target; its diagram ignores the pointer.
+final _cards = find.byWidgetPredicate(
+  (w) =>
+      w.key is ValueKey<String> &&
+      (w.key! as ValueKey<String>).value.startsWith('voicingCard:'),
+);
+
+Future<void> _chooseMode(WidgetTester tester, String label) async {
+  await tester.ensureVisible(find.byKey(const Key('voicingModeMenu')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const Key('voicingModeMenu')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(label).last);
   await tester.pumpAndSettle();
 }
 
@@ -133,7 +149,7 @@ void main() {
         scale.state = null;
         await tester.pumpAndSettle();
         expect(_resultCount(tester), unfilteredCount);
-        expect(_text(tester, 'voicingNoteQuery'), 'Containing C · E');
+        expect(_text(tester, 'voicingNoteQuery'), 'C · E');
         expect(_selection(container, guitar), same(selection));
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox.shrink());
@@ -193,25 +209,20 @@ void main() {
         saves.updateProjectConfig(projectId, cMajor);
         await tester.pumpAndSettle();
 
-        await tester.tap(
-          find.byType(guitar ? ChordDiagram : PianoChordDiagram).first,
-        );
+        await tester.tap(_cards.first);
         await tester.pumpAndSettle();
         expect(find.text('Chord outside the key'), findsNothing);
         expect(find.text('✓ Applied'), findsOneWidget);
-        expect(_text(tester, 'voicingNoteQuery'), 'Containing C · E');
+        expect(_text(tester, 'voicingNoteQuery'), 'C · E  /  C major');
         expect(_resultCount(tester), filteredCount);
 
-        await tester.tap(find.byKey(const Key('voicingsByChord')));
-        await tester.pumpAndSettle();
+        await _chooseMode(tester, 'By chord');
         final selectors = find.byType(DropdownButton<String>);
         tester.widget<DropdownButton<String>>(selectors.first).onChanged!('D');
         tester.widget<DropdownButton<String>>(selectors.last).onChanged!('');
         await tester.pumpAndSettle();
         expect(_resultCount(tester), greaterThan(0));
-        await tester.tap(
-          find.byType(guitar ? ChordDiagram : PianoChordDiagram).first,
-        );
+        await tester.tap(_cards.first);
         await tester.pumpAndSettle();
         expect(find.text('Chord outside the key'), findsOneWidget);
         await tester.tap(find.text('Cancel'));
@@ -241,7 +252,7 @@ void main() {
           UncontrolledProviderScope(
             container: container,
             child: MaterialApp(
-              theme: StudioTheme.data(AppThemeVariant.studio),
+              theme: StudioTheme.data(AppThemeVariant.flowMint),
               home: Scaffold(
                 body: SingleChildScrollView(
                   child: InstrumentVoicingSearch(guitar: guitar),
@@ -253,7 +264,7 @@ void main() {
         await tester.pumpAndSettle();
         final originalQuery = _text(tester, 'voicingNoteQuery');
         final originalCount = _text(tester, 'voicingResultCount');
-        expect(originalQuery, 'Containing C · E');
+        expect(originalQuery, 'C · E');
         final carousel = find.byKey(const Key('voicingCarousel'));
         expect(
           tester.widget<ListView>(carousel).scrollDirection,
@@ -264,11 +275,7 @@ void main() {
         final controller = tester.widget<ListView>(carousel).controller!;
         final offset = controller.offset;
         expect(offset, greaterThan(0));
-        final diagram = find
-            .byType(guitar ? ChordDiagram : PianoChordDiagram)
-            .hitTestable()
-            .first;
-        await tester.tap(diagram);
+        await tester.tap(_cards.hitTestable().first);
         await tester.pumpAndSettle();
         expect(_text(tester, 'voicingNoteQuery'), originalQuery);
         expect(_text(tester, 'voicingResultCount'), originalCount);
@@ -283,8 +290,7 @@ void main() {
           isTrue,
         );
 
-        await tester.tap(find.byKey(const Key('voicingsByChord')));
-        await tester.pumpAndSettle();
+        await _chooseMode(tester, 'By chord');
         expect(find.byKey(const Key('voicingNoteQuery')), findsNothing);
         // By chord has independent root/quality controls, even with a note query.
         final root = find.byType(DropdownButton<String>).first;
@@ -292,16 +298,13 @@ void main() {
         await tester.pumpAndSettle();
         final dCount = _text(tester, 'voicingResultCount');
         expect(dCount, isNot(startsWith('0 ')));
-        await tester.tap(find.byKey(const Key('voicingsFromNotes')));
-        await tester.pumpAndSettle();
+        await _chooseMode(tester, 'From notes');
         expect(_text(tester, 'voicingNoteQuery'), originalQuery);
         expect(_text(tester, 'voicingResultCount'), originalCount);
-        await tester.tap(find.byKey(const Key('voicingsByChord')));
-        await tester.pumpAndSettle();
+        await _chooseMode(tester, 'By chord');
         expect(tester.widget<DropdownButton<String>>(root).value, 'D');
         expect(_text(tester, 'voicingResultCount'), dCount);
-        await tester.tap(find.byKey(const Key('voicingsFromNotes')));
-        await tester.pumpAndSettle();
+        await _chooseMode(tester, 'From notes');
         await tester.tap(find.byKey(const Key('voicingsUseCurrentNotes')));
         await tester.pumpAndSettle();
         expect(_text(tester, 'voicingNoteQuery'), isNot(originalQuery));
@@ -314,7 +317,7 @@ void main() {
           container.read(pianoProvider.notifier).toggleKey(29, 65, 'F');
         }
         await tester.pumpAndSettle();
-        expect(_text(tester, 'voicingNoteQuery'), 'Containing F');
+        expect(_text(tester, 'voicingNoteQuery'), 'F');
         expect(find.text('✓ Applied'), findsNothing);
         expect(
           container.read(
@@ -341,8 +344,7 @@ void main() {
       guitar: true,
       size: const Size(390, 800),
     );
-    await tester.tap(find.byKey(const Key('voicingsShapes')));
-    await tester.pumpAndSettle();
+    await _chooseMode(tester, 'Shapes');
     final selectors = find.byType(DropdownButton<String>);
     tester.widget<DropdownButton<String>>(selectors.last).onChanged!('add9');
     await tester.pumpAndSettle();
@@ -370,7 +372,7 @@ void main() {
       ].join(' ');
     }
 
-    await tester.tap(find.byType(ChordDiagram).first);
+    await tester.tap(_cards.first);
     await tester.pumpAndSettle();
     expect(board(), 'x 3 2 0 3 0');
     expect(find.text('✓ Applied'), findsOneWidget);
@@ -415,7 +417,10 @@ void main() {
       guitar: false,
       size: const Size(390, 800),
     );
-    expect(find.byKey(const Key('voicingsShapes')), findsNothing);
+    await tester.tap(find.byKey(const Key('voicingModeMenu')));
+    await tester.pumpAndSettle();
+    expect(find.text('By chord'), findsOneWidget);
+    expect(find.text('Shapes'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -429,7 +434,7 @@ void main() {
         UncontrolledProviderScope(
           container: container,
           child: MaterialApp(
-            theme: StudioTheme.data(AppThemeVariant.studio),
+            theme: StudioTheme.data(AppThemeVariant.flowMint),
             home: const Scaffold(
               body: SingleChildScrollView(
                 child: InstrumentVoicingSearch(guitar: false),

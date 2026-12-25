@@ -32,7 +32,7 @@ void main() {
       UncontrolledProviderScope(
         container: container,
         child: MaterialApp(
-          theme: StudioTheme.data(AppThemeVariant.studio),
+          theme: StudioTheme.data(AppThemeVariant.flowMint),
           home: const Scaffold(
             body: SingleChildScrollView(child: DataRecoveryPanel()),
           ),
@@ -63,7 +63,7 @@ void main() {
       final container = ProviderContainer();
       addTearDown(container.dispose);
       await container.read(dataRecoveryProvider.notifier).hydrate();
-      final variant = ValueNotifier(AppThemeVariant.studio);
+      final variant = ValueNotifier(AppThemeVariant.flowMint);
       addTearDown(variant.dispose);
       await tester.pumpWidget(
         UncontrolledProviderScope(
@@ -87,19 +87,16 @@ void main() {
       await tester.tap(find.byKey(Key('recoveryDelete_$backupKey')));
       await tester.pumpAndSettle();
       final dialog = find.text('Delete recovery backup?');
-      expect(StudioPalette.of(tester.element(dialog)), StudioPalette.studio);
-      variant.value = AppThemeVariant.studioMuzician;
+      expect(StudioPalette.of(tester.element(dialog)), StudioPalette.flowMint);
+      variant.value = AppThemeVariant.flowLime;
       await tester.pumpAndSettle();
-      expect(
-        StudioPalette.of(tester.element(dialog)),
-        StudioPalette.studioMuzician,
-      );
+      expect(StudioPalette.of(tester.element(dialog)), StudioPalette.flowLime);
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
       expect(find.byKey(Key('recoveryRaw_$backupKey')), findsOneWidget);
       expect(
         tester.widget<Text>(find.text('Data Recovery')).style!.color,
-        StudioPalette.studioMuzician.textPrimary,
+        StudioPalette.flowLime.textPrimary,
       );
       expect(container.read(dataRecoveryProvider).single.raw, raw);
       final prefs = await SharedPreferences.getInstance();
@@ -129,11 +126,10 @@ void main() {
         UncontrolledProviderScope(
           container: container,
           child: MaterialApp(
-            theme: StudioTheme.data(AppThemeVariant.studio),
+            theme: StudioTheme.data(AppThemeVariant.flowMint),
             builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(
-                context,
-              ).copyWith(textScaler: TextScaler.linear(viewport.textScale)),
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: TextScaler.linear(viewport.textScale)),
               child: child!,
             ),
             home: const Scaffold(

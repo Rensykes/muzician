@@ -8,9 +8,8 @@ void main() {
   test('guitar tone defaults to clean and both sounds round-trip', () {
     expect(const AppSettings().guitarTone, GuitarTone.clean);
     for (final tone in GuitarTone.values) {
-      final settings = const AppSettings(
-        noteVolume: 0.35,
-      ).copyWith(guitarTone: tone);
+      final settings = const AppSettings(noteVolume: 0.35)
+          .copyWith(guitarTone: tone);
       final restored = AppSettings.fromJson(settings.toJson());
       expect(restored.guitarTone, tone);
       expect(restored.noteVolume, 0.35);
@@ -31,8 +30,8 @@ void main() {
     }
   });
 
-  test('theme variant defaults to Studio and both options round-trip', () {
-    expect(const AppSettings().themeVariant, AppThemeVariant.studio);
+  test('theme variant defaults to Mint and both options round-trip', () {
+    expect(const AppSettings().themeVariant, AppThemeVariant.flowMint);
 
     for (final variant in AppThemeVariant.values) {
       final restored = AppSettings.fromJson(
@@ -42,19 +41,18 @@ void main() {
     }
   });
 
-  test('missing, unknown, or invalid theme variants default to Studio', () {
+  test('missing, unknown, invalid, or retired theme variants become Mint', () {
     final cases = <Map<String, dynamic>>[
       {'noteVolume': 0.4},
-      {'themeVariant': 'unknown', 'saveBrowserGrid': true},
+      {'themeVariant': 'unknown', 'noteVolume': 0.7},
       {'themeVariant': 2, 'noteVolume': 0.35},
+      {'themeVariant': 'studio', 'noteVolume': 0.6},
+      {'themeVariant': 'studioMuzician', 'noteVolume': 0.7},
     ];
 
     for (final json in cases) {
       final restored = AppSettings.fromJson(json);
-      expect(restored.themeVariant, AppThemeVariant.studio);
-      if (json.containsKey('saveBrowserGrid')) {
-        expect(restored.saveBrowserGrid, true);
-      }
+      expect(restored.themeVariant, AppThemeVariant.flowMint);
       if (json.containsKey('noteVolume')) {
         expect(restored.noteVolume, json['noteVolume']);
       }
@@ -64,27 +62,14 @@ void main() {
   test('copyWith changes theme while preserving other settings', () {
     const original = AppSettings(
       noteVolume: 0.35,
-      saveBrowserGrid: true,
       noteSpelling: NoteSpelling.flats,
     );
 
-    final updated = original.copyWith(
-      themeVariant: AppThemeVariant.studioMuzician,
-    );
+    final updated = original.copyWith(themeVariant: AppThemeVariant.flowLime);
 
-    expect(updated.themeVariant, AppThemeVariant.studioMuzician);
+    expect(updated.themeVariant, AppThemeVariant.flowLime);
     expect(updated.noteVolume, 0.35);
-    expect(updated.saveBrowserGrid, true);
     expect(updated.noteSpelling, NoteSpelling.flats);
-  });
-
-  test('saveBrowserGrid defaults to false and round-trips', () {
-    const s = AppSettings();
-    expect(s.saveBrowserGrid, false);
-
-    final json = s.copyWith(saveBrowserGrid: true).toJson();
-    final back = AppSettings.fromJson(json);
-    expect(back.saveBrowserGrid, true);
   });
 
   test('note spelling defaults to sharps and round-trips', () {
@@ -100,9 +85,8 @@ void main() {
   test('missing or unknown spelling falls back to sharps', () {
     expect(AppSettings.fromJson(const {}).noteSpelling, NoteSpelling.sharps);
     expect(
-      AppSettings.fromJson(const {
-        'noteSpelling': 'doubleAccidentals',
-      }).noteSpelling,
+      AppSettings.fromJson(const {'noteSpelling': 'doubleAccidentals'})
+          .noteSpelling,
       NoteSpelling.sharps,
     );
   });
@@ -115,11 +99,6 @@ void main() {
       defaults.copyWith(lastContentWorkspace: () => 'piano').toJson(),
     );
     expect(restored.lastContentWorkspace, 'piano');
-  });
-
-  test('missing saveBrowserGrid in stored json falls back to false', () {
-    final back = AppSettings.fromJson(<String, dynamic>{});
-    expect(back.saveBrowserGrid, false);
   });
 
   test('record-monitor fields default OFF', () {

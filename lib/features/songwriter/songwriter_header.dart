@@ -14,6 +14,7 @@ import '../../store/songwriter_playback_store.dart';
 import '../../store/songwriter_practice_store.dart';
 import '../../store/songwriter_store.dart';
 import '../../store/writer_save_binding_store.dart';
+import '../../store/songwriter_view_store.dart';
 import '../../ui/project_picker_sheet.dart';
 import '../../ui/core/update_project_key_dialog.dart';
 import '../../utils/note_utils.dart';
@@ -59,30 +60,65 @@ class SongwriterHeader extends ConsumerWidget {
               .watch(writerSaveBindingProvider)[selectedProjectId]
               ?.activeSaveId !=
           null;
+      final changed = dirty && hasNamedVersion;
+      final size = MediaQuery.sizeOf(context);
+      final short = size.height < 500;
+      final wide = size.width >= 1100;
+      final empty = project.sections.isEmpty;
+      final inset = wide
+          ? 32.0
+          : short
+          ? 20.0
+          : 16.0;
       return Padding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+        padding: EdgeInsets.symmetric(horizontal: inset),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Tooltip(
-                    message: project.name,
-                    child: InkWell(
-                      onTap: () => _editProjectName(context, ref, project.name),
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(minHeight: 44),
-                        child: Align(
-                          alignment: Alignment.centerLeft,
+            SizedBox(
+              height: short
+                  ? 48
+                  : wide
+                  ? 84
+                  : 64,
+              child: Row(
+                children: [
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: size.width * .34),
+                    child: Text(
+                      'Writer',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: short
+                            ? 24
+                            : wide
+                            ? 34
+                            : 27,
+                        letterSpacing: -1,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Tooltip(
+                      message: project.name,
+                      child: InkWell(
+                        onTap: () =>
+                            _editProjectName(context, ref, project.name),
+                        child: Container(
+                          alignment: Alignment.centerRight,
+                          constraints: const BoxConstraints(minHeight: 44),
                           child: Text(
-                            project.name,
+                            empty && selectedProjectId == null
+                                ? 'New song'
+                                : project.name,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: palette.textSecondary,
-                              fontSize: 13,
+                            style: const TextStyle(
+                              fontSize: 14,
                               fontWeight: FontWeight.w600,
                             ),
                           ),
@@ -90,92 +126,49 @@ class SongwriterHeader extends ConsumerWidget {
                       ),
                     ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                Tooltip(
-                  message: dirty && hasNamedVersion
-                      ? 'Draft is saved automatically. Changes differ from the named Writer version.'
-                      : 'Draft is saved automatically. Save version creates or updates a named Writer version.',
-                  child: Text(
-                    dirty && hasNamedVersion ? 'Draft changed' : 'Draft',
-                    key: dirty ? const Key('writerUnsavedBadge') : null,
-                    style: TextStyle(
-                      color: dirty && hasNamedVersion
-                          ? palette.orange
-                          : palette.textMuted,
-                      fontSize: 12,
-                    ),
-                  ),
-                ),
-                const _PlayAlongButton(),
-                if (onStartTour != null)
-                  IconButton(
-                    key: const Key('writerHelpButton'),
-                    tooltip: 'Writer help',
-                    onPressed: onStartTour,
-                    icon: const Icon(Icons.help_outline_rounded, size: 19),
-                  ),
-                _WriterMenuButton(
-                  onPressed: () => _showOverflowMenu(context, ref),
-                ),
-              ],
-            ),
-            Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 4,
-              children: [
-                Text(
-                  'Writer',
-                  style: TextStyle(
-                    color: palette.textPrimary,
-                    fontSize: 26,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                Wrap(
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    if (onSave != null)
-                      TextButton(
-                        key: const Key('writerSaveButton'),
-                        onPressed: onSave,
-                        style: TextButton.styleFrom(
-                          minimumSize: const Size(44, 44),
-                          foregroundColor: palette.textSecondary,
-                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                  if (!empty) ...[
+                    if (MediaQuery.textScalerOf(context).scale(14) < 19 ||
+                        size.width > 440)
+                      ConstrainedBox(
+                        constraints: BoxConstraints(maxWidth: size.width * .24),
+                        child: Text(
+                          changed ? '  · Draft changed' : '  · Draft',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          key: dirty ? const Key('writerUnsavedBadge') : null,
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: changed
+                                ? palette.orange
+                                : palette.textSecondary,
+                          ),
                         ),
-                        child: const Text('Save version'),
                       ),
+                  ],
+                  // Removing the last section must not take Undo with it.
+                  if (!empty || notifier.canUndo)
                     IconButton(
                       key: const Key('writerUndoButton'),
                       tooltip: 'Undo',
                       onPressed: notifier.canUndo ? notifier.undo : null,
-                      icon: const Icon(Icons.undo_rounded, size: 20),
+                      icon: const Icon(Icons.undo_rounded, size: 19),
                     ),
-                    IconButton(
-                      key: const Key('writerRedoButton'),
-                      tooltip: 'Redo',
-                      onPressed: notifier.canRedo ? notifier.redo : null,
-                      icon: const Icon(Icons.redo_rounded, size: 20),
-                    ),
-                    IconButton(
-                      key: const Key('writerVersionsButton'),
-                      tooltip: 'Writer versions',
-                      onPressed: onOpenSaveLoad,
-                      icon: const Icon(Icons.folder_open_rounded, size: 20),
-                    ),
-                  ],
-                ),
-              ],
+                  _WriterMenuButton(
+                    onPressed: () => _showOverflowMenu(context, ref),
+                  ),
+                ],
+              ),
             ),
-            const SizedBox(height: 4),
-            _WriterConfigStrip(
-              keyLabel: keyLabel,
-              tempo: config.tempo,
-              onKeyTap: () => _editKey(context, ref),
-              onTempoTap: () => _editTempo(context, ref),
-            ),
+            Divider(height: 1, color: palette.glassBorder),
+            if (!empty) ...[
+              _WriterConfigStrip(
+                keyLabel: keyLabel,
+                tempo: config.tempo,
+                onKeyTap: () => _editKey(context, ref),
+                onTempoTap: () => _editTempo(context, ref),
+              ),
+              Divider(height: 1, color: palette.glassBorder),
+            ],
           ],
         ),
       );
@@ -413,6 +406,52 @@ class SongwriterHeader extends ConsumerWidget {
                 onOpenSaveLoad?.call();
               },
             ),
+            if (StudioPalette.of(context).isStudio) ...[
+              _MenuTile(
+                icon: Icons.key,
+                label: 'Project key',
+                onTap: () {
+                  Navigator.pop(context);
+                  _editKey(context, ref);
+                },
+              ),
+              _MenuTile(
+                icon: Icons.music_note_outlined,
+                label: ref.read(settingsProvider).metronomeEnabled
+                    ? 'Turn metronome off'
+                    : 'Turn metronome on',
+                onTap: () {
+                  Navigator.pop(context);
+                  ref
+                      .read(settingsProvider.notifier)
+                      .setMetronomeEnabled(
+                        !ref.read(settingsProvider).metronomeEnabled,
+                      );
+                },
+              ),
+              if (ref.read(songwriterProvider).sections.length > 1)
+                for (final collapse in [true, false])
+                  _MenuTile(
+                    icon: collapse ? Icons.unfold_less : Icons.unfold_more,
+                    label: collapse ? 'Collapse all' : 'Expand all',
+                    onTap: () {
+                      Navigator.pop(context);
+                      final view = ref.read(
+                        writerCollapsedSectionsProvider.notifier,
+                      );
+                      if (collapse) {
+                        view.collapseAll(
+                          ref
+                              .read(songwriterProvider)
+                              .sections
+                              .map((s) => s.id),
+                        );
+                      } else {
+                        view.expandAll();
+                      }
+                    },
+                  ),
+            ],
             _MenuTile(
               icon: Icons.account_tree_rounded,
               label: 'Edit structure',
@@ -533,48 +572,83 @@ class _WriterConfigStrip extends ConsumerWidget {
       settingsProvider.select((s) => s.metronomeEnabled),
     );
     if (StudioPalette.of(context).isStudio) {
+      final config = ref.watch(songwriterProvider.select((p) => p.config));
+      final size = MediaQuery.sizeOf(context);
       final palette = StudioPalette.of(context);
+      final short = size.height < 500;
       return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4),
-        child: Wrap(
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 4,
-          children: [
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 220),
-              child: _ConfigReadout(
-                label: 'KEY',
-                value: keyLabel,
-                onTap: onKeyTap,
+        padding: EdgeInsets.symmetric(
+          vertical: short
+              ? 2
+              : size.width >= 1100
+              ? 12
+              : 8,
+        ),
+        child: LayoutBuilder(
+          builder: (context, bounds) => Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    key: const Key('songwriterPlay'),
+                    tooltip: playing ? 'Stop Writer' : 'Play Writer',
+                    padding: EdgeInsets.zero,
+                    alignment: Alignment.centerLeft,
+                    icon: Icon(
+                      playing ? Icons.stop_rounded : Icons.play_arrow_outlined,
+                      size: 28,
+                    ),
+                    onPressed: () {
+                      final transport = ref.read(
+                        songwriterPlaybackProvider.notifier,
+                      );
+                      if (playing) {
+                        transport.stopPlayback();
+                      } else {
+                        transport.startPlayback(
+                          startTick: ref.read(songwriterStartTickProvider),
+                        );
+                      }
+                    },
+                  ),
+                  TextButton(
+                    onPressed: onTempoTap,
+                    style: TextButton.styleFrom(
+                      padding: EdgeInsets.zero,
+                      foregroundColor: palette.textPrimary,
+                      textStyle: TextStyle(
+                        fontFamily: palette.fontFamily,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    child: Text('$tempo BPM'),
+                  ),
+                  const SizedBox(width: 10),
+                  Text(
+                    '${config.beatsPerBar}/${config.beatUnit}',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: palette.textSecondary,
+                    ),
+                  ),
+                ],
               ),
-            ),
-            _ConfigReadout(label: 'BPM', value: '$tempo', onTap: onTempoTap),
-            IconButton(
-              key: const Key('songwriterPlay'),
-              tooltip: playing ? 'Stop Writer' : 'Play Writer',
-              icon: Icon(
-                playing ? Icons.stop_rounded : Icons.play_arrow_rounded,
-              ),
-              onPressed: () {
-                final transport = ref.read(songwriterPlaybackProvider.notifier);
-                if (playing) {
-                  transport.stopPlayback();
-                } else {
-                  transport.startPlayback(
-                    startTick: ref.read(songwriterStartTickProvider),
-                  );
-                }
-              },
-            ),
-            IconButton(
-              tooltip: metronomeOn ? 'Metronome on' : 'Metronome off',
-              icon: Icon(metronomeOn ? Icons.music_note : Icons.music_off),
-              color: metronomeOn ? palette.sky : palette.textSecondary,
-              onPressed: () => ref
-                  .read(settingsProvider.notifier)
-                  .setMetronomeEnabled(!metronomeOn),
-            ),
-          ],
+              if (bounds.maxWidth >= 500)
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: bounds.maxWidth * .32),
+                  child: _ConfigReadout(
+                    label: 'KEY',
+                    value: keyLabel,
+                    onTap: onKeyTap,
+                  ),
+                ),
+              const _PlayAlongButton(),
+            ],
+          ),
         ),
       );
     }
@@ -650,6 +724,15 @@ class _PlayAlongButton extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final palette = StudioPalette.of(context);
     final open = ref.watch(songwriterPracticeProvider.select((p) => p.open));
+    if (palette.isStudio) {
+      return FilledButton.icon(
+        key: const Key('songwriterPlayAlong'),
+        onPressed: () => togglePlayAlongOpen(context, ref),
+        iconAlignment: IconAlignment.end,
+        icon: Icon(open ? Icons.close : Icons.arrow_forward, size: 18),
+        label: Text(open ? 'Close' : 'Play along'),
+      );
+    }
     return IconButton(
       key: const Key('songwriterPlayAlong'),
       tooltip: open ? 'Close play along' : 'Play along',
@@ -675,7 +758,9 @@ class _WriterMenuButton extends StatelessWidget {
       excludeSemantics: true,
       child: IconBtn(
         key: const Key('writerMenuButton'),
-        icon: Icons.more_vert,
+        icon: StudioPalette.of(context).isStudio
+            ? Icons.more_horiz
+            : Icons.more_vert,
         onTap: onPressed,
       ),
     ),

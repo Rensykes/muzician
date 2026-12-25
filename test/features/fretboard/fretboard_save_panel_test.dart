@@ -16,6 +16,8 @@ import 'package:muzician/schema/rules/songwriter_rules.dart'
 import 'package:muzician/store/songwriter_sessions_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../support/library_actions.dart';
+
 Widget _wrap(ProviderContainer container, {String? linkedEditSaveId}) {
   return UncontrolledProviderScope(
     container: container,
@@ -32,8 +34,8 @@ Future<void> _loadSave(
   required String folderName,
   required String saveName,
 }) async {
-  await tester.tap(find.text(folderName));
-  await tester.pumpAndSettle();
+  // Saves in folders are listed under their folder, with nothing to open.
+  expect(find.text(folderName), findsWidgets);
   await tester.tap(find.text(saveName));
   await tester.pumpAndSettle();
   await tester.tap(find.text('Load'));
@@ -210,7 +212,7 @@ void main() {
     await container.read(songwriterSessionsProvider.notifier).flush();
   });
 
-  testWidgets('Dump root ideas do not offer Use in Writer', (tester) async {
+  testWidgets('Dump root ideas do not offer Add to Writer', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -239,13 +241,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('useWriterSaveButton')), findsNothing);
-    expect(find.byKey(const Key('useWriterSaveAction')), findsNothing);
     tester.view.physicalSize = const Size(1180, 820);
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('saveBrowserGridToggle')));
-    await tester.pumpAndSettle();
     expect(find.byKey(const Key('useWriterSaveButton')), findsNothing);
-    expect(find.byKey(const Key('useWriterSaveAction')), findsNothing);
   });
 
   testWidgets(
@@ -287,7 +285,6 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byKey(const Key('useWriterSaveButton')), findsNothing);
-      expect(find.byKey(const Key('useWriterSaveAction')), findsNothing);
       await tester.tap(find.text('Load'));
       await tester.pumpAndSettle();
       expect(
@@ -357,7 +354,7 @@ void main() {
   });
 
   testWidgets(
-    'Use in Writer reuses the selected root save without renaming it',
+    'Add to Writer reuses the selected root save without renaming it',
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(800, 900));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -421,13 +418,7 @@ void main() {
         saveId,
       );
 
-      await tester.tap(find.text('Edit'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Root idea'));
-      await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField), 'Renamed shape');
-      await tester.tap(find.text('OK'));
-      await tester.pumpAndSettle();
+      await renameSelectedSave(tester, 'Renamed shape');
 
       expect(
         container

@@ -249,26 +249,32 @@ class _PianoRollStackBuilderState extends ConsumerState<PianoRollStackBuilder> {
               ),
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
             ),
-            child: Row(
-              children: [
-                const Icon(Icons.add_rounded, size: 18),
-                const SizedBox(width: 6),
-                const Text('Add stack'),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    state.midiNotes
-                        .map(
-                          (midi) =>
-                              formatMidiNoteLabel(midi, spelling: spelling),
-                        )
-                        .join(' · '),
-                    textAlign: TextAlign.end,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 12),
+            child: LayoutBuilder(
+              builder: (_, bounds) => Row(
+                children: [
+                  const Icon(Icons.add_rounded, size: 18),
+                  const SizedBox(width: 6),
+                  // Large system text wraps beside the icon and the gaps.
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: bounds.maxWidth - 32),
+                    child: const Text('Add stack'),
                   ),
-                ),
-              ],
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      state.midiNotes
+                          .map(
+                            (midi) =>
+                                formatMidiNoteLabel(midi, spelling: spelling),
+                          )
+                          .join(' · '),
+                      textAlign: TextAlign.end,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ],
@@ -794,9 +800,8 @@ class _PianoRollStackBuilderState extends ConsumerState<PianoRollStackBuilder> {
                     ),
                     decoration: BoxDecoration(
                       color: active
-                          ? StudioPalette.of(
-                              context,
-                            ).sky.withValues(alpha: 0.16)
+                          ? StudioPalette.of(context).sky
+                                .withValues(alpha: 0.16)
                           : (StudioPalette.of(context).isStudio
                                     ? StudioPalette.of(context).textPrimary
                                     : Colors.white)
@@ -851,9 +856,8 @@ class _PianoRollStackBuilderState extends ConsumerState<PianoRollStackBuilder> {
                     height: StudioPalette.of(context).isStudio ? 44 : 34,
                     decoration: BoxDecoration(
                       color: active
-                          ? StudioPalette.of(
-                              context,
-                            ).teal.withValues(alpha: 0.16)
+                          ? StudioPalette.of(context).teal
+                                .withValues(alpha: 0.16)
                           : (StudioPalette.of(context).isStudio
                                     ? StudioPalette.of(context).textPrimary
                                     : Colors.white)
@@ -936,14 +940,12 @@ class _PianoRollStackBuilderState extends ConsumerState<PianoRollStackBuilder> {
                     vertical: 8,
                   ),
                   decoration: BoxDecoration(
-                    color: StudioPalette.of(
-                      context,
-                    ).sky.withValues(alpha: 0.18),
+                    color: StudioPalette.of(context).sky
+                        .withValues(alpha: 0.18),
                     borderRadius: BorderRadius.circular(8),
                     border: Border.all(
-                      color: StudioPalette.of(
-                        context,
-                      ).sky.withValues(alpha: 0.4),
+                      color: StudioPalette.of(context).sky
+                          .withValues(alpha: 0.4),
                     ),
                   ),
                   child: Text(
@@ -1293,9 +1295,8 @@ class _NoteRow extends StatelessWidget {
                   height: StudioPalette.of(context).isStudio ? 44 : 32,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
-                    color: StudioPalette.of(
-                      context,
-                    ).sky.withValues(alpha: 0.12),
+                    color: StudioPalette.of(context).sky
+                        .withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(6),
                   ),
                   child: Icon(
@@ -1317,9 +1318,8 @@ class _NoteRow extends StatelessWidget {
                 height: StudioPalette.of(context).isStudio ? 44 : 32,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: StudioPalette.of(
-                    context,
-                  ).orange.withValues(alpha: 0.12),
+                  color: StudioPalette.of(context).orange
+                      .withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: Icon(

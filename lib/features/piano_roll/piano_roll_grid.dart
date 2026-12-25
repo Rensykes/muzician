@@ -4,11 +4,13 @@ library;
 
 import 'dart:async';
 import 'dart:math';
+
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../models/piano_roll.dart';
 import '../../models/piano_roll_playback.dart';
 import '../../store/piano_roll_playback_store.dart';
@@ -48,7 +50,7 @@ Color _noteColor(
       selectedColumnTick < note.startTick + note.durationTicks) {
     return palette.isStudio ? palette.sky : palette.emerald;
   }
-  return palette.teal;
+  return palette.isStudio ? palette.sky : palette.teal;
 }
 
 // ── Grid Painter ────────────────────────────────────────────────────────────
@@ -100,9 +102,9 @@ class _GridPainter extends CustomPainter {
                 )
               : isBlack
               ? (palette.isStudio ? palette.textPrimary : Colors.white)
-                    .withValues(alpha: palette.isStudio ? 0.075 : 0.03)
+                    .withValues(alpha: palette.isStudio ? .042 : 0.03)
               : (palette.isStudio ? palette.textPrimary : Colors.white)
-                    .withValues(alpha: palette.isStudio ? 0.025 : 0.015),
+                    .withValues(alpha: palette.isStudio ? 0 : 0.015),
       );
     }
 
@@ -197,13 +199,17 @@ class _GridPainter extends CustomPainter {
         rrect,
         Paint()
           ..color = color.withValues(
-            alpha: palette.isStudio ? .9 : (isSelected ? 0.5 : 0.35),
+            alpha: palette.isStudio
+                ? (isSelected ? 1 : .84)
+                : (isSelected ? 0.5 : 0.35),
           ),
       );
       canvas.drawRRect(
         rrect,
         Paint()
-          ..color = color.withValues(alpha: isSelected ? 0.9 : 0.7)
+          ..color = palette.isStudio && isSelected
+              ? palette.textPrimary
+              : color.withValues(alpha: isSelected ? 0.9 : 0.7)
           ..style = PaintingStyle.stroke
           ..strokeWidth = palette.isStudio && isSelected
               ? 2
@@ -217,8 +223,9 @@ class _GridPainter extends CustomPainter {
               ? formatMidiNoteLabel(note.midiNote, spelling: spelling)
               : formatRootChoiceLabel(note.pitchClass, spelling: spelling),
           style: TextStyle(
+            fontFamily: palette.fontFamily,
             color: palette.isStudio ? palette.onAccent : color,
-            fontSize: palette.isStudio ? 10 : 9,
+            fontSize: palette.isStudio ? 11 : 9,
             fontWeight: FontWeight.w700,
           ),
         ),
@@ -333,6 +340,7 @@ class _RulerPainter extends CustomPainter {
           text: TextSpan(
             text: palette.isStudio ? '$measure:1' : '$measure',
             style: TextStyle(
+              fontFamily: palette.fontFamily,
               color: palette.textSecondary,
               fontSize: palette.isStudio ? 11 : 10,
               fontWeight: FontWeight.w700,
@@ -346,7 +354,11 @@ class _RulerPainter extends CustomPainter {
         final tp = TextPainter(
           text: TextSpan(
             text: '$beat',
-            style: TextStyle(color: palette.textSecondary, fontSize: 11),
+            style: TextStyle(
+              fontFamily: palette.fontFamily,
+              color: palette.textSecondary,
+              fontSize: 11,
+            ),
           ),
           textDirection: TextDirection.ltr,
         )..layout();
@@ -467,6 +479,7 @@ class _PitchSidebarPainter extends CustomPainter {
         text: TextSpan(
           text: label,
           style: TextStyle(
+            fontFamily: palette.fontFamily,
             color: palette.isStudio && !isBlack
                 ? palette.onAccent
                 : palette.textSecondary,
@@ -517,7 +530,9 @@ enum _DragMode {
 }
 
 class PianoRollGrid extends ConsumerStatefulWidget {
-  const PianoRollGrid({super.key});
+  const PianoRollGrid({super.key, this.revealFirstNote = false});
+
+  final bool revealFirstNote;
 
   @override
   ConsumerState<PianoRollGrid> createState() => _PianoRollGridState();
@@ -596,6 +611,26 @@ class _PianoRollGridState extends ConsumerState<PianoRollGrid> {
     // Synchronize scroll positions
     _vScroll.addListener(_syncVertical);
     _hScroll.addListener(_syncHorizontal);
+    if (widget.revealFirstNote) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_vScroll.hasClients || !_hScroll.hasClients) return;
+        final state = ref.read(pianoRollProvider);
+        if (state.notes.isEmpty) return;
+        final first = state.notes.reduce(
+          (a, b) => a.startTick <= b.startTick ? a : b,
+        );
+        final rect = _noteRect(first, state);
+        _vScroll.jumpTo(
+          (rect.center.dy - _vScroll.position.viewportDimension / 2).clamp(
+            0.0,
+            _vScroll.position.maxScrollExtent,
+          ),
+        );
+        _hScroll.jumpTo(
+          (rect.left - _cellW).clamp(0.0, _hScroll.position.maxScrollExtent),
+        );
+      });
+    }
   }
 
   void _syncVertical() {
@@ -1396,7 +1431,7 @@ class _PianoRollGridState extends ConsumerState<PianoRollGrid> {
         focusNode: _focusNode,
         child: Container(
           decoration: BoxDecoration(
-            color: palette.glassBg,
+            color: palette.isStudio ? palette.surface : palette.glassBg,
             border: Border.all(color: palette.glassBorder, width: 0.5),
             borderRadius: BorderRadius.circular(palette.isStudio ? 8 : 16),
           ),

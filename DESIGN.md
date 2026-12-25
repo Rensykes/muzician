@@ -1,8 +1,8 @@
 ---
 name: Muzician Studio
-description: A touch-first songwriting workbench with two interchangeable dark palettes.
+description: A touch-first songwriting workbench with interchangeable dark palettes.
 register: product
-default-theme: studio
+default-theme: flowMint
 status: implemented-refined
 ---
 
@@ -14,32 +14,45 @@ Current instrument UX V2 implementation and runtime evidence: [delivery record](
 
 ## Scene and visual intent
 
-A guitarist or pianist writes during rehearsal in moderate/dim light, holding an instrument and reaching for a phone or tablet. Use a graphite workbench, a large musical surface, restrained emphasis and explicit controls. Avoid a full DAW console, decorative glow, default glass effects, card-within-card layouts and gradients in text. The original Studio triptych and Roll concept were visual references during the October 2026 exploration; those mockups are kept outside this repository. Correct diagrams come from existing renderers, never from image pixels.
+A guitarist or pianist writes during rehearsal in moderate/dim light, holding an instrument and reaching for a phone or tablet. Use a dark neutral workbench, a large musical surface, restrained emphasis and explicit controls. Avoid a full DAW console, decorative glow, default glass effects, card-within-card layouts and gradients in text. The original Studio triptych and Roll concept were visual references during the October 2026 exploration; those mockups are kept outside this repository. Correct diagrams come from existing renderers, never from image pixels.
 
 ## Themes and semantic roles
 
-Both themes share layout, typography and behavior. Settings → Appearance exposes Studio and Studio Muzician; Studio is default, including old/unknown preference values. No system/light mode in this phase. Shared components resolve the nearest inherited palette so a dialog is not silently restyled by a global mutable singleton.
+Settings → Appearance exposes two palettes, Studio Flow · Mint (default) and Studio Flow · Lime. They share behavior, composition and typeface and differ only in colour. Missing, unknown and retired preference values (`studio`, `studioMuzician`) resolve to Mint. `StudioPalette.isStudio` is false only for `StudioPalette.legacy`, the look of hosts mounted without an app theme. No system/light mode in this phase. Shared components resolve the nearest inherited palette so a dialog is not silently restyled by a global mutable singleton.
 
-| Role | Studio | Studio Muzician |
+Studio Flow · Mint uses petrol `#10191C` with mint `#81EAC7` and amber `#FFCB83`. Studio Flow · Lime uses black `#0E0E10` with lime `#E4FA67` and peach `#FFAC85`. Both use flat backgrounds. In Writer, the Guitar Pro preview stacks on compact screens and splits into overview and import details on wide screens. A note-only section shows its material before the Add Harmony action. Compact practice opens full screen without rotation; the instrument preview in Explore is independent of the saved performance target.
+
+Studio Flow composition, matched against the approved mockups:
+
+- An applied scale is a state of the **Scale** control itself, on Fretboard, Piano and Piano Roll: root-note colour, tinted fill and outline, never colour alone; an off-key chord turns it to the warning colour with its icon.
+- Drawers: one 16px side margin shared by title, chips, tabs and rows, 8px between pills, 36px pills inside 44px targets with centred labels.
+- Playback: the playhead crosses every lane, and what sounds now stands out by colour and size: notes and strum strokes take the playback colour, drum hits, already in that colour, turn to the primary text colour. Only the row under the playhead listens to the tick.
+- Typeface: Outfit (bundled, OFL) for every label, including canvas text and buttons. Read it from `StudioPalette.fontFamily` wherever a painter or a button's own `textStyle` bypasses the theme.
+- One main filled action per screen (**Add to Writer**, **Play along**, **Play**, **Create & open Writer**, **Update**); otherwise a fill only marks the active tool or segment, and menus stay neutral. Radius 10, flat cards without borders, hairline dividers between sections.
+- Writer: title and draft row, transport row, then sections with lanes drawn as real note and drum previews. Bars are numbered through the song, not per section.
+- Fretboard and Piano: menus beside the title, board, then the chord symbol with its notes, Save idea and Add to Writer on one row, then the inspector. Unselected notes stay legible but quiet; selected ones take the accent.
+- Piano adds a 44px overview strip under the keys: the whole range, the selected notes and the visible octaves. Dragging or tapping it scrolls the keyboard and never changes the selection.
+
+| Role | Mint | Lime |
 | --- | --- | --- |
-| Canvas | #171C1B (flat) | #0A0A1E |
-| Surface / navigation | #1D2421 | #0A0F1E |
-| Raised inspector/dialog | #242B29 | #161B2E |
-| Primary text | #F1F5F3 | #F1F5F9 |
-| Secondary text | #B5C3BC | #94A3B8 |
-| Muted readable label | #99ABA1 | #8B9DC3 |
-| Divider / decorative border | #45534C | #465578 |
-| Primary action / active nav / selected single note | #9EE7BF | #38BDF8 |
-| On primary action | #14251B | #071722 |
-| Normal note / secondary emphasis | #72C7AF | #4ECDC4 |
-| Harmony / multi-selection | #C5CFAB | #A78BFA |
-| Root note | #E5C07B | #34D399 |
-| Warning / playback cursor | #F0B86E | #FB923C |
-| Destructive / error | #F08B88 | #F87171 |
+| Canvas | #10191C | #0E0E10 |
+| Surface / navigation | #182529 | #19191C |
+| Raised inspector/dialog | #233539 | #29292D |
+| Primary text | #F4F9F7 | #F5F4F1 |
+| Secondary text | #B0C4C5 | #C6C5CC |
+| Muted readable label | #A2B8B9 | #AAA9B3 |
+| Divider / decorative border | #405357 | #434348 |
+| Primary action / active nav / selected single note | #81EAC7 | #E4FA67 |
+| On primary action | #0C2820 | #141806 |
+| Normal note / secondary emphasis | #72C7AF | #B7CA67 |
+| Harmony / multi-selection | #C5CFAB | #C5CFAB |
+| Root note / chosen or applied scale | #E5C07B | #FFC98F |
+| Warning / playback | #FFCB83 | #FFAC85 |
+| Destructive / error | #F08B88 | #F08B88 |
 
-Studio Muzician may use the existing background stops #0A0A1E → #1A1034 → #16213E → #0F3460, but controls sit on opaque surfaces for legibility. Studio has a flat background. Disabled styling is separate from readable help text. Required text contrast ≥4.5:1, large text ≥3:1, interactive boundary/focus/selection ≥3:1. Decorative dividers need not reach 3:1; they must not be the only control boundary. Measure relevant token pairs in tests.
+Backgrounds are flat. Disabled styling is separate from readable help text. Required text contrast ≥4.5:1, large text ≥3:1, interactive boundary/focus/selection ≥3:1. Decorative dividers need not reach 3:1; they must not be the only control boundary. Measure relevant token pairs in tests.
 
-Musical states use labels/position/outline as well as color. Preserve piano white/black key identity and guitar strings/fret markers. Roll: normal notes use teal, active-column notes use the primary mint/sky accent, selected notes add a2px outline and multiple selection uses harmony color; active column and moving playhead remain distinct. Do not recolor musical objects with arbitrary rainbow accents.
+Musical states use labels/position/outline as well as color. Preserve piano white/black key identity and guitar strings/fret markers. Roll: normal notes use teal, active-column notes use the primary accent, selected notes add a2px outline and multiple selection uses harmony color; active column and moving playhead remain distinct. Do not recolor musical objects with arbitrary rainbow accents.
 
 ## Runtime contract
 
@@ -47,15 +60,17 @@ Use an immutable context-resolved `ThemeExtension` for semantic colors, backgrou
 
 ## Type, space and geometry
 
-Use the existing platform sans family, with weight and tabular figures for numerical readouts; no remote fonts/dependency required. Titles 24–28/700, section titles 18–20/700, body/actions 14–16, labels 12–13. Use tabular figures for BPM, bar/beat and octave. Preserve user text scale; wrap/reflow instead of globally clamping it. Musical canvas labels follow the existing renderer geometry, with readable minimums and a documented accessibility limitation where appropriate.
+Every label uses the bundled Outfit, with weight and tabular figures for numerical readouts; no remote fonts/dependency required. Titles 24–28/700, section titles 18–20/700, body/actions 14–16, labels 12–13. Use tabular figures for BPM, bar/beat and octave. Preserve user text scale; wrap/reflow instead of globally clamping it. Musical canvas labels follow the existing renderer geometry, with readable minimums and a documented accessibility limitation where appropriate.
 
-Spacing scale: 4, 8, 12, 16, 24, 32. Compact outer inset 16; wide 24. Radius: controls 6–8, panels 10, modal 16. Borders 1px; modest shadow only for transient overlays. Interactive controls ≥44×44 logical pixels (48 where practical). Canvas key cells and note handles retain existing instrument geometry and gestures; do not claim all musical hit regions meet 44px. Provide visible selection/edit alternatives and do not shrink them further.
+Spacing scale: 4, 8, 12, 16, 24, 32. Compact outer inset 16; wide 24. Radius: controls and panels 10, modal 16. Borders 1px; modest shadow only for transient overlays. Interactive controls ≥44×44 logical pixels (48 where practical). Canvas key cells and note handles retain existing instrument geometry and gestures; do not claim all musical hit regions meet 44px. Provide visible selection/edit alternatives and do not shrink them further.
 
 ## Shared workspace structure
 
 Project context comes first in a quiet 44px row with a plain project-name disclosure, followed by the full title; full workspace title does not compete with the project name and three icons. Long project names can ellipsize with full semantic label/tooltip. Keep five labelled navigation destinations. Landscape viewports at least 680px wide (keeping ≥600px for the workspace beside the 80px rail) use a compact left navigation rail (80px, icon + label, Settings pinned at the bottom); portrait and narrow viewports keep the bottom bar with safe-area handling. Switching between rail and bar never recreates workspaces.
 
 For Fretboard/Piano, compact portrait pins the playable canvas above a bounded inspector. Tabs and Scale/Library remain outside the inspector content scroll; each panel keeps its own scroll position. Short landscape and wide layouts under 640px body height use a side inspector. Wide layouts with at least 640px body height use a dock: the canvas spans the full width, scaled from 1.0× at 640px to at most 1.25× at 1040px, with audition and selection beneath it, and the inspector dock fills the remaining height. At 1100px content width or wider the dock shows Notes, Voicings and Setup side by side, with Scale, Library and collapse in its header; narrower docks keep the tabbed inspector. Panel state persists across all tiers. Adapt auxiliary content to available height and scaled text instead of allowing inspector scrolling to displace the instrument. Respect keyboard viewInsets, safe areas and nested scroll constraints. Very short portrait layouts use the compact single-row header and scroll audition, selection and the bounded inspector below the pinned full canvas. Never crop strings or keys to fit controls; retain 44px control targets.
+
+The Library is one sheet for every kind of save. Saves are listed at once under their folder headings, never behind navigation; a card leads with a recognizable miniature (vertical chord box, keyboard, notes, drum rows), then name, then chord and notes. Tapping a card plays and selects it; actions live in one fixed bar, or in the details pane when folders, saves and details fit side by side. Housekeeping (move, reorder, rename, delete, folders) stays in a separate Organise state so that browsing carries no edit controls. Feedback appears inside the sheet, or on the screen below after the sheet closes, never behind it.
 
 Shared controls: project/title header, opaque workspace panel, labelled primary/secondary action, inspector tabs, section heading and theme-aware modal helper. Create only components actually reused. Modal sheets scroll, have a named title and close action, preserve context and can be dismissed without applying unrelated changes. Do not present a decorative handle as a promise of multiple drag detents unless implemented.
 
@@ -116,7 +131,7 @@ detaches the selected placement. The lane header exposes its own Sound: Piano
 by default for new lanes, with Clean guitar and Distorted guitar choices; unset
 legacy lanes show Pattern sounds. Explicit lane sound is independent of the
 pattern's instrument mapping and the shared Harmony guitar preference. Preserve
-these controls and the wrapped layout in both themes and at compact and wide
+these controls and the wrapped layout in all themes and at compact and wide
 sizes.
 
 Wide layout: avoid a single half-width section with an empty column. Use full-width bounded section content or a real contextual inspector; do not invent an inspector with fake actions. Pattern editor groups steps using the canonical project beat grid (four per quarter beat, two per eighth beat), with 44px steps and wrapping within a labelled beat when needed. Groups never cross a bar boundary; existing timing rules remain authoritative. Guitar Strum source stays explicit, Unassigned remains visible and silent. Audio/melody/drum/lyrics must stay reachable even when not illustrated in the concept.

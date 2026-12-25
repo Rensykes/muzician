@@ -11,6 +11,7 @@ import 'package:muzician/store/save_system_store.dart';
 import 'package:muzician/store/settings_store.dart';
 import 'package:muzician/utils/note_utils.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
 import '../../support/test_settings_notifier.dart';
 
 // Label for the Major scale pill, from scaleGroups[ScaleCategory.common].
@@ -52,6 +53,45 @@ Future<void> _pumpAtSize(
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
+  testWidgets('everything starts on one margin with centred labels', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    await _pump(tester, SharedScalePicker(binding: fretboardBinding));
+    await tester.tap(find.byKey(const ValueKey('sharedScaleRoot_C')));
+    await tester.tap(find.byKey(const ValueKey('sharedScaleType_major')));
+    await tester.pumpAndSettle();
+
+    final chip = find
+        .ancestor(of: find.text('C major'), matching: find.byType(Container))
+        .first;
+    for (final part in [
+      chip,
+      find.byKey(const ValueKey('sharedScaleRootArtwork_C')),
+      find.byKey(const ValueKey('sharedScaleCategory_common')),
+      find.byKey(const ValueKey('sharedScaleTypeArtwork_major')),
+    ]) {
+      expect(tester.getRect(part).left, 16);
+    }
+    for (final root in ['C', 'C#', 'D', 'E']) {
+      final pill = find.byKey(ValueKey('sharedScaleRootArtwork_$root'));
+      final label = find.descendant(of: pill, matching: find.byType(Text));
+      expect(
+        tester.getCenter(label).dx,
+        closeTo(tester.getCenter(pill).dx, .5),
+        reason: root,
+      );
+    }
+    // The clear target ends the chip, without a second padding after it.
+    expect(
+      tester.getRect(find.byKey(const Key('sharedScaleLocalClear'))).right,
+      closeTo(tester.getRect(chip).right, 1.01),
+    );
+  });
+
   testWidgets('Fretboard binding: selecting root+scale shows named chip', (
     tester,
   ) async {
@@ -71,7 +111,7 @@ void main() {
     await tester.tap(find.text(_majorLabel).first);
     await tester.pumpAndSettle();
     expect(find.text('C major'), findsOneWidget);
-    expect(find.text('✕'), findsOneWidget);
+    expect(find.byKey(const Key('sharedScaleLocalClear')), findsOneWidget);
   });
 
   testWidgets('Piano binding: selecting root+scale shows named chip', (
@@ -83,7 +123,7 @@ void main() {
     await tester.tap(find.text(_majorLabel).first);
     await tester.pumpAndSettle();
     expect(find.text('C major'), findsOneWidget);
-    expect(find.text('✕'), findsOneWidget);
+    expect(find.byKey(const Key('sharedScaleLocalClear')), findsOneWidget);
   });
 
   testWidgets(

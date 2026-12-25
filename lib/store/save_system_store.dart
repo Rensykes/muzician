@@ -7,6 +7,7 @@ import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
 import '../models/project_config.dart';
 import '../models/save_system.dart';
 import '../models/songwriter.dart';
@@ -821,6 +822,109 @@ class SaveSystemNotifier extends Notifier<SaveSystemState> {
         ? null
         : state.activeSession;
     state = state.copyWith(saves: nextSaves, activeSession: () => nextSession);
+    _persist();
+    return true;
+  }
+
+  /// Deletes every save in [ids], or none when one of them is still in Writer.
+  bool deleteSaves(Iterable<String> ids) {
+    lastMutationError = null;
+    final removed = ids.toSet();
+    final entries = state.saves.where((s) => removed.contains(s.id)).toList();
+    if (entries.isEmpty || entries.length != removed.length) return false;
+    if (state.writerLinks.any((link) => removed.contains(link.saveId)) ||
+        entries.any(
+          (s) => isWriterManagedFolderOrDescendant(state.folders, s.folderId),
+        )) {
+      lastMutationError =
+          'Remove linked Writer blocks before deleting this save.';
+      return false;
+    }
+    final session = state.activeSession;
+    state = state.copyWith(
+      saves: state.saves.where((s) => !removed.contains(s.id)).toList(),
+      activeSession: () =>
+          session != null && removed.contains(session.saveId) ? null : session,
+    );
+    _persist();
+    return true;
+  }
+
+  /// Files every save in [ids] at the end of [folderId], or none of them.
+  ///
+  /// Writer keeps the linked saves of its own section folders where they are,
+  /// and a linked save never leaves its project.
+  bool moveSaves(Iterable<String> ids, String folderId) {
+    lastMutationError = null;
+    final moved = ids.toSet();
+    if (!state.folders.any((folder) => folder.id == folderId)) {
+      lastMutationError = 'Choose an existing folder.';
+      return false;
+    }
+    if (isWriterManagedFolderOrDescendant(state.folders, folderId)) {
+      lastMutationError = 'Writer section folders are managed by Writer.';
+      return false;
+    }
+    final byId = {for (final save in state.saves) save.id: save};
+    final entries = [for (final id in moved) ?byId[id]];
+    if (entries.isEmpty || entries.length != moved.length) return false;
+    final projectId = getProjectIdForFolder(state.folders, folderId);
+    for (final save in entries) {
+      if (!state.writerLinks.any((link) => link.saveId == save.id)) continue;
+      if (isWriterManagedFolderOrDescendant(state.folders, save.folderId)) {
+        lastMutationError = 'Writer keeps “${save.name}” in its section.';
+        return false;
+      }
+      if (getProjectIdForFolder(state.folders, save.folderId) != projectId) {
+        lastMutationError = '“${save.name}” is used by Writer in its project.';
+        return false;
+      }
+    }
+    entries.removeWhere((save) => save.folderId == folderId);
+    if (entries.isEmpty) return true;
+    final filed = getSavesInFolder(state.saves, folderId);
+    var order = filed.isEmpty ? 0 : filed.last.order + 1;
+    final orders = {for (final save in entries) save.id: order++};
+    final session = state.activeSession;
+    state = state.copyWith(
+      saves: [
+        for (final save in state.saves)
+          orders.containsKey(save.id)
+              ? save.copyWith(folderId: folderId, order: orders[save.id])
+              : save,
+      ],
+      activeSession: () => session != null && orders.containsKey(session.saveId)
+          ? ActiveSession(saveId: session.saveId, folderId: folderId)
+          : session,
+    );
+    _persist();
+    return true;
+  }
+
+  /// Puts save [id] right before [beforeId] in its folder, or last when
+  /// [beforeId] is null. Saves of other instruments keep their relative order.
+  bool reorderSave(String id, {String? beforeId}) {
+    lastMutationError = null;
+    final save = state.saves.where((s) => s.id == id).firstOrNull;
+    if (save == null || id == beforeId) return false;
+    if (isWriterManagedFolderOrDescendant(state.folders, save.folderId)) {
+      lastMutationError = 'Writer orders the saves of its sections.';
+      return false;
+    }
+    final siblings = getSavesInFolder(state.saves, save.folderId)
+      ..removeWhere((s) => s.id == id);
+    final target = beforeId == null
+        ? siblings.length
+        : siblings.indexWhere((s) => s.id == beforeId);
+    if (target < 0) return false;
+    siblings.insert(target, save);
+    final orders = {for (final (i, s) in siblings.indexed) s.id: i};
+    state = state.copyWith(
+      saves: [
+        for (final s in state.saves)
+          orders.containsKey(s.id) ? s.copyWith(order: orders[s.id]) : s,
+      ],
+    );
     _persist();
     return true;
   }

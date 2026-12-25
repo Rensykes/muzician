@@ -889,9 +889,6 @@ class AppSettings {
   /// Accent click on the downbeat (beat 1), softer click on other beats.
   final bool metronomeEnabled;
 
-  /// When true the save browser renders saves as a grid; false shows a list.
-  final bool saveBrowserGrid;
-
   /// Preferred note spelling for user-facing musical labels.
   final NoteSpelling noteSpelling;
 
@@ -909,14 +906,13 @@ class AppSettings {
   final HarmonyLaneInstrument? defaultNewProjectHarmonyInstrument;
 
   const AppSettings({
-    this.themeVariant = AppThemeVariant.studio,
+    this.themeVariant = AppThemeVariant.flowMint,
     this.suppressOutOfKeyAlert = false,
     this.noteVolume = 0.8,
     this.guitarTone = GuitarTone.clean,
     this.showNoteLabels = true,
     this.humSensitivity = HumSensitivity.balanced,
     this.metronomeEnabled = true,
-    this.saveBrowserGrid = false,
     this.noteSpelling = NoteSpelling.sharps,
     this.recordMonitorBacking = false,
     this.recordMonitorMetronome = false,
@@ -934,7 +930,6 @@ class AppSettings {
     bool? showNoteLabels,
     HumSensitivity? humSensitivity,
     bool? metronomeEnabled,
-    bool? saveBrowserGrid,
     NoteSpelling? noteSpelling,
     bool? recordMonitorBacking,
     bool? recordMonitorMetronome,
@@ -950,7 +945,6 @@ class AppSettings {
     showNoteLabels: showNoteLabels ?? this.showNoteLabels,
     humSensitivity: humSensitivity ?? this.humSensitivity,
     metronomeEnabled: metronomeEnabled ?? this.metronomeEnabled,
-    saveBrowserGrid: saveBrowserGrid ?? this.saveBrowserGrid,
     noteSpelling: noteSpelling ?? this.noteSpelling,
     recordMonitorBacking: recordMonitorBacking ?? this.recordMonitorBacking,
     recordMonitorMetronome:
@@ -974,7 +968,6 @@ class AppSettings {
     'showNoteLabels': showNoteLabels,
     'humSensitivity': humSensitivity.name,
     'metronomeEnabled': metronomeEnabled,
-    'saveBrowserGrid': saveBrowserGrid,
     'noteSpelling': noteSpelling.name,
     'recordMonitorBacking': recordMonitorBacking,
     'recordMonitorMetronome': recordMonitorMetronome,
@@ -996,7 +989,6 @@ class AppSettings {
     showNoteLabels: json['showNoteLabels'] as bool? ?? true,
     humSensitivity: _humSensitivityFromName(json['humSensitivity'] as String?),
     metronomeEnabled: json['metronomeEnabled'] as bool? ?? true,
-    saveBrowserGrid: json['saveBrowserGrid'] as bool? ?? false,
     noteSpelling: NoteSpelling.values.firstWhere(
       (spelling) => spelling.name == json['noteSpelling'],
       orElse: () => NoteSpelling.sharps,
@@ -1012,11 +1004,12 @@ class AppSettings {
   );
 }
 
+/// Unknown names, and the retired `studio` and `studioMuzician`, become Mint.
 AppThemeVariant _appThemeVariantFromName(Object? raw) {
   for (final variant in AppThemeVariant.values) {
     if (variant.name == raw) return variant;
   }
-  return AppThemeVariant.studio;
+  return AppThemeVariant.flowMint;
 }
 
 SongLaneKind? _writerLaneKindFromName(String? raw) {

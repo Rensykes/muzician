@@ -134,6 +134,7 @@ Widget writerLinkedBlockActionsMenu(
   required SongLane lane,
   required SongBlock block,
   required SaveEntry entry,
+  VoidCallback? onDeleteLane,
 }) => Semantics(
   label: 'Actions for ${entry.name}',
   explicitChildNodes: true,
@@ -143,9 +144,14 @@ Widget writerLinkedBlockActionsMenu(
     padding: EdgeInsets.zero,
     constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
     iconSize: 16,
-    icon: Icon(Icons.more_vert, color: StudioPalette.of(context).textPrimary),
+    icon: Icon(
+      onDeleteLane == null ? Icons.more_vert : Icons.more_horiz,
+      color: StudioPalette.of(context).textPrimary,
+    ),
     onSelected: (action) {
-      if (action == 'rename') {
+      if (action == 'deleteLane') {
+        onDeleteLane?.call();
+      } else if (action == 'rename') {
         renameWriterBlockSave(context, ref, entry);
       } else if (action == 'unique') {
         makeWriterBlockUnique(
@@ -169,6 +175,8 @@ Widget writerLinkedBlockActionsMenu(
         value: 'unique',
         child: const Text('Make Unique'),
       ),
+      if (onDeleteLane != null)
+        const PopupMenuItem(value: 'deleteLane', child: Text('Delete lane')),
     ],
   ),
 );
@@ -650,9 +658,8 @@ class _LibraryTab extends StatelessWidget {
               Icon(
                 Icons.library_music_outlined,
                 size: 28,
-                color: StudioPalette.of(
-                  context,
-                ).textMuted.withValues(alpha: 0.5),
+                color: StudioPalette.of(context).textMuted
+                    .withValues(alpha: 0.5),
               ),
               const SizedBox(height: 10),
               Text(
@@ -669,9 +676,8 @@ class _LibraryTab extends StatelessWidget {
                 'Save a voicing with these exact notes to see it here.',
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                  color: StudioPalette.of(
-                    context,
-                  ).textMuted.withValues(alpha: 0.8),
+                  color: StudioPalette.of(context).textMuted
+                      .withValues(alpha: 0.8),
                   fontSize: 11,
                   height: 1.3,
                 ),

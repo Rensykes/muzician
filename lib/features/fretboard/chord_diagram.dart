@@ -2,6 +2,7 @@
 library;
 
 import 'package:material_ui/material_ui.dart';
+
 import '../../models/fretboard.dart';
 import '../../theme/studio_theme.dart';
 
@@ -50,19 +51,23 @@ class ChordDiagram extends StatelessWidget {
       child: Container(
         width: _svgW,
         height: _svgH,
-        margin: const EdgeInsets.only(right: 8),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(10),
-          color: isSelected
-              ? StudioPalette.of(context).sky.withValues(alpha: 0.08)
-              : Colors.white.withValues(alpha: 0.04),
-          border: Border.all(
-            color: isSelected
-                ? StudioPalette.of(context).sky.withValues(alpha: 0.5)
-                : Colors.white.withValues(alpha: 0.1),
-            width: isSelected ? 1.5 : 0.5,
-          ),
-        ),
+        margin: StudioPalette.of(context).isStudio
+            ? null
+            : const EdgeInsets.only(right: 8),
+        decoration: StudioPalette.of(context).isStudio
+            ? null
+            : BoxDecoration(
+                borderRadius: BorderRadius.circular(10),
+                color: isSelected
+                    ? StudioPalette.of(context).sky.withValues(alpha: 0.08)
+                    : Colors.white.withValues(alpha: 0.04),
+                border: Border.all(
+                  color: isSelected
+                      ? StudioPalette.of(context).sky.withValues(alpha: 0.5)
+                      : Colors.white.withValues(alpha: 0.1),
+                  width: isSelected ? 1.5 : 0.5,
+                ),
+              ),
         child: CustomPaint(
           size: const Size(_svgW, _svgH),
           painter: _ChordDiagramPainter(
@@ -113,7 +118,11 @@ class _ChordDiagramPainter extends CustomPainter {
       final tp = TextPainter(
         text: TextSpan(
           text: '$displayBase',
-          style: TextStyle(color: colors.textMuted, fontSize: 8),
+          style: TextStyle(
+            fontFamily: colors.fontFamily,
+            color: colors.textMuted,
+            fontSize: 8,
+          ),
         ),
         textDirection: TextDirection.ltr,
       )..layout();
@@ -129,7 +138,7 @@ class _ChordDiagramPainter extends CustomPainter {
         Paint()
           ..color = (i == 0 && isOpen)
               ? const Color(0xFFCBD5E1)
-              : Colors.white.withValues(alpha: 0.18)
+              : Colors.white.withValues(alpha: colors.isStudio ? .5 : 0.18)
           ..strokeWidth = (i == 0 && isOpen) ? 3 : 0.75
           ..strokeCap = StrokeCap.round,
       );
@@ -141,7 +150,7 @@ class _ChordDiagramPainter extends CustomPainter {
         Offset(_colX(col), _wireY(0)),
         Offset(_colX(col), _wireY(_slots)),
         Paint()
-          ..color = Colors.white.withValues(alpha: 0.20)
+          ..color = Colors.white.withValues(alpha: colors.isStudio ? .5 : 0.20)
           ..strokeWidth = 0.75,
       );
     }
@@ -158,7 +167,7 @@ class _ChordDiagramPainter extends CustomPainter {
           text: TextSpan(
             text: '×',
             style: TextStyle(
-              color: colors.red,
+              color: colors.isStudio ? colors.textSecondary : colors.red,
               fontSize: 10,
               fontWeight: FontWeight.w700,
             ),
@@ -191,6 +200,8 @@ class _ChordDiagramPainter extends CustomPainter {
                 si < openNotes.length &&
                 openNotes[si] == rootNote)
             ? colors.sky
+            : colors.isStudio
+            ? colors.textPrimary
             : colors.violet;
         final label = _labelFor(si);
         canvas.drawCircle(
@@ -203,6 +214,7 @@ class _ChordDiagramPainter extends CustomPainter {
             text: TextSpan(
               text: label,
               style: TextStyle(
+                fontFamily: colors.fontFamily,
                 color: colors.onAccent,
                 fontSize: label.length > 2 ? 5.5 : 7,
                 fontWeight: FontWeight.w700,

@@ -98,11 +98,12 @@ void main() {
     );
     Rect previewInSegment(int start) {
       final segment = find.byKey(Key('melodySegment_${block.id}_0_0_$start'));
+      // The sounding notes lie over the full preview, in the same box.
       final preview = find.descendant(
         of: segment,
         matching: find.byType(SongwriterMelodyPreview),
       );
-      return tester.getRect(preview).shift(-tester.getTopLeft(segment));
+      return tester.getRect(preview.first).shift(-tester.getTopLeft(segment));
     }
 
     final firstRect = previewInSegment(0);

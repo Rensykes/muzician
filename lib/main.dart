@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart'
+    show LicenseEntryWithLineBreaks, LicenseRegistry;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,11 +10,13 @@ import 'features/_mockup_shell.dart';
 import 'features/fretboard/fretboard_feature.dart';
 import 'features/fretboard/fretboard_audition_controls.dart';
 import 'features/instrument_shared/instrument_screen.dart';
+import 'features/instrument_shared/scale_dock_state.dart';
 import 'features/instrument_shared/shared_scale_picker.dart';
 import 'ui/core/app_info_panel.dart';
 import 'ui/core/feedback_sheet.dart';
 import 'ui/core/shake_feedback_listener.dart';
 import 'features/piano/piano_feature.dart';
+import 'features/piano/piano_board.dart';
 import 'features/piano_roll/piano_roll_screen_v2.dart';
 import 'features/songwriter/songwriter_feature.dart';
 import 'features/save_system/data_recovery_panel.dart';
@@ -20,8 +24,7 @@ import 'models/fretboard.dart' show FretboardInputMode, FretboardViewMode;
 import 'models/harmony_lane_instrument.dart';
 import 'models/piano.dart' show PianoViewMode;
 import 'models/save_system.dart';
-import 'utils/note_utils.dart'
-    show NoteSpelling, chromaticNotes, formatRootChoiceLabel;
+import 'utils/note_utils.dart' show NoteSpelling;
 import 'utils/feedback_diagnostics.dart' show isFeedbackAvailable;
 import 'store/app_bootstrap.dart';
 import 'store/persisted_data_recovery_store.dart';
@@ -36,6 +39,7 @@ import 'schema/rules/save_system_rules.dart'
 import 'store/settings_store.dart';
 import 'ui/project_chip.dart';
 import 'ui/app_navigation.dart';
+import 'ui/library_sheet.dart';
 import 'store/record_audio_session.dart';
 import 'store/audio_recorder_driver_impl.dart';
 import 'store/audio_recorder_core.dart';
@@ -47,6 +51,10 @@ import 'utils/note_player.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  LicenseRegistry.addLicense(() async* {
+    final license = await rootBundle.loadString('assets/fonts/OFL.txt');
+    yield LicenseEntryWithLineBreaks(const ['Outfit'], license);
+  });
   SystemChrome.setSystemUIOverlayStyle(
     const SystemUiOverlayStyle(
       statusBarBrightness: Brightness.dark,
@@ -739,7 +747,7 @@ class _FretboardScreenState extends ConsumerState<_FretboardScreen> {
     final activeScale = ref.watch(activeScaleProvider);
     final activeChord = ref.watch(activeChordProvider);
     final chordCommitted = ref.watch(fretboardChordCommittedProvider);
-    final scaleInfo = _resolveScaleDockState(ref, activeScale);
+    final scaleInfo = resolveScaleDockState(ref, activeScale);
     final chordOffKey = ref.watch(fretboardBinding.chordOffKey);
     final tuningLabel = formatTuningName(
       tunings[state.currentTuning]!,
@@ -754,16 +762,12 @@ class _FretboardScreenState extends ConsumerState<_FretboardScreen> {
       voicingsBuilder: (_) => const ChordVoicingPicker(),
       setupBuilder: (_) =>
           const _FretSettingsSheetContent(closeAfterClear: false),
-      onSaveRequested: () => showWidgetSheet(
+      onSaveRequested: () => showLibrarySheet(
         context: context,
-        title: 'Idea library',
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: FretboardSavePanel(
-            linkedEditSaveId: widget.linkedEditSaveId,
-            onDifferentSaveLoaded: widget.onDifferentSaveLoaded,
-            onHandoffCompleted: widget.onHandoffCompleted,
-          ),
+        child: FretboardSavePanel(
+          linkedEditSaveId: widget.linkedEditSaveId,
+          onDifferentSaveLoaded: widget.onDifferentSaveLoaded,
+          onHandoffCompleted: widget.onHandoffCompleted,
         ),
       ),
       instrumentContext:
@@ -835,10 +839,7 @@ class _FretboardScreenState extends ConsumerState<_FretboardScreen> {
       onScalePanelRequested: () => showWidgetSheet(
         context: context,
         title: 'Scale',
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: SharedScalePicker(binding: fretboardBinding),
-        ),
+        child: SharedScalePicker(binding: fretboardBinding),
       ),
       onChordPanelRequested: () => showWidgetSheet(
         context: context,
@@ -982,7 +983,7 @@ class _PianoScreenState extends ConsumerState<_PianoScreen> {
     final activeScale = ref.watch(pianoActiveScaleProvider);
     final activeChord = ref.watch(pianoActiveChordProvider);
     final chordCommitted = ref.watch(pianoChordCommittedProvider);
-    final scaleInfo = _resolveScaleDockState(ref, activeScale);
+    final scaleInfo = resolveScaleDockState(ref, activeScale);
     final chordOffKey = ref.watch(pianoBinding.chordOffKey);
 
     return InstrumentScreen(
@@ -993,16 +994,12 @@ class _PianoScreenState extends ConsumerState<_PianoScreen> {
       voicingsBuilder: (_) => const PianoChordPicker(),
       setupBuilder: (_) =>
           const _PianoSettingsSheetContent(closeAfterClear: false),
-      onSaveRequested: () => showWidgetSheet(
+      onSaveRequested: () => showLibrarySheet(
         context: context,
-        title: 'Idea library',
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: PianoSavePanel(
-            linkedEditSaveId: widget.linkedEditSaveId,
-            onDifferentSaveLoaded: widget.onDifferentSaveLoaded,
-            onHandoffCompleted: widget.onHandoffCompleted,
-          ),
+        child: PianoSavePanel(
+          linkedEditSaveId: widget.linkedEditSaveId,
+          onDifferentSaveLoaded: widget.onDifferentSaveLoaded,
+          onHandoffCompleted: widget.onHandoffCompleted,
         ),
       ),
       instrumentContext:
@@ -1033,11 +1030,9 @@ class _PianoScreenState extends ConsumerState<_PianoScreen> {
           ),
         ),
       ),
-      board: const GlassFrame(
-        padding: EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-        child: PianoKeyboard(hideToolbar: true),
-      ),
+      board: const PianoBoard(),
       boardHeight: pianoKeyboardHeight,
+      flowBoardExtraHeight: pianoOverviewExtraHeight,
       emptyTitle: 'Tap the keyboard to begin',
       emptySubtitle:
           'Selected notes turn into detected chords and scales here.',
@@ -1050,10 +1045,7 @@ class _PianoScreenState extends ConsumerState<_PianoScreen> {
       onScalePanelRequested: () => showWidgetSheet(
         context: context,
         title: 'Scale',
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: SharedScalePicker(binding: pianoBinding),
-        ),
+        child: SharedScalePicker(binding: pianoBinding),
       ),
       onChordPanelRequested: () => showWidgetSheet(
         context: context,
@@ -1170,16 +1162,16 @@ class _SettingsScreen extends ConsumerWidget {
                 ListTile(
                   key: ValueKey('settings_theme_${variant.name}'),
                   contentPadding: EdgeInsets.zero,
-                  title: Text(
-                    variant == AppThemeVariant.studio
-                        ? 'Studio'
-                        : 'Studio Muzician',
-                  ),
-                  subtitle: Text(
-                    variant == AppThemeVariant.studio
-                        ? 'Graphite surfaces with mint accents'
-                        : 'Night surfaces with sky, teal and violet accents',
-                  ),
+                  title: Text(switch (variant) {
+                    AppThemeVariant.flowMint => 'Studio Flow · Mint',
+                    AppThemeVariant.flowLime => 'Studio Flow · Lime',
+                  }),
+                  subtitle: Text(switch (variant) {
+                    AppThemeVariant.flowMint =>
+                      'Petrol surfaces with mint and amber accents',
+                    AppThemeVariant.flowLime =>
+                      'Black surfaces with lime and peach accents',
+                  }),
                   trailing: Icon(
                     settings.themeVariant == variant
                         ? Icons.radio_button_checked
@@ -1309,13 +1301,11 @@ class _SettingsScreen extends ConsumerWidget {
                     child: SliderTheme(
                       data: SliderTheme.of(context).copyWith(
                         activeTrackColor: StudioPalette.of(context).sky,
-                        inactiveTrackColor: StudioPalette.of(
-                          context,
-                        ).sky.withValues(alpha: 0.15),
+                        inactiveTrackColor: StudioPalette.of(context).sky
+                            .withValues(alpha: 0.15),
                         thumbColor: StudioPalette.of(context).sky,
-                        overlayColor: StudioPalette.of(
-                          context,
-                        ).sky.withValues(alpha: 0.12),
+                        overlayColor: StudioPalette.of(context).sky
+                            .withValues(alpha: 0.12),
                         trackHeight: 3,
                         thumbShape: const RoundSliderThumbShape(
                           enabledThumbRadius: 7,
@@ -1382,9 +1372,8 @@ class _SettingsScreen extends ConsumerWidget {
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(4),
                         color: settings.suppressOutOfKeyAlert
-                            ? StudioPalette.of(
-                                context,
-                              ).sky.withValues(alpha: 0.2)
+                            ? StudioPalette.of(context).sky
+                                  .withValues(alpha: 0.2)
                             : (StudioPalette.of(context).isStudio
                                   ? StudioPalette.of(context).glassBg
                                   : Colors.white.withValues(alpha: 0.04)),
@@ -1444,9 +1433,8 @@ class _SettingsScreen extends ConsumerWidget {
               Text(
                 'Settings are saved automatically',
                 style: TextStyle(
-                  color: StudioPalette.of(
-                    context,
-                  ).textMuted.withValues(alpha: 0.6),
+                  color: StudioPalette.of(context).textMuted
+                      .withValues(alpha: 0.6),
                   fontSize: 11,
                 ),
               ),
@@ -1456,39 +1444,4 @@ class _SettingsScreen extends ConsumerWidget {
       ],
     );
   }
-}
-
-/// Combines the user-set active scale (`activeScale*Provider`) and the active
-/// project's locked key into the dock-tab label + accent state.
-///
-/// Priority: project key wins when a project is active and has a key set;
-/// otherwise the user-set active scale; otherwise the default "Scale" label
-/// with no accent.
-({bool hasValue, String label}) _resolveScaleDockState(
-  WidgetRef ref,
-  ({String root, String scaleName})? activeScale,
-) {
-  final project = ref.watch(selectedProjectProvider);
-  final spelling = ref.watch(
-    settingsProvider.select((settings) => settings.noteSpelling),
-  );
-  if (project != null && project.kind == SaveFolderKind.project) {
-    final cfg = project.projectConfig;
-    if (cfg?.keyRootPc != null && cfg!.keyScaleName != null) {
-      final root = chromaticNotes[cfg.keyRootPc!];
-      return (
-        hasValue: true,
-        label:
-            '${formatRootChoiceLabel(root, spelling: spelling)} ${cfg.keyScaleName}',
-      );
-    }
-  }
-  if (activeScale != null) {
-    return (
-      hasValue: true,
-      label:
-          '${formatRootChoiceLabel(activeScale.root, spelling: spelling)} ${activeScale.scaleName}',
-    );
-  }
-  return (hasValue: false, label: 'Scale');
 }

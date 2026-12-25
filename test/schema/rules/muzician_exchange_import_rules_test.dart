@@ -11,19 +11,13 @@ import 'package:muzician/schema/rules/muzician_exchange_import_rules.dart';
 import 'package:muzician/schema/rules/songwriter_playback_rules.dart';
 import 'package:muzician/schema/rules/songwriter_rules.dart';
 
-Map<String, dynamic> loadSchema() =>
-    jsonDecode(
-          File('schemas/muzician-exchange.v1.schema.json').readAsStringSync(),
-        )
-        as Map<String, dynamic>;
+Map<String, dynamic> loadSchema() => jsonDecode(
+  File('schemas/muzician-exchange.v1.schema.json').readAsStringSync(),
+) as Map<String, dynamic>;
 
-Map<String, dynamic> loadFacgce() =>
-    jsonDecode(
-          File(
-            'test/fixtures/muzician_exchange_facgce.json',
-          ).readAsStringSync(),
-        )
-        as Map<String, dynamic>;
+Map<String, dynamic> loadFacgce() => jsonDecode(
+  File('test/fixtures/muzician_exchange_facgce.json').readAsStringSync(),
+) as Map<String, dynamic>;
 
 /// A minimal valid document, for mapping cases the FACGCE file does not cover.
 const standardTuning = [
@@ -523,7 +517,7 @@ void main() {
               {'note': 'G2', 'midi': 43},
               {'note': 'D3', 'midi': 50},
               {'note': 'G3', 'midi': 55},
-              {'note': 'B3', 'midi': 59},
+              {'note': 'A3', 'midi': 57},
               {'note': 'D4', 'midi': 62},
             ],
             chords: [chord(symbol: 'C', startBeat: 0, durationBeats: 4)],
@@ -534,7 +528,7 @@ void main() {
 
       expect(names(imported, HarmonyLaneInstrument.fretboard), isEmpty);
       expect(names(imported, HarmonyLaneInstrument.piano), ['C']);
-      expect(imported.libraryNotice, contains('C2 G2 D3 G3 B3 D4'));
+      expect(imported.libraryNotice, contains('C2 G2 D3 G3 A3 D4'));
       expect(imported.libraryNotice, contains('for Piano only'));
       final segment = imported
           .project
