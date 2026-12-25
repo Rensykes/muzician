@@ -1094,92 +1094,6 @@ class PatternLaneRow extends ConsumerWidget {
                         : isMelody
                         ? 'Edit melody pattern $displayName. Pattern duration $patternDuration. Placed bars ${owner.startBar + 1} through ${owner.endBar}. $playbackSummary.'
                         : 'Edit guitar strum pattern $displayName';
-                    Widget? melodyActions;
-                    if (isMelody && !isContinuation) {
-                      final menu = PopupMenuButton<String>(
-                        key: Key(
-                          'melodyBlockActions_${owner.id}_$instanceIndex',
-                        ),
-                        tooltip: saveEntry == null
-                            ? 'Melody block actions'
-                            : 'Actions for ${saveEntry.name}',
-                        padding: EdgeInsets.zero,
-                        child: SizedBox(
-                          width: 44,
-                          height: 44,
-                          child: Icon(
-                            Icons.more_vert,
-                            size: 18,
-                            color: StudioPalette.of(context).textSecondary,
-                          ),
-                        ),
-                        onSelected: (action) {
-                          if (action == 'placement') {
-                            _showPatternPlacementDialog(
-                              context,
-                              ref,
-                              section,
-                              lane,
-                              owner,
-                            );
-                          } else if (action == 'performance' &&
-                              owner.patternId != null) {
-                            onEditMelodyPerformance?.call(owner.patternId!);
-                          } else if (action == 'rename' && saveEntry != null) {
-                            renameWriterBlockSave(context, ref, saveEntry);
-                          } else if (action == 'unique' && saveEntry != null) {
-                            makeWriterBlockUnique(
-                              context,
-                              ref,
-                              section: section,
-                              lane: lane,
-                              block: owner,
-                              entry: saveEntry,
-                            );
-                          }
-                        },
-                        itemBuilder: (_) => [
-                          const PopupMenuItem(
-                            value: 'placement',
-                            child: ListTile(
-                              leading: Icon(Icons.open_with),
-                              title: Text('Adjust placement'),
-                              dense: true,
-                            ),
-                          ),
-                          if (onEditMelodyPerformance != null)
-                            const PopupMenuItem(
-                              value: 'performance',
-                              child: ListTile(
-                                leading: Icon(Icons.piano),
-                                title: Text('Edit performance'),
-                                dense: true,
-                              ),
-                            ),
-                          if (saveEntry != null) ...[
-                            const PopupMenuDivider(height: 8),
-                            PopupMenuItem(
-                              key: Key('writerRename_${owner.id}'),
-                              value: 'rename',
-                              child: const Text('Rename'),
-                            ),
-                            PopupMenuItem(
-                              key: Key('writerMakeUnique_${owner.id}'),
-                              value: 'unique',
-                              child: const Text('Make Unique'),
-                            ),
-                          ],
-                        ],
-                      );
-                      melodyActions = saveEntry == null
-                          ? menu
-                          : Semantics(
-                              key: Key('writerBlockActions_${owner.id}'),
-                              label: 'Actions for ${saveEntry.name}',
-                              explicitChildNodes: true,
-                              child: menu,
-                            );
-                    }
                     final strumPreview = strumPattern == null
                         ? null
                         : _StrumPatternTimelinePreview(
@@ -1341,7 +1255,6 @@ class PatternLaneRow extends ConsumerWidget {
                                                   ),
                                                 ),
                                               ),
-                                              ?melodyActions,
                                               if (!isMelody &&
                                                   !isContinuation &&
                                                   saveEntry != null)
