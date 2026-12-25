@@ -3,7 +3,7 @@
 /// under the Writer header and a full-screen view on demand share one body.
 library;
 
-import 'dart:async' show unawaited;
+import 'dart:async' show Completer, unawaited;
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
@@ -519,7 +519,10 @@ void _schedulePlayAlongTutorial(
 /// Compact windows open full screen in their current orientation. Flow
 /// also enters the performance surface directly for note and drum parts;
 /// wide windows still return to the live panel on exit.
-void togglePlayAlongOpen(BuildContext context, WidgetRef ref) {
+///
+/// Completes when the full screen it opened closes, else at once. The full
+/// screen needs [context] until then.
+Future<void> togglePlayAlongOpen(BuildContext context, WidgetRef ref) async {
   final notifier = ref.read(songwriterPracticeProvider.notifier);
   final opening = !ref.read(songwriterPracticeProvider).open;
   notifier.setOpen(opening);
@@ -529,10 +532,18 @@ void togglePlayAlongOpen(BuildContext context, WidgetRef ref) {
   final flow = StudioPalette.of(context).isStudio;
   final kind = flow ? ref.read(playAlongEffectiveKindProvider) : null;
   if (compact || kind == SongLaneKind.melody || kind == SongLaneKind.drum) {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!context.mounted) return;
-      unawaited(showPlayAlongFullScreen(context, ref, mobileForced: compact));
-    });
+    final closed = Completer<void>();
+    WidgetsBinding.instance
+      ..addPostFrameCallback(
+        (_) => closed.complete(
+          context.mounted
+              ? showPlayAlongFullScreen(context, ref, mobileForced: compact)
+              : null,
+        ),
+      )
+      // Nothing under the caller may have asked for the frame.
+      ..ensureVisualUpdate();
+    await closed.future;
   } else {
     _schedulePlayAlongTutorial(
       context,

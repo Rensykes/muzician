@@ -27,7 +27,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../models/harmony_lane_instrument.dart';
-import '../../models/project_config.dart';
+import '../../models/songwriter.dart' show SongwriterProjectSnapshot;
 import '../../schema/rules/guitar_pro_import_rules.dart';
 import '../../schema/rules/midi_import_rules.dart';
 import '../../schema/rules/muzician_exchange_import_rules.dart';
@@ -42,6 +42,7 @@ import '../../ui/core/muzician_dialog.dart';
 import '../../ui/project_picker_sheet.dart';
 import 'songwriter_guitar_pro_preview.dart';
 import 'songwriter_play_along.dart' show togglePlayAlongOpen;
+import 'writer_project_gate.dart';
 
 /// File extensions the import accepts.
 const writerImportExtensions = [
@@ -57,8 +58,9 @@ const writerImportExtensions = [
 ];
 
 /// Opens the file picker and imports the chosen file as a new Writer project.
-/// Returns without doing anything when the picker is cancelled.
-Future<void> showWriterImportFlow(BuildContext context, WidgetRef ref) async {
+/// True once the project is created and what follows it (a summary, a full
+/// screen play along) is closed; false when nothing changed.
+Future<bool> showWriterImportFlow(BuildContext context, WidgetRef ref) async {
   final picked = await FilePicker.platform.pickFiles(
     type: FileType.custom,
     allowedExtensions: writerImportExtensions,
@@ -67,14 +69,19 @@ Future<void> showWriterImportFlow(BuildContext context, WidgetRef ref) async {
   final file = picked?.files.isNotEmpty == true ? picked!.files.first : null;
   final bytes = file?.bytes;
   if (bytes == null) {
-    if (file == null) return; // cancelled
+    if (file == null) return false; // cancelled
     if (context.mounted) {
       await _showImportError(context, 'The selected file could not be read.');
     }
-    return;
+    return false;
   }
-  if (!context.mounted) return;
-  await importWriterFileBytes(context, ref, fileName: file!.name, bytes: bytes);
+  if (!context.mounted) return false;
+  return importWriterFileBytes(
+    context,
+    ref,
+    fileName: file!.name,
+    bytes: bytes,
+  );
 }
 
 /// Whether [bytes] named [fileName] is a Standard MIDI File: by extension,
@@ -113,7 +120,8 @@ bool isGuitarProImportFile(String fileName, Uint8List bytes) {
 
 /// Imports the already read file [bytes] as a new Writer project, choosing the
 /// reader by [fileName] (see [isMidiImportFile], [isGuitarProImportFile]).
-Future<void> importWriterFileBytes(
+/// True when the project was created.
+Future<bool> importWriterFileBytes(
   BuildContext context,
   WidgetRef ref, {
   required String fileName,
@@ -128,7 +136,37 @@ Future<void> importWriterFileBytes(
   return _importExchange(context, ref, bytes);
 }
 
-Future<void> _importExchange(
+/// Creates the project of an imported file, unless the song on screen has no
+/// project and the user chose to stay with it. A file is a whole song, so it
+/// needs no project to start from.
+Future<bool> _createImportedProject(
+  BuildContext context,
+  WidgetRef ref, {
+  required String name,
+  required SongwriterProjectSnapshot project,
+  required HarmonyLaneInstrument instrument,
+  WriterProjectLibrarySeed? library,
+}) async {
+  final proceed = await confirmLeavingSongWithoutProject(
+    context,
+    ref,
+    consequence: 'The imported song opens in its own project and replaces it.',
+  );
+  if (!proceed || !context.mounted) return false;
+  final result = await createWriterProjectWithPrompts(
+    context,
+    ref,
+    name: name,
+    defaultHarmonyInstrument: instrument,
+    projectConfig: projectConfigForSong(project, instrument),
+    initialSession: project,
+    initialLibrary: library,
+    requireSelectedProject: false,
+  );
+  return result.succeeded;
+}
+
+Future<bool> _importExchange(
   BuildContext context,
   WidgetRef ref,
   Uint8List bytes,
@@ -141,7 +179,7 @@ Future<void> _importExchange(
     imported = importMuzicianExchange(utf8.decode(bytes), schema: schema);
   } on MuzicianExchangeException catch (error) {
     if (context.mounted) await _showImportError(context, error.message);
-    return;
+    return false;
   } catch (_) {
     if (context.mounted) {
       await _showImportError(
@@ -149,31 +187,21 @@ Future<void> _importExchange(
         'The selected file could not be read as a muzician-exchange file.',
       );
     }
-    return;
+    return false;
   }
 
-  if (!context.mounted) return;
+  if (!context.mounted) return false;
   final project = imported.project;
   final name = muzicianExchangeProjectName(project.name);
-  final result = await createWriterProjectWithPrompts(
+  final created = await _createImportedProject(
     context,
     ref,
     name: name,
-    defaultHarmonyInstrument: HarmonyLaneInstrument.fretboard,
-    projectConfig: ProjectConfig(
-      keyRootPc: project.config.keyRoot,
-      keyScaleName: project.config.keyScaleName,
-      tempo: project.config.tempo,
-      beatsPerBar: project.config.beatsPerBar,
-      beatUnit: project.config.beatUnit,
-      defaultHarmonyInstrument: HarmonyLaneInstrument.fretboard,
-    ),
-    initialSession: project,
-    initialLibrary: muzicianExchangeLibrarySeed(imported),
-    // A file is a whole song: it needs no project to start from.
-    requireSelectedProject: false,
+    project: project,
+    instrument: HarmonyLaneInstrument.fretboard,
+    library: muzicianExchangeLibrarySeed(imported),
   );
-  if (!context.mounted || result?.succeeded != true) return;
+  if (!created || !context.mounted) return created;
   ScaffoldMessenger.maybeOf(context)
     ?..hideCurrentSnackBar()
     ..showSnackBar(
@@ -182,6 +210,7 @@ Future<void> _importExchange(
         duration: Duration(seconds: imported.libraryNotice == null ? 4 : 8),
       ),
     );
+  return true;
 }
 
 /// The library folder and saves for [imported], or null when it has none.
@@ -223,7 +252,7 @@ String muzicianExchangeImportSummary(
   return 'Imported “$projectName”.$library$notice';
 }
 
-Future<void> _importMidi(
+Future<bool> _importMidi(
   BuildContext context,
   WidgetRef ref, {
   required String fileName,
@@ -235,7 +264,7 @@ Future<void> _importMidi(
     imported = importMidiFile(bytes, name: name);
   } on MidiImportException catch (error) {
     if (context.mounted) await _showImportError(context, error.message);
-    return;
+    return false;
   } catch (_) {
     if (context.mounted) {
       await _showImportError(
@@ -243,29 +272,18 @@ Future<void> _importMidi(
         'The selected file could not be read as a MIDI file.',
       );
     }
-    return;
+    return false;
   }
 
-  if (!context.mounted) return;
-  final project = imported.project;
-  final result = await createWriterProjectWithPrompts(
+  if (!context.mounted) return false;
+  final created = await _createImportedProject(
     context,
     ref,
     name: name,
-    defaultHarmonyInstrument: HarmonyLaneInstrument.piano,
-    projectConfig: ProjectConfig(
-      keyRootPc: project.config.keyRoot,
-      keyScaleName: project.config.keyScaleName,
-      tempo: project.config.tempo,
-      beatsPerBar: project.config.beatsPerBar,
-      beatUnit: project.config.beatUnit,
-      defaultHarmonyInstrument: HarmonyLaneInstrument.piano,
-    ),
-    initialSession: project,
-    // A file is a whole song: it needs no project to start from.
-    requireSelectedProject: false,
+    project: imported.project,
+    instrument: HarmonyLaneInstrument.piano,
   );
-  if (!context.mounted || result?.succeeded != true) return;
+  if (!created || !context.mounted) return created;
   await showStudioDialog<void>(
     context: context,
     builder: (_) => WriterImportSummaryDialog(
@@ -274,9 +292,10 @@ Future<void> _importMidi(
       lines: imported.report.losses,
     ),
   );
+  return true;
 }
 
-Future<void> _importGuitarPro(
+Future<bool> _importGuitarPro(
   BuildContext context,
   WidgetRef ref, {
   required String fileName,
@@ -290,7 +309,7 @@ Future<void> _importGuitarPro(
     if (context.mounted) {
       await _showImportError(context, error.message);
     }
-    return;
+    return false;
   } catch (_) {
     if (context.mounted) {
       await _showImportError(
@@ -298,11 +317,11 @@ Future<void> _importGuitarPro(
         'The selected file could not be read as a Guitar Pro file.',
       );
     }
-    return;
+    return false;
   }
 
   if (!context.mounted) {
-    return;
+    return false;
   }
   final choice = await showStudioDialog<GuitarProPreviewChoice>(
     context: context,
@@ -310,32 +329,19 @@ Future<void> _importGuitarPro(
         GuitarProImportPreview(fileName: fileName, imported: imported),
   );
   if (!context.mounted || choice == null) {
-    return;
+    return false;
   }
 
-  final project = imported.project;
-  final result = await createWriterProjectWithPrompts(
+  final created = await _createImportedProject(
     context,
     ref,
     name: name,
-    defaultHarmonyInstrument: HarmonyLaneInstrument.fretboard,
-    projectConfig: ProjectConfig(
-      keyRootPc: project.config.keyRoot,
-      keyScaleName: project.config.keyScaleName,
-      tempo: project.config.tempo,
-      beatsPerBar: project.config.beatsPerBar,
-      beatUnit: project.config.beatUnit,
-      defaultHarmonyInstrument: HarmonyLaneInstrument.fretboard,
-    ),
-    initialSession: project,
-    // A file is a whole song: it needs no project to start from.
-    requireSelectedProject: false,
+    project: imported.project,
+    instrument: HarmonyLaneInstrument.fretboard,
   );
-  if (!context.mounted || result?.succeeded != true) {
-    return;
-  }
+  if (!created || !context.mounted) return created;
 
-  // Nothing in the preview or the outgoing-draft prompt changes the session.
+  // Nothing in the preview changes the session.
   // Follow the full imported score, without filtering its tracks or sections.
   if (choice.tuning case final tuning?) {
     ref.read(fretboardProvider.notifier).setTuning(tuning);
@@ -345,8 +351,9 @@ Future<void> _importGuitarPro(
     ..setFollowedLane(choice.lane.kind, choice.lane.index)
     ..setFollowedView(choice.view);
   if (choice.practice != ref.read(songwriterPracticeProvider).open) {
-    togglePlayAlongOpen(context, ref);
+    await togglePlayAlongOpen(context, ref);
   }
+  return true;
 }
 
 /// The MIDI import outcome and what Writer could not keep.

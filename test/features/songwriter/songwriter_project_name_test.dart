@@ -70,10 +70,6 @@ void main() {
     await tester.ensureVisible(find.text('Apply'));
     await tester.tap(find.text('Apply'));
     await tester.pumpAndSettle();
-    if (find.text('Apply project config?').evaluate().isNotEmpty) {
-      await tester.tap(find.text('Apply').last);
-      await tester.pumpAndSettle();
-    }
     await tester.pump(const Duration(milliseconds: 600));
 
     expect(
@@ -101,17 +97,23 @@ void main() {
     expect(find.byType(ProjectPickerSheet), findsOneWidget);
   });
 
-  testWidgets('a song without a project is offered one before the picker', (
+  testWidgets('a song without a project is offered one before it is replaced', (
     tester,
   ) async {
     useWindow(tester, const Size(390, 844));
     final container = makeContainer();
+    final other = container
+        .read(saveSystemProvider.notifier)
+        .createProject('Other song', const ProjectConfig())!;
     writeSong(container);
     await pumpStudio(tester, container, child: const SongwriterScreenSheet());
 
     await tester.tap(find.byKey(const Key('writerProjectPicker')));
     await tester.pumpAndSettle();
-    expect(find.byType(ProjectPickerSheet), findsNothing);
+    expect(find.byType(ProjectPickerSheet), findsOneWidget);
+    expect(find.text('This song has no project yet'), findsNothing);
+    await tester.tap(find.byKey(Key('projectRow_$other')));
+    await tester.pumpAndSettle();
     expect(find.text('This song has no project yet'), findsOneWidget);
     expect(
       find.textContaining('Opening another project replaces the song.'),
@@ -124,8 +126,10 @@ void main() {
     expect(labels(container), ['Verse']);
     expect(container.read(selectedProjectProvider), isNull);
 
-    // Keep: the song moves into a project with its tempo.
-    await tester.tap(find.byKey(const Key('writerProjectPicker')));
+    // Keep: the song moves into a project with its tempo, and the project
+    // that was chosen opens.
+    expect(find.byType(ProjectPickerSheet), findsOneWidget);
+    await tester.tap(find.byKey(Key('projectRow_$other')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('writerGateKeepSong')));
     await tester.pumpAndSettle();
@@ -139,10 +143,21 @@ void main() {
     await tester.pump(const Duration(milliseconds: 600));
     await tester.pumpAndSettle();
 
-    final project = container.read(selectedProjectProvider);
-    expect(project?.name, 'Kept song');
-    expect(project?.kind, SaveFolderKind.project);
-    expect(project?.projectConfig?.tempo, 159);
+    expect(find.byType(ProjectPickerSheet), findsNothing);
+    expect(container.read(selectedProjectProvider)?.id, other);
+    expect(labels(container), isEmpty);
+
+    final kept = container
+        .read(projectsListProvider)
+        .singleWhere((project) => project.name == 'Kept song');
+    expect(kept.kind, SaveFolderKind.project);
+    expect(kept.projectConfig?.tempo, 159);
+    await tester.tap(find.byKey(const Key('writerProjectPicker')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(Key('projectRow_${kept.id}')));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pumpAndSettle();
     expect(labels(container), ['Verse']);
     expect(container.read(songwriterProvider).config.tempo, 159);
     expect(find.text('Kept song'), findsOneWidget);

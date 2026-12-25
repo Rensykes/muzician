@@ -66,6 +66,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Writer: a section's **•••** opens a sheet named after the section, with **Play from here**, **Add track**, **Rename…**, new **Move up** and **Move down**, **Move bars to new section…**, **Merge with next section…** and **Delete section** last. Actions that cannot run stay in place and say why. On phones the section's name has more room.
 - Writer: every open section ends with **+ Add track**, whether or not it has chords. Chords and Notes ask for guitar or piano in the same sheet, so a new track takes two taps, and a guitar note track starts with the clean guitar sound.
 - Writer: the tour, now started from the menu, explains the new header and sections.
+- Projects: the list opened by the Writer's title and by the project chip of the other screens shows the open project first, with key, tempo and time signature for each. The settings and delete buttons on every row are now behind **•••**, with a new **Rename…**; **Delete project…** counts what would be lost before it deletes.
+- Projects: **New project** asks for name and instrument in one sheet, with the instrument from Settings already chosen, and works without an open project. The project you leave always keeps its song, so **Keep** / **Discard** / **Cancel** is no longer asked.
+- Projects: **Import a song** is in the project list of every screen and opens the imported song in the Writer.
+- Projects: **Project settings** (previously **Project config**) asks for confirmation only when the key changes, once.
 
 ### Fixed
 
@@ -93,6 +97,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Writer: in drum tracks with several blocks, each hit sits under the playhead when it sounds; the hits used to be drawn a little off the bars above.
 - Writer: moving a chord track to the top of its section no longer changes which chords its neighbours' voicings belong to.
 - Writer: a song written before any project was open is no longer replaced without a word when you open a project from the Writer: you can keep it in a new project first. **Save version** without a project now explains why it needs one instead of doing nothing.
+- A song written with no project open was still replaced without a word when a project was chosen from Fretboard, Piano or Piano Roll, or when a song was imported: every screen now offers to keep it in a new project first.
 - Menus: a long value, such as a sound's name with large text, is shown in full under its label instead of being cut.
 
 ## [2.0.0] - 2026-10-28

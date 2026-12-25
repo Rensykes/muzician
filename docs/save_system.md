@@ -51,26 +51,20 @@ Every top-level folder has a `kind`:
 | `beatUnit` | `int` | 4 |
 | `defaultHarmonyInstrument` | `HarmonyLaneInstrument` | Fretboard |
 
-When a project is selected, tempo and time-signature follow its config. The
-project config sheet prompts before retrofitting eligible saves in the project's
-subtree. Writer, Fretboard, and Piano also let the user set, change, or clear
+When a project is selected, tempo and time-signature follow its config.
+**Project settings** retrofits eligible saves in the project's subtree and asks
+first only when the key changes. Writer, Fretboard, and Piano also let the user set, change, or clear
 the project's tonic and scale/mode after confirmation. Cancel keeps the prior
 key. Instrument Save loads retain the active project key, including Piano Roll.
 Named Writer versions are immutable and are not retrofitted; the active Writer
 session follows the current project config.
 
-Writer's main-menu **New project** action creates and selects an independent project root
-with an empty Writer session. It asks for Piano or Fretboard on every creation
-and stores that choice in the new project's `ProjectConfig` without changing
-the app-wide default. If the current Writer session differs from its bound
-active named Writer Save (or from the full project-default session when
-unbound), the user chooses **Keep**, **Discard**, or **Cancel**. Keep retains
-the outgoing session. Discard restores the bound Save through canonical Writer
-block reconciliation, keeps the current project config, and forks changed
-linked block content when needed. If no valid Writer Save is bound, Discard
-clears the session and binding. Either path preserves all named Save entries.
-Cancel creates no project. The project and outgoing Writer disposition are
-persisted together through the shared Writer journal transaction.
+**New project** in the project picker creates and selects an independent project
+root with an empty Writer session, after asking for its name and for Piano or
+Fretboard, stored in the new project's `ProjectConfig`. The outgoing project
+always keeps its Writer session and its named saves. The project and the outgoing
+session are persisted together through the shared Writer journal transaction, so
+a failed write creates nothing.
 
 ### Migration
 
@@ -368,6 +362,35 @@ after the Library closes.
 | `banner` | `Widget?` | Shown above the saves, e.g. **Update linked save** |
 | `rootFolderId` | `String?` | The project (or Dump) whose saves are listed; `null` = every folder |
 
+### Projects: `ProjectPickerSheet` (`lib/ui/project_picker_sheet.dart`)
+`ProjectPickerSheet.show(context, allowDump:)` is the one place to open, create,
+import, rename, configure and delete projects. The Writer's title, the project
+chip of the other screens and every "a project is needed" message open it.
+
+- **New project** and **Import a song** are at the top. New project is one sheet
+  with the name and the first instrument, already chosen when Settings has a
+  default (`defaultNewProjectHarmonyInstrument`); the first choice becomes that
+  default. Neither needs an open project.
+- **The open project** comes first, checked, then the others in their order, each
+  with key, tempo and meter. A tap opens it, and the sheet closes.
+- **•••** beside a project has **Project settings…**, **Rename…** and
+  **Delete project…**. Delete counts what goes with it: the sections of its
+  Writer song, versions, saved ideas and the folders the user made.
+- **Dump** is last. `allowDump: false` hides it where a real project is needed.
+- **Import** opens the Writer once the project exists. Cancelling the file or its
+  preview, or a file that cannot be read, changes nothing.
+
+The project left behind always keeps its Writer draft. A song written with no
+project open belongs to no folder, so opening a project would replace it:
+`confirmLeavingSongWithoutProject`
+(`lib/features/songwriter/writer_project_gate.dart`) asks first, with **Keep in
+new project**, **Replace song** or **Cancel**. The picker and the import call it;
+any other code that calls `selectProject` on the user's behalf must too.
+
+`ProjectConfigSheet` (`lib/ui/project_config_sheet.dart`) is **Project
+settings**: name, key, tempo and time signature. Apply asks once, and only when
+the key changes; cancelling that question applies nothing.
+
 ### Instrument save panels
 Each instrument has a thin save panel widget that wraps `SaveBrowserPanel` with the appropriate filter and capture/load callbacks:
 
@@ -480,8 +503,8 @@ The project is the single source of these properties. The Writer's `setTempo`, `
 | `beatsPerBar` | `int` | 4 |
 | `beatUnit` | `int` | 4 |
 
-`ProjectConfigSheet` (project config editing UI) calls `applyProjectConfig()`
-which can retrofit eligible saves in the project's subtree. Named
+`ProjectConfigSheet` (**Project settings**) calls `applyProjectConfig()`, which
+retrofits eligible saves in the project's subtree. Named
 `SongwriterProjectSnapshot` versions are immutable and skipped. The active
 Writer session still follows the project config; loading a version whose tempo,
 meter, or key differs shows the difference before applying the current config.

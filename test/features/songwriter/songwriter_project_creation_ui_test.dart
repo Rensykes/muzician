@@ -7,11 +7,14 @@ import 'package:muzician/features/songwriter/songwriter_header.dart';
 import 'package:muzician/models/harmony_lane_instrument.dart';
 import 'package:muzician/models/project_config.dart';
 import 'package:muzician/store/save_system_store.dart';
+import 'package:muzician/store/settings_store.dart';
 import 'package:muzician/store/songwriter_sessions_store.dart';
 import 'package:muzician/store/songwriter_store.dart';
 import 'package:muzician/store/writer_save_sync_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:muzician/ui/project_picker_sheet.dart';
+
+import '../../support/studio_host.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -37,13 +40,7 @@ void main() {
     WidgetTester tester,
     ProviderContainer container,
   ) async {
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: const MaterialApp(home: Scaffold(body: SongwriterHeader())),
-      ),
-    );
-    await tester.pumpAndSettle();
+    await pumpStudio(tester, container, child: const SongwriterHeader());
   }
 
   Future<void> openNewProjectFlow(WidgetTester tester) async {
@@ -71,9 +68,7 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('captures name and instrument; clean Writer defaults to Keep', (
-    tester,
-  ) async {
+  testWidgets('captures name and instrument', (tester) async {
     final (container, oldProjectId) = await makeContainer();
     addTearDown(container.dispose);
     await pumpHeader(tester, container);
@@ -83,9 +78,6 @@ void main() {
       name: 'Piano sketch',
       instrument: HarmonyLaneInstrument.piano,
     );
-    expect(find.text('Changes in this Writer session'), findsNothing);
-    await tester.pumpAndSettle();
-
     final projects = container.read(projectsListProvider);
     final created = projects.singleWhere(
       (project) => project.name == 'Piano sketch',
@@ -101,7 +93,7 @@ void main() {
     expect(container.read(songwriterProvider).sections, isEmpty);
   });
 
-  testWidgets('dirty session can be kept from the Writer creation flow', (
+  testWidgets('the project left behind keeps its draft without a question', (
     tester,
   ) async {
     final (container, oldProjectId) = await makeContainer(dirty: true);
@@ -110,17 +102,15 @@ void main() {
 
     await enterProjectDetails(
       tester,
-      name: 'Keep session',
+      name: 'Next song',
       instrument: HarmonyLaneInstrument.fretboard,
     );
-    expect(find.text('Changes in this Writer session'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('writerProjectDispositionKeep')));
-    await tester.pumpAndSettle();
 
     final created = container
         .read(projectsListProvider)
-        .singleWhere((project) => project.name == 'Keep session');
+        .singleWhere((project) => project.name == 'Next song');
     expect(container.read(saveSystemProvider).selectedProjectId, created.id);
+    expect(container.read(songwriterProvider).sections, isEmpty);
     expect(
       container
           .read(songwriterSessionsProvider)[oldProjectId]!
@@ -129,55 +119,49 @@ void main() {
           .label,
       'Verse',
     );
+    container.read(saveSystemProvider.notifier).selectProject(oldProjectId);
+    expect(container.read(songwriterProvider).sections.single.label, 'Verse');
   });
 
-  testWidgets('dirty session can be discarded from the Writer creation flow', (
+  testWidgets('the instrument chosen in Settings is already chosen', (
     tester,
   ) async {
-    final (container, oldProjectId) = await makeContainer(dirty: true);
+    final (container, _) = await makeContainer();
     addTearDown(container.dispose);
+    await container
+        .read(settingsProvider.notifier)
+        .setDefaultNewProjectHarmonyInstrument(HarmonyLaneInstrument.piano);
     await pumpHeader(tester, container);
 
-    await enterProjectDetails(
-      tester,
-      name: 'Discard session',
-      instrument: HarmonyLaneInstrument.fretboard,
+    await openNewProjectFlow(tester);
+    await tester.enterText(
+      find.byKey(const Key('writerProjectNameField')),
+      'Only a name',
     );
-    await tester.tap(find.byKey(const Key('writerProjectDispositionDiscard')));
+    await tester.tap(find.byKey(const Key('writerProjectDetailsContinue')));
     await tester.pumpAndSettle();
 
     expect(
       container
-          .read(projectsListProvider)
-          .any((project) => project.name == 'Discard session'),
-      isTrue,
+          .read(selectedProjectProvider)
+          ?.projectConfig
+          ?.defaultHarmonyInstrument,
+      HarmonyLaneInstrument.piano,
     );
-    expect(
-      container.read(songwriterSessionsProvider).containsKey(oldProjectId),
-      isFalse,
-    );
-    container.read(saveSystemProvider.notifier).selectProject(oldProjectId);
-    expect(container.read(songwriterProvider).sections, isEmpty);
   });
 
-  testWidgets('cancelling the dirty-session choice creates no project', (
-    tester,
-  ) async {
-    final (container, oldProjectId) = await makeContainer(dirty: true);
+  testWidgets('a project can be created with none open', (tester) async {
+    final container = ProviderContainer();
     addTearDown(container.dispose);
     await pumpHeader(tester, container);
+    expect(container.read(selectedProjectProvider), isNull);
 
     await enterProjectDetails(
       tester,
-      name: 'Cancelled project',
-      instrument: HarmonyLaneInstrument.piano,
+      name: 'First song',
+      instrument: HarmonyLaneInstrument.fretboard,
     );
-    await tester.tap(find.byKey(const Key('writerProjectDispositionCancel')));
-    await tester.pumpAndSettle();
-
-    expect(container.read(projectsListProvider), hasLength(1));
-    expect(container.read(saveSystemProvider).selectedProjectId, oldProjectId);
-    expect(container.read(songwriterProvider).sections.single.label, 'Verse');
+    expect(container.read(selectedProjectProvider)?.name, 'First song');
   });
 
   testWidgets('cancelling project details creates no project', (tester) async {
@@ -205,7 +189,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Enter a name with 1 to 60 characters.'), findsOneWidget);
-    expect(find.text('Choose Piano or Fretboard to continue.'), findsOneWidget);
+    expect(find.text('Choose Guitar or Piano to continue.'), findsOneWidget);
     expect(container.read(projectsListProvider), hasLength(1));
     expect(container.read(saveSystemProvider).selectedProjectId, oldProjectId);
   });

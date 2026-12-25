@@ -492,7 +492,7 @@ void main() {
     await _mountHandoffApp(tester, container);
 
     await _chooseChord(tester, container);
-    expect(find.text('PROJECTS'), findsOneWidget);
+    expect(find.text('Projects'), findsOneWidget);
     await tester.tapAt(const Offset(8, 8));
     await tester.pumpAndSettle();
 

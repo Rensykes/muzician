@@ -65,14 +65,39 @@ void main() {
     await tester.ensureVisible(find.text('Apply'));
     await tester.tap(find.text('Apply'));
     await tester.pumpAndSettle();
-    // The project asks before it retunes its saves.
-    await tester.tap(find.text('Apply').last);
+    // A new key asks first; Cancel changes nothing and stays in the settings.
+    expect(find.text('Set project key?'), findsOneWidget);
+    await tester.tap(find.text('Cancel').last);
+    await tester.pumpAndSettle();
+    expect(find.byType(ProjectConfigSheet), findsOneWidget);
+    expect(container.read(songwriterProvider).config.keyRoot, isNull);
+
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Set key'));
     await tester.pumpAndSettle();
     await tester.pump(const Duration(milliseconds: 600));
 
     expect(find.byType(ProjectConfigSheet), findsNothing);
     expect(container.read(songwriterProvider).config.keyRoot, 0);
     expect(find.text('Cm'), findsOneWidget);
+  });
+
+  testWidgets('a new tempo is applied without a question', (tester) async {
+    useWindow(tester, const Size(390, 844));
+    final container = makeContainer();
+    await pumpStudio(tester, container, child: const SongwriterHeader());
+    await tester.tap(find.byKey(const Key('writerMeter')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, '97');
+    await tester.ensureVisible(find.text('Apply'));
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 600));
+
+    expect(find.byType(ProjectConfigSheet), findsNothing);
+    expect(container.read(selectedProjectProvider)?.projectConfig?.tempo, 97);
+    expect(container.read(songwriterProvider).config.tempo, 97);
   });
 
   testWidgets('without a project the key offers one instead of doing nothing', (

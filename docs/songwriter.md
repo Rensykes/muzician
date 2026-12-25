@@ -249,27 +249,20 @@ without the category folders, while retaining one canonical save record.
 The app-wide **Default Harmony instrument for new projects** setting selects
 Piano or Fretboard for projects created through the usual project flow. If it
 is unset, that flow asks before creating the first project and stores the
-choice in Settings and the project's config. **New project** in Writer asks
-for Piano or Fretboard on every creation, stores the choice only in that
-project's config, and leaves the app-wide setting unchanged. Each new section
+choice in Settings and the project's config. Each new section
 starts with one primary Harmony lane using its project's default. Additional
 Harmony lanes choose their instrument when created. An empty Harmony lane with
 no anchored Save/Voicing lane can change instruments without changing its lane
 ID. Existing projects keep their stored default.
 
-Writer's main-menu **New project** creates and selects a separate Save System
-project
-with an empty Writer session. When the current Writer session differs from the
-bound active named Writer Save, or from the full project-default session when
-unbound, choose **Keep**, **Discard**, or **Cancel**. **Keep** retains the
-outgoing project session. **Discard** restores the bound Save through the same
-canonical reconciliation used for loading a named version, keeps the current
-project config, and forks changed linked block content when needed. When no
-valid Writer Save is bound, Discard clears the current project's Writer
-session and binding. Both Discard paths preserve every named Save entry.
-**Cancel** leaves the current project untouched and creates no project.
+**New project** in the project picker creates and selects a separate Save System
+project with an empty Writer session. The outgoing project always keeps its
+session, bound Save and named versions. A session written with no project open
+belongs to no folder and would be replaced, so
+`confirmLeavingSongWithoutProject` offers it a project first.
 
-**Import** in the same menu reads a `muzician-exchange` version 1 file
+**Import a song**, in the project picker and on the start screen of an empty
+Writer, reads a `muzician-exchange` version 1 file
 (`.muzician.json`) and opens it as a new project. The file is validated against
 the bundled `schemas/muzician-exchange.v1.schema.json`; a wrong `format`, an
 unsupported `version`, a schema violation or unreadable text is refused in a
@@ -1055,8 +1048,8 @@ Loading a version or adding a block closes it and shows the result in Writer.
 Writer uses `SaveSystemState.selectedProjectId` instead of the old
 folder-name convention. A real project (kind `project`) owns its name, key,
 tempo and meter; the Writer holds a copy. Renaming in the Writer or in the
-project config sheet changes both. The tempo set from the Writer's BPM control
-or in the config sheet is stored in the project, so it survives a restart and
+project settings sheet changes both. The tempo set from the Writer's BPM control
+or in that sheet is stored in the project, so it survives a restart and
 reaches the Piano Roll; unlike the sheet's **Apply**, the BPM control does not
 retime saved Piano Roll ideas. Without a real project the tempo stays local to
 the Writer. The key chip opens a

@@ -719,8 +719,8 @@ Rendered as a modal bottom sheet at 88 % of screen height with a drag handle.
 ## Project lock
 
 When a project is selected, Roll inherits its key, tempo, and time-signature.
-Tempo and meter use the project config sheet from the project chip in the
-header (`ProjectChip` shown in `PianoRollScreenV2`). The shared scale picker
+Tempo and meter are in **Project settings**, under **•••** beside the project in
+the list the header's project chip opens (`ProjectChip` in `PianoRollScreenV2`). The shared scale picker
 asks for confirmation before changing or clearing the project key. Dump and
 "no project" leave scale choices local.
 

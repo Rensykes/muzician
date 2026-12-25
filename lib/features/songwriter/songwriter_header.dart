@@ -17,6 +17,7 @@ import '../../store/songwriter_practice_store.dart';
 import '../../store/songwriter_store.dart';
 import '../../store/writer_save_binding_store.dart';
 import '../../ui/project_config_sheet.dart';
+import '../../ui/project_picker_sheet.dart';
 import '../../ui/transport_strip.dart';
 import '../../utils/note_utils.dart';
 import '../_mockup_shell.dart';
@@ -127,7 +128,7 @@ class SongwriterHeader extends ConsumerWidget {
                         name: title,
                         fontSize: wide ? 18 : 20,
                         onTap: () =>
-                            unawaited(openWriterProjectPicker(context, ref)),
+                            unawaited(ProjectPickerSheet.show(context)),
                       ),
                     ),
                   ),

@@ -17,9 +17,8 @@ keeps workspaces closed and offers Retry or Start fresh. Start fresh first
 preserves the original stored strings in **Settings → Data Recovery**, where
 each backup can be read, copied, exported, or deleted after confirmation.
 
-Projects created through the usual project flow use the configured default
-Harmony instrument, prompting for the first choice if that default is unset;
-the choice is saved in Settings for future projects. Each new section starts
+**New project** starts from the default Harmony instrument in Settings; when none
+is set, the first choice becomes that default. Each new section starts
 with a primary Harmony lane using its project's default; **+ Add track** makes
 further chord tracks for Guitar or Piano. An empty Harmony lane with no anchored
 Save/Voicing lane can change instruments while keeping its lane identity.
@@ -33,19 +32,21 @@ separated by dividers while preserving the musical cells and all lane controls.
 
 ### Create a separate project from Writer
 
-Writer's main-menu **New project** creates and selects a new Save System
-project with an empty Writer session. If the current Writer session differs
-from its bound
-active named Writer Save (or from the full project-default session when no
-Save is bound), choose **Keep**, **Discard**, or **Cancel** before switching.
-**Keep** retains the outgoing project's session. **Discard** restores its
-bound active Writer Save through the normal canonical block reconciliation
-path, keeping the current project config and forking changed linked block
-content when needed. If no valid Writer Save is bound, Discard clears that
-project's Writer session and binding. Either Discard path preserves every
-named Save entry. **Cancel** leaves the current project and session in place
-and creates no project. The new project's Piano/Fretboard choice belongs to its project
-config and does not update the Settings default.
+Tap the project's name at the top of the Writer, or the project chip of any other
+screen, and choose **New project**. One sheet asks for the name and for the
+instrument of the first chord track, **Guitar** or **Piano**; the one set in
+Settings is already chosen. **Create project** opens the new project with an empty
+Writer song. The project you leave keeps its song as you left it, and
+**Cancel** creates nothing.
+
+A song written before any project was open is only on screen. When you open or
+create a project, from any screen, the app asks first: **Keep in new project** gives
+the song a project of its own, **Replace song** (**Start empty** for a new
+project) gives it up, **Cancel** leaves everything as it was.
+
+In the same list **•••** beside a project offers **Project settings…**,
+**Rename…** and **Delete project…**, which says what would be lost before it
+deletes.
 
 The project key is tonic plus scale/mode. Set, change, or clear it from
 Writer's KEY chip or the Fretboard/Piano scale controls, then confirm the
@@ -144,7 +145,8 @@ time signature, each drawn as a small bar of parts as wide as they last — in
 
 ### Import a muzician-exchange file
 
-**Import a song**, on the start screen of an empty Writer, opens a
+**Import a song**, on the start screen of an empty Writer and in the project
+list of every screen, opens a
 `.muzician.json` file — the small, versioned format other tools such as tab-lab
 export — and creates a new project from it. The file is checked against the bundled
 `schemas/muzician-exchange.v1.schema.json`; a wrong `format`, an unsupported
@@ -152,9 +154,9 @@ export — and creates a new project from it. The file is checked against the bu
 and the current project stays as it was.
 
 No project needs to be open: a file is a whole song, so Import creates its own
-project even from the Dump or a fresh install. Leaving the Dump keeps its
-sketch; leaving a project with unsaved changes asks **Keep**, **Discard** or
-**Cancel**, as **New project** does.
+project even from the Dump or a fresh install, and opens it in the Writer. The
+Dump or the project you leave keeps its sketch; a song without a project is
+offered one first, as with **New project**.
 
 An accepted file becomes a new Save System project named after its `title`:
 
@@ -659,7 +661,8 @@ in either orientation.
   or **Expand all sections**, **Metronome** and **Writer tour**.
 - **A song without a project** is only on screen. **Save version**, **Versions**
   and **Project settings…** ask to keep it in a new project or to choose another
-  one, and so does the project's name, because opening a project replaces it.
+  one. The project list asks too when you choose, create or import another one,
+  because opening it replaces the song.
 - **Section heading**: tap the name to fold the section; bars, repeats and
   **Mixer** are beside it. Its **•••** sheet has **Play from here**, **Add
   track**, **Rename…**, **Move up**, **Move down**, **Move bars to new section…**,

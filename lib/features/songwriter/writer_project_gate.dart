@@ -1,11 +1,13 @@
-/// What the Writer does when an action needs a project and none is open. A
-/// song outside any project lives only on screen, and opening a project
-/// replaces it, so it is offered a project of its own first.
+/// What happens to a song that belongs to no project. It lives only on screen,
+/// and opening a project replaces it, so it is offered a project of its own:
+/// when the user opens another project, from any screen, and when an action of
+/// the Writer needs a project.
 library;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../models/harmony_lane_instrument.dart';
 import '../../models/project_config.dart';
 import '../../models/save_system.dart';
 import '../../models/songwriter.dart';
@@ -16,19 +18,59 @@ import '../../ui/core/muzician_dialog.dart';
 import '../../ui/project_picker_sheet.dart';
 import '../../theme/studio_theme.dart';
 
-/// Opens the project picker from the Writer.
-Future<void> openWriterProjectPicker(
+/// Whether opening a project would lose the song on screen. A song in a
+/// project or in the Dump is kept as that folder's draft.
+bool hasSongWithoutProject(WidgetRef ref) =>
+    ref.read(selectedProjectProvider) == null &&
+    ref.read(songwriterProvider).sections.isNotEmpty;
+
+enum SongWithoutProjectChoice { keep, replace }
+
+/// Asks what to do with a song without a project before [consequence]. Null
+/// when the user cancelled.
+Future<SongWithoutProjectChoice?> askAboutSongWithoutProject(
+  BuildContext context, {
+  required String consequence,
+  String replaceLabel = 'Replace song',
+}) => showStudioDialog<SongWithoutProjectChoice>(
+  context: context,
+  builder: (context) => MuzicianDialog(
+    title: 'This song has no project yet',
+    content: Text(consequence),
+    actions: [
+      MuzicianDialogButton('Cancel', onPressed: () => Navigator.pop(context)),
+      MuzicianDialogButton(
+        replaceLabel,
+        buttonKey: const Key('writerGateReplaceSong'),
+        emphasis: MuzicianDialogEmphasis.destructive,
+        onPressed: () =>
+            Navigator.pop(context, SongWithoutProjectChoice.replace),
+      ),
+      MuzicianDialogButton(
+        'Keep in new project',
+        buttonKey: const Key('writerGateKeepSong'),
+        emphasis: MuzicianDialogEmphasis.primary,
+        onPressed: () => Navigator.pop(context, SongWithoutProjectChoice.keep),
+      ),
+    ],
+  ),
+);
+
+/// Call it before opening another project. True when nothing would be lost,
+/// when the song now has a project of its own, or when the user gave it up.
+Future<bool> confirmLeavingSongWithoutProject(
   BuildContext context,
-  WidgetRef ref,
-) async {
-  final wouldLoseSong =
-      ref.read(selectedProjectProvider) == null &&
-      ref.read(songwriterProvider).sections.isNotEmpty;
-  if (wouldLoseSong) {
-    await _askForProject(context, ref);
-  } else {
-    await ProjectPickerSheet.show(context);
-  }
+  WidgetRef ref, {
+  String consequence = 'Opening another project replaces the song.',
+}) async {
+  if (!hasSongWithoutProject(ref)) return true;
+  final choice = await askAboutSongWithoutProject(
+    context,
+    consequence: consequence,
+  );
+  if (choice == null || !context.mounted) return false;
+  return choice == SongWithoutProjectChoice.replace ||
+      await _keepInNewProject(context, ref);
 }
 
 /// Whether the song on screen belongs to a project, after offering it one when
@@ -50,7 +92,7 @@ enum _Answer { keepSong, chooseProject }
 Future<bool> _askForProject(
   BuildContext context,
   WidgetRef ref, {
-  String? reason,
+  required String reason,
 }) async {
   final inDump = ref.read(selectedProjectProvider) != null;
   final hasSong = ref.read(songwriterProvider).sections.isNotEmpty;
@@ -64,11 +106,10 @@ Future<bool> _askForProject(
           : 'This song has no project yet',
       content: Text(
         [
-          ?reason,
-          if (hasSong)
-            inDump
-                ? 'Opening another project leaves the song in the Dump.'
-                : 'Opening another project replaces the song.',
+          reason,
+          // The picker itself asks before it replaces a song without a project.
+          if (hasSong && inDump)
+            'Opening another project leaves the song in the Dump.',
         ].join(' '),
       ),
       actions: [
@@ -93,7 +134,7 @@ Future<bool> _askForProject(
   );
   if (answer == null || !context.mounted) return false;
   if (answer == _Answer.keepSong) return _keepInNewProject(context, ref);
-  await ProjectPickerSheet.show(context, allowDump: reason == null);
+  await ProjectPickerSheet.show(context, allowDump: false);
   return false;
 }
 
@@ -111,19 +152,25 @@ Future<bool> _keepInNewProject(BuildContext context, WidgetRef ref) async {
     ref,
     name: name,
     defaultHarmonyInstrument: instrument,
-    projectConfig: ProjectConfig(
-      keyRootPc: song.config.keyRoot,
-      keyScaleName: song.config.keyScaleName,
-      tempo: song.config.tempo,
-      beatsPerBar: song.config.beatsPerBar,
-      beatUnit: song.config.beatUnit,
-      defaultHarmonyInstrument: instrument,
-    ),
+    projectConfig: projectConfigForSong(song, instrument),
     initialSession: song,
     requireSelectedProject: false,
   );
-  return result?.succeeded ?? false;
+  return result.succeeded;
 }
+
+/// The settings of a project created to hold [song].
+ProjectConfig projectConfigForSong(
+  SongwriterProjectSnapshot song,
+  HarmonyLaneInstrument instrument,
+) => ProjectConfig(
+  keyRootPc: song.config.keyRoot,
+  keyScaleName: song.config.keyScaleName,
+  tempo: song.config.tempo,
+  beatsPerBar: song.config.beatsPerBar,
+  beatUnit: song.config.beatUnit,
+  defaultHarmonyInstrument: instrument,
+);
 
 class _ProjectNameDialog extends StatefulWidget {
   const _ProjectNameDialog();
