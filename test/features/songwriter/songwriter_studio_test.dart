@@ -270,12 +270,13 @@ void main() {
         await tester.tap(find.text('Done'));
         await tester.pumpAndSettle();
       }
+      // The Mixer is an icon until there is room for its word.
       expect(
         find.descendant(
           of: find.byKey(Key('sectionMixer_${section.id}')),
           matching: find.text('Mixer'),
         ),
-        findsOneWidget,
+        size.width < 600 ? findsNothing : findsOneWidget,
       );
       expect(tester.takeException(), isNull);
       await tester.tap(find.byKey(Key('sheetSectionMenu_${section.id}')));
@@ -411,7 +412,7 @@ void main() {
         ),
       );
       await tester.pump(const Duration(milliseconds: 600));
-      expect(find.text('Writer'), findsOneWidget);
+      expect(find.byKey(const Key('writerProjectPicker')), findsOneWidget);
       expect(find.byKey(const Key('writerMenuButton')), findsOneWidget);
       expect(find.byKey(const Key('songwriterPlay')), findsOneWidget);
       expect(tester.takeException(), isNull);

@@ -1,849 +1,563 @@
+/// The Writer's header: which project is open and how it stands against its
+/// versions, then the strip that plays it and shows its tempo, meter and key.
+library;
+
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../models/project_config.dart';
-import '../../models/save_system.dart';
+import '../../models/songwriter.dart';
+import '../../schema/rules/save_system_rules.dart';
 import '../../theme/studio_theme.dart';
-import '../../ui/core/muzician_dialog.dart';
 import '../../store/settings_store.dart';
 import '../../store/save_system_store.dart';
 import '../../store/songwriter_playback_store.dart';
 import '../../store/songwriter_practice_store.dart';
 import '../../store/songwriter_store.dart';
 import '../../store/writer_save_binding_store.dart';
-import '../../ui/core/update_project_key_dialog.dart';
+import '../../ui/project_config_sheet.dart';
+import '../../ui/transport_strip.dart';
 import '../../utils/note_utils.dart';
 import '../_mockup_shell.dart';
 import 'songwriter_menu.dart';
 import 'songwriter_play_along.dart';
+import 'writer_project_gate.dart';
+
+/// How the song on screen stands against its saved versions.
+enum _VersionStatus {
+  draft('Draft', 'Draft, no version saved yet'),
+  saved('Saved', 'Saved, same as the open version'),
+  edited('Edited', 'Edited since the open version');
+
+  const _VersionStatus(this.label, this.description);
+  final String label;
+  final String description;
+}
+
+final _versionStatusProvider = Provider.autoDispose<_VersionStatus>((ref) {
+  final saveState = ref.watch(saveSystemProvider);
+  final projectId = saveState.selectedProjectId;
+  final saveId = ref.watch(writerSaveBindingProvider)[projectId]?.activeSaveId;
+  final hasVersion =
+      projectId != null &&
+      saveId != null &&
+      resolveSaveInProject(saveState, projectId, saveId)?.snapshot
+          is SongwriterProjectSnapshot;
+  if (!hasVersion) return _VersionStatus.draft;
+  return ref.watch(writerDirtyProvider)
+      ? _VersionStatus.edited
+      : _VersionStatus.saved;
+});
 
 class SongwriterHeader extends ConsumerWidget {
   const SongwriterHeader({
     super.key,
-    this.onOpenSaveLoad,
-    this.onOpenStructure,
+    this.onSaveVersion,
+    this.onOpenVersions,
+    this.onReorderSections,
     this.onStartTour,
-    this.onSave,
-    this.onImport,
+    this.projectCoachKey,
+    this.transportCoachKey,
   });
 
-  final VoidCallback? onOpenSaveLoad;
-  final VoidCallback? onOpenStructure;
+  final VoidCallback? onSaveVersion;
+  final VoidCallback? onOpenVersions;
+  final VoidCallback? onReorderSections;
   final VoidCallback? onStartTour;
-  final VoidCallback? onSave;
-  final VoidCallback? onImport;
+
+  /// Tour targets: the project's name and the strip.
+  final Key? projectCoachKey;
+  final Key? transportCoachKey;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final palette = StudioPalette.of(context);
     final project = ref.watch(songwriterProvider);
-    final spelling = ref.watch(
-      settingsProvider.select((settings) => settings.noteSpelling),
-    );
-    final config = project.config;
-    final dirty = ref.watch(writerDirtyProvider);
-    final keyLabel = config.keyRoot == null
-        ? 'No key'
-        : '${formatRootChoiceLabel(chromaticNotes[config.keyRoot!], spelling: spelling)} ${config.keyScaleName ?? ''}'
-              .trim();
-    if (StudioPalette.of(context).isStudio) {
-      final palette = StudioPalette.of(context);
-      final notifier = ref.read(songwriterProvider.notifier);
-      final selectedProjectId = ref.watch(
-        saveSystemProvider.select((state) => state.selectedProjectId),
-      );
-      final hasNamedVersion =
-          ref
-              .watch(writerSaveBindingProvider)[selectedProjectId]
-              ?.activeSaveId !=
-          null;
-      final changed = dirty && hasNamedVersion;
-      final size = MediaQuery.sizeOf(context);
-      final short = size.height < 500;
-      final wide = size.width >= 1100;
-      final empty = project.sections.isEmpty;
-      final inset = wide
-          ? 32.0
-          : short
-          ? 20.0
-          : 16.0;
-      return Padding(
-        padding: EdgeInsets.symmetric(horizontal: inset),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            SizedBox(
-              height: short
-                  ? 48
-                  : wide
-                  ? 84
-                  : 64,
-              child: Row(
-                children: [
-                  ConstrainedBox(
-                    constraints: BoxConstraints(maxWidth: size.width * .34),
-                    child: Text(
-                      'Writer',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: short
-                            ? 24
-                            : wide
-                            ? 34
-                            : 27,
-                        letterSpacing: -1,
-                        fontWeight: FontWeight.w800,
-                      ),
+    final folder = ref.watch(selectedProjectProvider);
+    final status = ref.watch(_versionStatusProvider);
+    final notifier = ref.read(songwriterProvider.notifier);
+    final empty = project.sections.isEmpty;
+    final title = folder?.name ?? (empty ? 'New song' : project.name);
+
+    final size = MediaQuery.sizeOf(context);
+    final short = size.height < 500;
+    final wide = size.width >= 1100;
+    final narrow = size.width < 360;
+    final largeText = MediaQuery.textScalerOf(context).scale(14) >= 19;
+    final inset = wide
+        ? 32.0
+        : short
+        ? 20.0
+        : 16.0;
+    // Removing the last section must not take Undo with it.
+    final showHistory = !empty || notifier.canUndo || notifier.canRedo;
+
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: inset),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            height: short
+                ? 48
+                : wide
+                ? 76
+                : 56,
+            child: Row(
+              children: [
+                if (wide) ...[
+                  const Text(
+                    'Writer',
+                    style: TextStyle(
+                      fontSize: 34,
+                      letterSpacing: -1,
+                      fontWeight: FontWeight.w800,
                     ),
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Tooltip(
-                      message: project.name,
-                      child: InkWell(
-                        onTap: () =>
-                            _editProjectName(context, ref, project.name),
-                        child: Container(
-                          alignment: Alignment.centerRight,
-                          constraints: const BoxConstraints(minHeight: 44),
-                          child: Text(
-                            empty && selectedProjectId == null
-                                ? 'New song'
-                                : project.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  if (!empty) ...[
-                    if (MediaQuery.textScalerOf(context).scale(14) < 19 ||
-                        size.width > 440)
-                      ConstrainedBox(
-                        constraints: BoxConstraints(maxWidth: size.width * .24),
-                        child: Text(
-                          changed ? '  · Draft changed' : '  · Draft',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          key: dirty ? const Key('writerUnsavedBadge') : null,
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: changed
-                                ? palette.orange
-                                : palette.textSecondary,
-                          ),
-                        ),
-                      ),
-                  ],
-                  // Removing the last section must not take Undo with it.
-                  if (!empty || notifier.canUndo)
-                    IconButton(
-                      key: const Key('writerUndoButton'),
-                      tooltip: 'Undo',
-                      onPressed: notifier.canUndo ? notifier.undo : null,
-                      icon: const Icon(Icons.undo_rounded, size: 19),
-                    ),
-                  _WriterMenuButton(
-                    onPressed: () => _showOverflowMenu(context, ref),
-                  ),
+                  const SizedBox(width: 24),
                 ],
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: KeyedSubtree(
+                      key: projectCoachKey,
+                      child: _ProjectButton(
+                        name: title,
+                        fontSize: wide ? 18 : 20,
+                        onTap: () =>
+                            unawaited(openWriterProjectPicker(context, ref)),
+                      ),
+                    ),
+                  ),
+                ),
+                if (!empty || status != _VersionStatus.draft)
+                  _VersionStatusButton(
+                    status: status,
+                    iconOnly: narrow || (largeText && size.width < 440),
+                    onTap: () => onOpenVersions?.call(),
+                  ),
+                if (showHistory) ...[
+                  _HeaderIcon(
+                    key: const Key('writerUndoButton'),
+                    icon: Icons.undo_rounded,
+                    tooltip: 'Undo',
+                    onPressed: notifier.canUndo ? notifier.undo : null,
+                  ),
+                  if (!narrow)
+                    _HeaderIcon(
+                      key: const Key('writerRedoButton'),
+                      icon: Icons.redo_rounded,
+                      tooltip: 'Redo',
+                      onPressed: notifier.canRedo ? notifier.redo : null,
+                    ),
+                ],
+                _HeaderIcon(
+                  key: const Key('writerMenuButton'),
+                  icon: Icons.more_horiz,
+                  tooltip: 'Actions for $title',
+                  onPressed: () => showWriterMenu(
+                    context,
+                    ref,
+                    title: title,
+                    subtitle: [
+                      '${project.config.tempo} BPM',
+                      _meterLabel(project.config),
+                      _keyLabel(ref, project.config),
+                    ].join(' · '),
+                    showRedo: narrow && showHistory,
+                    onSaveVersion: () => onSaveVersion?.call(),
+                    onOpenVersions: () => onOpenVersions?.call(),
+                    onProjectSettings: () =>
+                        unawaited(_openProjectSettings(context, ref)),
+                    onReorderSections: () => onReorderSections?.call(),
+                    onStartTour: () => onStartTour?.call(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Divider(height: 1, color: palette.glassBorder),
+          if (!empty) ...[
+            KeyedSubtree(
+              key: transportCoachKey,
+              child: _TransportStrip(
+                config: project.config,
+                showKey: !narrow,
+                onProjectSettings: () =>
+                    unawaited(_openProjectSettings(context, ref)),
               ),
             ),
             Divider(height: 1, color: palette.glassBorder),
-            if (!empty) ...[
-              _WriterConfigStrip(
-                keyLabel: keyLabel,
-                tempo: config.tempo,
-                onKeyTap: () => _editKey(context, ref),
-                onTempoTap: () => _editTempo(context, ref),
-              ),
-              Divider(height: 1, color: palette.glassBorder),
-            ],
           ],
-        ),
-      );
-    }
-    // Landscape phones are height-starved: drop the title row and reach the
-    // overflow menu from a trailing button on the config strip instead.
-    final compact = MediaQuery.sizeOf(context).height < 500;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        const SizedBox(height: 4),
-        if (!compact)
-          SizedBox(
-            height: 52,
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final narrow = constraints.maxWidth < 420;
-                return Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    narrow ? 12 : 20,
-                    0,
-                    narrow ? 8 : 12,
-                    0,
-                  ),
-                  child: Row(
-                    children: [
-                      GestureDetector(
-                        onTap: () => _showOverflowMenu(context, ref),
-                        child: Text(
-                          'Writer',
-                          style: TextStyle(
-                            color: StudioPalette.of(context).textPrimary,
-                            fontSize: 22,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: -0.3,
-                          ),
-                        ),
-                      ),
-                      SizedBox(width: narrow ? 8 : 12),
-                      Expanded(
-                        child: GestureDetector(
-                          onTap: () => _editProjectName(
-                            context,
-                            ref,
-                            ref.read(songwriterProvider).name,
-                          ),
-                          child: Text(
-                            project.name,
-                            style: TextStyle(
-                              color: StudioPalette.of(context).textMuted,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ),
-                      if (dirty)
-                        Padding(
-                          padding: const EdgeInsets.only(right: 6),
-                          child: Semantics(
-                            label: 'Unsaved changes',
-                            child: Container(
-                              key: const Key('writerUnsavedBadge'),
-                              child: narrow
-                                  ? Icon(
-                                      Icons.circle,
-                                      size: 8,
-                                      color: StudioPalette.of(context).orange,
-                                    )
-                                  : Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(
-                                          Icons.circle,
-                                          size: 8,
-                                          color: StudioPalette.of(context)
-                                              .orange,
-                                        ),
-                                        SizedBox(width: 4),
-                                        Text(
-                                          'Unsaved',
-                                          style: TextStyle(
-                                            color: StudioPalette.of(context)
-                                                .orange,
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.w600,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                            ),
-                          ),
-                        ),
-                      if (onSave != null)
-                        IconBtn(
-                          key: const Key('writerSaveButton'),
-                          icon: Icons.save_rounded,
-                          color: dirty
-                              ? StudioPalette.of(context).orange
-                              : StudioPalette.of(context).textDim,
-                          onTap: onSave!,
-                        ),
-                      // A narrow phone has no room: play along is in the menu.
-                      if (!narrow) const _PlayAlongButton(),
-                      if (onStartTour != null)
-                        IconBtn(
-                          key: const Key('writerHelpButton'),
-                          icon: Icons.help_outline_rounded,
-                          onTap: onStartTour!,
-                        ),
-                      _WriterMenuButton(
-                        onPressed: () => _showOverflowMenu(context, ref),
-                      ),
-                    ],
-                  ),
-                );
-              },
-            ),
-          ),
-        if (!compact) const SizedBox(height: 4),
-        _WriterConfigStrip(
-          keyLabel: keyLabel,
-          tempo: config.tempo,
-          onKeyTap: () => _editKey(context, ref),
-          onTempoTap: () => _editTempo(context, ref),
-          onOverflow: compact ? () => _showOverflowMenu(context, ref) : null,
-          onHelp: compact ? onStartTour : null,
-        ),
-      ],
-    );
-  }
-
-  void _showOverflowMenu(BuildContext context, WidgetRef ref) => showWriterMenu(
-    context,
-    ref,
-    onImport: onImport,
-    onSave: onSave,
-    onOpenSaveLoad: onOpenSaveLoad,
-    onOpenStructure: onOpenStructure,
-    onStartTour: onStartTour,
-    onEditKey: () => _editKey(context, ref),
-    onRenameProject: () =>
-        _editProjectName(context, ref, ref.read(songwriterProvider).name),
-  );
-
-  void _editTempo(BuildContext context, WidgetRef ref) {
-    final notifier = ref.read(songwriterProvider.notifier);
-    final current = ref.read(songwriterProvider).config.tempo;
-    showWidgetSheet(
-      context: context,
-      title: 'Tempo',
-      child: _TempoSheet(initial: current, onChanged: notifier.setTempo),
-    );
-  }
-
-  void _editKey(BuildContext context, WidgetRef ref) {
-    final initialFolder = ref.read(selectedProjectProvider);
-    final initialProjectConfig =
-        initialFolder?.projectConfig ?? const ProjectConfig();
-    late final Future<void> sheetClosed;
-    void chooseKey(int? root, String? scale) {
-      Navigator.pop(context);
-      unawaited(
-        sheetClosed.then((_) async {
-          if (!context.mounted) return;
-          final currentFolder = ref.read(selectedProjectProvider);
-          if (initialFolder?.id != currentFolder?.id ||
-              initialFolder?.kind != currentFolder?.kind) {
-            return;
-          }
-          if (initialFolder?.kind == SaveFolderKind.project) {
-            await requestProjectKeyChange(
-              context,
-              ref,
-              keyRootPc: root,
-              keyScaleName: scale,
-              expectedProjectId: initialFolder!.id,
-              expectedConfig: initialProjectConfig,
-            );
-            return;
-          }
-          ref.read(songwriterProvider.notifier).setKey(root, scale);
-        }),
-      );
-    }
-
-    sheetClosed = showWidgetSheet(
-      context: context,
-      title: 'Key',
-      child: _KeySheet(onPick: chooseKey, onClear: () => chooseKey(null, null)),
+        ],
+      ),
     );
   }
 }
 
-class _WriterConfigStrip extends ConsumerWidget {
-  const _WriterConfigStrip({
-    required this.keyLabel,
-    required this.tempo,
-    required this.onKeyTap,
-    required this.onTempoTap,
-    this.onOverflow,
-    this.onHelp,
+String _meterLabel(SongwriterConfig config) =>
+    '${config.beatsPerBar}/${config.beatUnit}';
+
+/// The key in words, or cut short when [short]: `A minor`, `Am`. A major key
+/// keeps its `maj`: a lone `C` after the meter reads as common time.
+String _keyLabel(WidgetRef ref, SongwriterConfig config, {bool short = false}) {
+  final root = config.keyRoot;
+  if (root == null) return short ? 'Key' : 'No key';
+  final note = formatRootChoiceLabel(
+    chromaticNotes[root],
+    spelling: ref.read(settingsProvider).noteSpelling,
+  );
+  final scale = config.keyScaleName ?? '';
+  return switch (scale) {
+    'major' when short => '$note maj',
+    'minor' when short => '${note}m',
+    _ => '$note $scale'.trim(),
+  };
+}
+
+Future<void> _openProjectSettings(BuildContext context, WidgetRef ref) async {
+  final ready = await ensureWriterProject(
+    context,
+    ref,
+    reason: 'Name, meter and key belong to a project.',
+  );
+  final projectId = ref.read(saveSystemProvider).selectedProjectId;
+  if (!ready || projectId == null || !context.mounted) return;
+  await ProjectConfigSheet.show(context, projectId);
+}
+
+/// The name of the open project. It opens the project picker.
+class _ProjectButton extends StatelessWidget {
+  const _ProjectButton({
+    required this.name,
+    required this.fontSize,
+    required this.onTap,
   });
-  final String keyLabel;
-  final int tempo;
-  final VoidCallback onKeyTap;
-  final VoidCallback onTempoTap;
+  final String name;
+  final double fontSize;
+  final VoidCallback onTap;
 
-  /// Compact (landscape) mode: the title row is hidden, so the strip hosts
-  /// the overflow-menu button.
-  final VoidCallback? onOverflow;
+  @override
+  Widget build(BuildContext context) {
+    final palette = StudioPalette.of(context);
+    return Tooltip(
+      message: name,
+      excludeFromSemantics: true,
+      child: Semantics(
+        button: true,
+        label: 'Project: $name',
+        excludeSemantics: true,
+        onTap: onTap,
+        child: InkWell(
+          key: const Key('writerProjectPicker'),
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(6),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 44, minWidth: 44),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: Text(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: palette.textPrimary,
+                      fontSize: fontSize,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -.4,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                Icon(
+                  Icons.keyboard_arrow_down,
+                  size: 18,
+                  color: palette.textSecondary,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
 
-  /// Compact mode: the strip also hosts the coach-tour help button.
-  final VoidCallback? onHelp;
+/// Draft, Saved or Edited. It opens the versions.
+class _VersionStatusButton extends StatelessWidget {
+  const _VersionStatusButton({
+    required this.status,
+    required this.iconOnly,
+    required this.onTap,
+  });
+  final _VersionStatus status;
+  final bool iconOnly;
+  final VoidCallback onTap;
+
+  static const _key = Key('writerVersionStatus');
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = StudioPalette.of(context);
+    final edited = status == _VersionStatus.edited;
+    final color = edited ? palette.orange : palette.textSecondary;
+    if (iconOnly) {
+      return _HeaderIcon(
+        key: _key,
+        icon: Icons.history,
+        tooltip: status.description,
+        color: color,
+        marked: edited,
+        onPressed: onTap,
+      );
+    }
+    return Tooltip(
+      message: status.description,
+      child: TextButton(
+        key: _key,
+        style: _stripButtonStyle(palette, color: color, fontSize: 13),
+        onPressed: onTap,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(status.label),
+            const SizedBox(width: 2),
+            const Icon(Icons.keyboard_arrow_down, size: 16),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A 44-pixel icon button: the header has no room for the default 48.
+class _HeaderIcon extends StatelessWidget {
+  const _HeaderIcon({
+    super.key,
+    required this.icon,
+    required this.tooltip,
+    required this.onPressed,
+    this.color,
+    this.marked = false,
+  });
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback? onPressed;
+  final Color? color;
+
+  /// Adds a dot, so that the state does not rest on [color] alone.
+  final bool marked;
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+    tooltip: tooltip,
+    onPressed: onPressed,
+    color: color,
+    style: IconButton.styleFrom(
+      fixedSize: const Size(44, 44),
+      minimumSize: const Size(44, 44),
+      padding: EdgeInsets.zero,
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    ),
+    icon: Badge(
+      isLabelVisible: marked,
+      smallSize: 7,
+      backgroundColor: StudioPalette.of(context).orange,
+      child: Icon(icon, size: 20),
+    ),
+  );
+}
+
+ButtonStyle _stripButtonStyle(
+  StudioPalette palette, {
+  required Color color,
+  double fontSize = 14,
+  FontWeight weight = FontWeight.w600,
+}) => TextButton.styleFrom(
+  foregroundColor: color,
+  minimumSize: const Size(44, 44),
+  padding: const EdgeInsets.symmetric(horizontal: 6),
+  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+  textStyle: TextStyle(
+    fontFamily: palette.fontFamily,
+    fontSize: fontSize,
+    fontWeight: weight,
+  ),
+);
+
+/// Play, tempo, meter and key, with **Play along** at the end. It wraps when
+/// large text leaves no room for one row.
+class _TransportStrip extends ConsumerWidget {
+  const _TransportStrip({
+    required this.config,
+    required this.showKey,
+    required this.onProjectSettings,
+  });
+  final SongwriterConfig config;
+  final bool showKey;
+  final VoidCallback onProjectSettings;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final palette = StudioPalette.of(context);
+    final size = MediaQuery.sizeOf(context);
     final playing = ref.watch(
       songwriterPlaybackProvider.select(
         (s) => s.status == SongwriterPlaybackStatus.playing,
       ),
     );
-    final metronomeOn = ref.watch(
-      settingsProvider.select((s) => s.metronomeEnabled),
-    );
-    if (StudioPalette.of(context).isStudio) {
-      final config = ref.watch(songwriterProvider.select((p) => p.config));
-      final size = MediaQuery.sizeOf(context);
-      final palette = StudioPalette.of(context);
-      final short = size.height < 500;
-      return Padding(
-        padding: EdgeInsets.symmetric(
-          vertical: short
-              ? 2
-              : size.width >= 1100
-              ? 12
-              : 8,
-        ),
-        child: LayoutBuilder(
-          builder: (context, bounds) => Wrap(
+    // The key is spelled with the user's accidentals.
+    ref.watch(settingsProvider.select((s) => s.noteSpelling));
+    final quiet = _stripButtonStyle(palette, color: palette.textSecondary);
+    return Padding(
+      padding: EdgeInsets.symmetric(
+        vertical: size.height < 500
+            ? 2
+            : size.width >= 1100
+            ? 12
+            : 8,
+      ),
+      child: LayoutBuilder(
+        builder: (context, bounds) {
+          final roomy = bounds.maxWidth >= 500;
+          return Wrap(
             alignment: WrapAlignment.spaceBetween,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
+              Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  IconButton(
+                  _HeaderIcon(
                     key: const Key('songwriterPlay'),
+                    icon: playing
+                        ? Icons.stop_rounded
+                        : Icons.play_arrow_outlined,
                     tooltip: playing ? 'Stop Writer' : 'Play Writer',
-                    padding: EdgeInsets.zero,
-                    alignment: Alignment.centerLeft,
-                    icon: Icon(
-                      playing ? Icons.stop_rounded : Icons.play_arrow_outlined,
-                      size: 28,
-                    ),
-                    onPressed: () {
-                      final transport = ref.read(
-                        songwriterPlaybackProvider.notifier,
-                      );
-                      if (playing) {
-                        transport.stopPlayback();
-                      } else {
-                        transport.startPlayback(
-                          startTick: ref.read(songwriterStartTickProvider),
-                        );
-                      }
-                    },
+                    onPressed: () => _togglePlay(ref, playing: playing),
                   ),
                   TextButton(
-                    onPressed: onTempoTap,
-                    style: TextButton.styleFrom(
-                      padding: EdgeInsets.zero,
-                      foregroundColor: palette.textPrimary,
-                      textStyle: TextStyle(
-                        fontFamily: palette.fontFamily,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w800,
+                    key: const Key('writerTempo'),
+                    style: _stripButtonStyle(
+                      palette,
+                      color: palette.textPrimary,
+                      fontSize: 15,
+                      weight: FontWeight.w800,
+                    ),
+                    onPressed: () => _openTempo(context),
+                    child: Text('${config.tempo} BPM'),
+                  ),
+                  if (roomy) const SizedBox(width: 6),
+                  TextButton(
+                    key: const Key('writerMeter'),
+                    style: quiet,
+                    onPressed: onProjectSettings,
+                    child: Text(
+                      _meterLabel(config),
+                      semanticsLabel: 'Meter ${_meterLabel(config)}',
+                    ),
+                  ),
+                  if (showKey)
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: roomy
+                            ? bounds.maxWidth * .32
+                            : MediaQuery.textScalerOf(context).scale(76),
+                      ),
+                      child: TextButton(
+                        key: const Key('writerKey'),
+                        style: quiet,
+                        onPressed: onProjectSettings,
+                        child: Text(
+                          _keyLabel(ref, config, short: !roomy),
+                          semanticsLabel: 'Key: ${_keyLabel(ref, config)}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                     ),
-                    child: Text('$tempo BPM'),
-                  ),
-                  const SizedBox(width: 10),
-                  Text(
-                    '${config.beatsPerBar}/${config.beatUnit}',
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: palette.textSecondary,
-                    ),
-                  ),
                 ],
               ),
-              if (bounds.maxWidth >= 500)
-                ConstrainedBox(
-                  constraints: BoxConstraints(maxWidth: bounds.maxWidth * .32),
-                  child: _ConfigReadout(
-                    label: 'KEY',
-                    value: keyLabel,
-                    onTap: onKeyTap,
-                  ),
-                ),
               const _PlayAlongButton(),
             ],
-          ),
-        ),
-      );
-    }
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
-      child: Container(
-        constraints: const BoxConstraints(minHeight: 56),
-        padding: const EdgeInsets.symmetric(horizontal: 4),
-        decoration: BoxDecoration(
-          color: StudioPalette.of(context).glassBg,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: StudioPalette.of(context).glassBorder),
-        ),
-        child: Row(
-          children: [
-            Flexible(
-              child: _ConfigReadout(
-                label: 'KEY',
-                value: keyLabel,
-                onTap: onKeyTap,
-              ),
-            ),
-            _stripDivider(context),
-            _ConfigReadout(label: 'BPM', value: '$tempo', onTap: onTempoTap),
-            _stripDivider(context),
-            IconBtn(
-              key: const Key('songwriterPlay'),
-              icon: playing ? Icons.stop_rounded : Icons.play_arrow_rounded,
-              onTap: () {
-                final t = ref.read(songwriterPlaybackProvider.notifier);
-                if (playing) {
-                  t.stopPlayback();
-                } else {
-                  t.startPlayback(
-                    startTick: ref.read(songwriterStartTickProvider),
-                  );
-                }
-              },
-            ),
-            IconBtn(
-              icon: metronomeOn ? Icons.music_note : Icons.music_off,
-              onTap: () => ref
-                  .read(settingsProvider.notifier)
-                  .setMetronomeEnabled(!metronomeOn),
-            ),
-            if (onHelp != null)
-              IconBtn(
-                key: const Key('writerHelpButton'),
-                icon: Icons.help_outline_rounded,
-                onTap: onHelp!,
-              ),
-            if (onOverflow != null) _WriterMenuButton(onPressed: onOverflow!),
-          ],
-        ),
+          );
+        },
       ),
     );
   }
 
-  static Widget _stripDivider(BuildContext context) => Container(
-    width: 1,
-    height: 24,
-    color: StudioPalette.of(context).glassBorder,
+  void _togglePlay(WidgetRef ref, {required bool playing}) {
+    final transport = ref.read(songwriterPlaybackProvider.notifier);
+    if (playing) {
+      transport.stopPlayback();
+    } else {
+      transport.startPlayback(startTick: ref.read(songwriterStartTickProvider));
+    }
+  }
+
+  void _openTempo(BuildContext context) => unawaited(
+    showWidgetSheet(
+      context: context,
+      title: 'Tempo',
+      child: const _TempoSheet(),
+    ),
   );
 }
 
-/// Opens and closes play along; lit while it is open. Where the header has no
-/// room for it (no title row, or a narrow glass header) play along is in the
-/// Writer menu.
+/// Opens and closes play along; lit while it is open.
 class _PlayAlongButton extends ConsumerWidget {
   const _PlayAlongButton();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final palette = StudioPalette.of(context);
     final open = ref.watch(songwriterPracticeProvider.select((p) => p.open));
-    if (palette.isStudio) {
-      return FilledButton.icon(
-        key: const Key('songwriterPlayAlong'),
-        onPressed: () => togglePlayAlongOpen(context, ref),
-        iconAlignment: IconAlignment.end,
-        icon: Icon(open ? Icons.close : Icons.arrow_forward, size: 18),
-        label: Text(open ? 'Close' : 'Play along'),
-      );
-    }
-    return IconButton(
+    return FilledButton.icon(
       key: const Key('songwriterPlayAlong'),
-      tooltip: open ? 'Close play along' : 'Play along',
-      isSelected: open,
-      color: open ? palette.sky : palette.textSecondary,
-      icon: const Icon(Icons.queue_music, size: 20),
+      style: FilledButton.styleFrom(
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+      ),
       onPressed: () => togglePlayAlongOpen(context, ref),
+      iconAlignment: IconAlignment.end,
+      icon: Icon(open ? Icons.close : Icons.arrow_forward, size: 18),
+      label: Text(open ? 'Close' : 'Play along'),
     );
   }
 }
 
-class _WriterMenuButton extends StatelessWidget {
-  const _WriterMenuButton({required this.onPressed});
-
-  final VoidCallback onPressed;
+/// The Roll's tempo editor on the song's tempo. A drag is applied once, when
+/// it ends: each new tempo is written to the project and re-renders the
+/// stretched clips.
+class _TempoSheet extends ConsumerStatefulWidget {
+  const _TempoSheet();
 
   @override
-  Widget build(BuildContext context) => Tooltip(
-    message: 'Writer menu',
-    child: Semantics(
-      button: true,
-      label: 'Writer menu',
-      excludeSemantics: true,
-      child: IconBtn(
-        key: const Key('writerMenuButton'),
-        icon: StudioPalette.of(context).isStudio
-            ? Icons.more_horiz
-            : Icons.more_vert,
-        onTap: onPressed,
-      ),
-    ),
-  );
+  ConsumerState<_TempoSheet> createState() => _TempoSheetState();
 }
 
-class _ConfigReadout extends StatelessWidget {
-  const _ConfigReadout({
-    required this.label,
-    required this.value,
-    required this.onTap,
-  });
-  final String label;
-  final String value;
-  final VoidCallback onTap;
+class _TempoSheetState extends ConsumerState<_TempoSheet> {
+  int? _dragged;
+
+  void _set(int bpm) => ref.read(songwriterProvider.notifier).setTempo(bpm);
 
   @override
   Widget build(BuildContext context) {
-    if (StudioPalette.of(context).isStudio) {
-      return Semantics(
-        button: true,
-        label: '$label $value',
-        child: InkWell(
-          onTap: onTap,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              child: Center(
-                widthFactor: 1,
-                child: Text(
-                  label == 'BPM' ? '$value BPM' : value,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: StudioPalette.of(context).textSecondary,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-    }
-    return GestureDetector(
-      onTap: onTap,
-      behavior: HitTestBehavior.opaque,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: StudioPalette.of(context).textMuted,
-                fontSize: 10,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 0.8,
-              ),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              value,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: StudioPalette.of(context).textPrimary,
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-void _editProjectName(BuildContext context, WidgetRef ref, String current) {
-  final controller = TextEditingController(text: current);
-  showStudioDialog<void>(
-    context: context,
-    builder: (context) => MuzicianDialog(
-      title: 'Project name',
-      content: TextField(
-        key: const Key('projectNameField'),
-        controller: controller,
-        autofocus: true,
-        style: TextStyle(color: StudioPalette.of(context).textPrimary),
-        decoration: InputDecoration(
-          labelText: 'Name',
-          labelStyle: TextStyle(color: StudioPalette.of(context).textMuted),
-          enabledBorder: OutlineInputBorder(
-            borderSide: BorderSide(
-              color: StudioPalette.of(context).glassBorder,
-            ),
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderSide: BorderSide(color: StudioPalette.of(context).sky),
-          ),
-        ),
-      ),
-      actions: [
-        MuzicianDialogButton('Cancel', onPressed: () => Navigator.pop(context)),
-        MuzicianDialogButton(
-          'Save',
-          emphasis: MuzicianDialogEmphasis.primary,
-          onPressed: () {
-            ref
-                .read(songwriterProvider.notifier)
-                .setProjectName(controller.text);
-            Navigator.pop(context);
-          },
-        ),
-      ],
-    ),
-  );
-}
-
-class _TempoSheet extends StatefulWidget {
-  const _TempoSheet({required this.initial, required this.onChanged});
-  final int initial;
-  final ValueChanged<int> onChanged;
-  @override
-  State<_TempoSheet> createState() => _TempoSheetState();
-}
-
-class _TempoSheetState extends State<_TempoSheet> {
-  late double _bpm = widget.initial.toDouble().clamp(40, 240).toDouble();
-  @override
-  Widget build(BuildContext context) {
+    final tempo = ref.watch(songwriterProvider.select((p) => p.config.tempo));
     return Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text('${_bpm.round()} BPM'),
-          Slider(
-            min: 40,
-            max: 240,
-            value: _bpm.clamp(40, 240).toDouble(),
-            onChanged: (v) => setState(() => _bpm = v),
-            onChangeEnd: (v) => widget.onChanged(v.round()),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _KeySheet extends ConsumerWidget {
-  const _KeySheet({required this.onPick, required this.onClear});
-  final void Function(int root, String scale) onPick;
-  final VoidCallback onClear;
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final spelling = ref.watch(
-      settingsProvider.select((settings) => settings.noteSpelling),
-    );
-    const scales = ['major', 'minor'];
-    return Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          for (final scale in scales) ...[
-            Text(
-              scale.isEmpty
-                  ? scale
-                  : scale[0].toUpperCase() + scale.substring(1),
-              style: TextStyle(
-                color: StudioPalette.of(context).textSecondary,
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                for (var pc = 0; pc < 12; pc++)
-                  _GlassPill(
-                    key: ValueKey('keyPill_${scale}_$pc'),
-                    label: formatRootChoiceLabel(
-                      chromaticNotes[pc],
-                      spelling: spelling,
-                    ),
-                    onTap: () {
-                      onPick(pc, scale);
-                    },
-                  ),
-              ],
-            ),
-            const SizedBox(height: 12),
-          ],
-          _GlassTextButton(
-            label: 'Clear key',
-            onTap: () {
-              onClear();
-            },
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _GlassPill extends StatelessWidget {
-  const _GlassPill({super.key, required this.label, required this.onTap});
-  final String label;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-        decoration: BoxDecoration(
-          color: StudioPalette.of(context).textPrimary.withValues(alpha: 0.04),
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: StudioPalette.of(context).glassBorder),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            color: StudioPalette.of(context).textPrimary,
-            fontSize: 13,
-            fontWeight: FontWeight.w500,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _GlassTextButton extends StatelessWidget {
-  const _GlassTextButton({required this.label, required this.onTap});
-  final String label;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Text(
-        label,
-        style: TextStyle(
-          color: StudioPalette.of(context).textSecondary,
-          fontSize: 14,
-          fontWeight: FontWeight.w600,
-        ),
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+      child: BpmSheet(
+        currentBpm: _dragged ?? tempo,
+        onChangeStart: () => _dragged = tempo,
+        onChanged: (bpm) =>
+            _dragged == null ? _set(bpm) : setState(() => _dragged = bpm),
+        onChangeEnd: () {
+          final bpm = _dragged;
+          setState(() => _dragged = null);
+          if (bpm != null) _set(bpm);
+        },
       ),
     );
   }

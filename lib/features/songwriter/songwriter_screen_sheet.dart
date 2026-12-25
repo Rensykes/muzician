@@ -25,9 +25,9 @@ import 'songwriter_play_along.dart';
 import '../../store/songwriter_practice_store.dart';
 import 'songwriter_flow_preview.dart';
 import '../../store/songwriter_view_store.dart';
-import 'songwriter_add_lane.dart';
 import 'songwriter_section_heading.dart';
 import 'songwriter_section_instance.dart';
+import 'writer_project_gate.dart';
 
 export 'songwriter_bar_actions.dart'
     show BarAction, BarChordLinks, showBarActionSheet;
@@ -62,7 +62,21 @@ class _SongwriterScreenSheetState extends ConsumerState<SongwriterScreenSheet> {
     );
   }
 
-  Future<void> _saveProject(BuildContext ctx) async {
+  /// Versions live in a project: a song without one is offered one first.
+  Future<bool> _ensureProjectForVersions(BuildContext context) =>
+      ensureWriterProject(
+        context,
+        ref,
+        reason: 'Versions are kept inside a project.',
+      );
+
+  Future<void> _openVersions(BuildContext context) async {
+    if (!await _ensureProjectForVersions(context) || !context.mounted) return;
+    _openSaveLoad(context);
+  }
+
+  Future<void> _saveVersion(BuildContext ctx) async {
+    if (!await _ensureProjectForVersions(ctx) || !ctx.mounted) return;
     final projectId = ref.read(saveSystemProvider).selectedProjectId;
     if (projectId == null) return;
     final binding = ref.read(writerSaveBindingProvider)[projectId];
@@ -159,16 +173,14 @@ class _SongwriterScreenSheetState extends ConsumerState<SongwriterScreenSheet> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            KeyedSubtree(
-              key: _coachKeys.header,
-              child: SongwriterHeader(
-                onOpenSaveLoad: () => _openSaveLoad(context),
-                onOpenStructure: () => _openStructure(context),
-                onStartTour: () =>
-                    startCoachTour(context, writerCoachSteps(_coachKeys)),
-                onSave: () => _saveProject(context),
-                onImport: () => showWriterImportFlow(context, ref),
-              ),
+            SongwriterHeader(
+              projectCoachKey: _coachKeys.project,
+              transportCoachKey: _coachKeys.transport,
+              onSaveVersion: () => _saveVersion(context),
+              onOpenVersions: () => _openVersions(context),
+              onReorderSections: () => _openStructure(context),
+              onStartTour: () =>
+                  startCoachTour(context, writerCoachSteps(_coachKeys)),
             ),
             if (reconciliationConflicts.isNotEmpty && selectedProjectId != null)
               MaterialBanner(
@@ -236,48 +248,6 @@ class _SongwriterScreenSheetState extends ConsumerState<SongwriterScreenSheet> {
                             onImport: () => showWriterImportFlow(context, ref),
                             onAddSection: () =>
                                 notifier.addSection(label: null, lengthBars: 8),
-                          ),
-                        if (project.sections.length > 1 && !flow)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 8),
-                            child: Wrap(
-                              children: [
-                                TextButton.icon(
-                                  key: const Key('writerCollapseAllSections'),
-                                  style: TextButton.styleFrom(
-                                    minimumSize: const Size(44, 44),
-                                    foregroundColor: StudioPalette.of(context)
-                                        .textSecondary,
-                                  ),
-                                  icon: const Icon(Icons.unfold_less, size: 18),
-                                  label: const Text('Collapse all'),
-                                  onPressed: () => ref
-                                      .read(
-                                        writerCollapsedSectionsProvider
-                                            .notifier,
-                                      )
-                                      .collapseAll(
-                                        project.sections.map((s) => s.id),
-                                      ),
-                                ),
-                                TextButton.icon(
-                                  key: const Key('writerExpandAllSections'),
-                                  style: TextButton.styleFrom(
-                                    minimumSize: const Size(44, 44),
-                                    foregroundColor: StudioPalette.of(context)
-                                        .textSecondary,
-                                  ),
-                                  icon: const Icon(Icons.unfold_more, size: 18),
-                                  label: const Text('Expand all'),
-                                  onPressed: () => ref
-                                      .read(
-                                        writerCollapsedSectionsProvider
-                                            .notifier,
-                                      )
-                                      .expandAll(),
-                                ),
-                              ],
-                            ),
                           ),
                         if (twoColumns)
                           // Wide layout: sections flow in two columns.
@@ -426,7 +396,7 @@ class _SectionSheet extends ConsumerWidget {
                   '${section.lengthBars} bars'
                   '${section.repeat > 1 ? ' ×${section.repeat}' : ''}'
                   ' · ${section.lanes.length} '
-                  '${section.lanes.length == 1 ? 'lane' : 'lanes'}'
+                  '${section.lanes.length == 1 ? 'track' : 'tracks'}'
                   ' — tap to expand',
                   style: TextStyle(
                     color: StudioPalette.of(context).textMuted,
@@ -465,12 +435,6 @@ class _SectionSheet extends ConsumerWidget {
                 label: 'Harmony',
               ),
             ),
-          ),
-        if (harmonyLanes.isEmpty && !flow)
-          TextButton.icon(
-            icon: const Icon(Icons.add),
-            label: const Text('Add Harmony'),
-            onPressed: () => addHarmonyLane(context, ref, sectionId),
           ),
         // Save-lane blocks are rendered inline on the bar grid (badge over a
         // chord, or a standalone save cell), so no separate lane summary here.

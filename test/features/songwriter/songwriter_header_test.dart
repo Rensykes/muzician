@@ -11,7 +11,9 @@ void main() {
   testWidgets('tempo chip shows the project tempo', (tester) async {
     final container = ProviderContainer();
     addTearDown(container.dispose);
-    container.read(songwriterProvider.notifier).setTempo(132);
+    container.read(songwriterProvider.notifier)
+      ..addSection(label: 'Verse', lengthBars: 4)
+      ..setTempo(132);
 
     await tester.pumpWidget(
       UncontrolledProviderScope(
@@ -22,6 +24,6 @@ void main() {
     // Flush the debounce timer from setTempo before pumpAndSettle.
     await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
-    expect(find.text('132'), findsOneWidget);
+    expect(find.text('132 BPM'), findsOneWidget);
   });
 }

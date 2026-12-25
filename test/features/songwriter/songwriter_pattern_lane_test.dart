@@ -28,6 +28,7 @@ import 'package:muzician/store/songwriter_store.dart';
 import 'package:muzician/theme/studio_theme.dart';
 
 import '../../support/writer_tracks.dart';
+import '../../support/writer_actions.dart';
 
 Future<
   ({
@@ -2605,10 +2606,7 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 600));
 
-    await tester.tap(find.byKey(Key('sheetSectionMenu_${section.id}')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('addMelodyLaneSheetAction')));
-    await tester.pumpAndSettle();
+    await addTrack(tester, section.id, 'addMelodyLaneSheetAction_piano');
 
     final lane = writer.state.sections.single.lanes.singleWhere(
       (candidate) => candidate.kind == SongLaneKind.melody,
@@ -2786,7 +2784,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('section menu creates an editable melody pattern lane', (
+  testWidgets('Add track creates an editable melody pattern lane', (
     tester,
   ) async {
     final container = ProviderContainer();
@@ -2802,10 +2800,7 @@ void main() {
       ),
     );
     await tester.pump(const Duration(milliseconds: 600));
-    await tester.tap(find.byKey(Key('sheetSectionMenu_${section.id}')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('addMelodyLaneSheetAction')));
-    await tester.pumpAndSettle();
+    await addTrack(tester, section.id, 'addMelodyLaneSheetAction_piano');
 
     final project = container.read(songwriterProvider);
     final lane = project.sections.single.lanes.singleWhere(
@@ -2827,76 +2822,6 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('saveWriterMelodyPattern')), findsOneWidget);
-  });
-
-  testWidgets('section menu hides guitar strum without a Fretboard lane', (
-    tester,
-  ) async {
-    final container = ProviderContainer();
-    addTearDown(container.dispose);
-    final notifier = container.read(songwriterProvider.notifier);
-    notifier.addSection(label: 'Verse', lengthBars: 4);
-    final section = container.read(songwriterProvider).sections.single;
-    final harmonyLane = section.lanes.single;
-    notifier.setHarmonyLaneInstrument(
-      sectionId: section.id,
-      laneId: harmonyLane.id,
-      instrument: HarmonyLaneInstrument.piano,
-    );
-
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: const MaterialApp(home: Scaffold(body: SongwriterScreenSheet())),
-      ),
-    );
-    await tester.pump(const Duration(milliseconds: 600));
-    await tester.tap(find.byKey(Key('sheetSectionMenu_${section.id}')));
-    await tester.pumpAndSettle();
-
-    expect(
-      find.byKey(const Key('addGuitarStrumLaneSheetAction')),
-      findsNothing,
-    );
-    expect(container.read(songwriterProvider).guitarStrumPatterns, isEmpty);
-  });
-
-  testWidgets('stale guitar strum menu action creates no orphan pattern', (
-    tester,
-  ) async {
-    final container = ProviderContainer();
-    addTearDown(container.dispose);
-    final notifier = container.read(songwriterProvider.notifier);
-    notifier.addSection(label: 'Verse', lengthBars: 4);
-    final section = container.read(songwriterProvider).sections.single;
-    final harmonyLane = section.lanes.single;
-
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: const MaterialApp(home: Scaffold(body: SongwriterScreenSheet())),
-      ),
-    );
-    await tester.pump(const Duration(milliseconds: 600));
-    await tester.tap(find.byKey(Key('sheetSectionMenu_${section.id}')));
-    await tester.pumpAndSettle();
-    expect(
-      find.byKey(const Key('addGuitarStrumLaneSheetAction')),
-      findsOneWidget,
-    );
-
-    notifier.removeLane(sectionId: section.id, laneId: harmonyLane.id);
-    await tester.tap(find.byKey(const Key('addGuitarStrumLaneSheetAction')));
-    await tester.pumpAndSettle();
-
-    final updatedSection = container.read(songwriterProvider).sections.single;
-    expect(
-      updatedSection.lanes.where(
-        (lane) => lane.kind == SongLaneKind.guitarStrum,
-      ),
-      isEmpty,
-    );
-    expect(container.read(songwriterProvider).guitarStrumPatterns, isEmpty);
   });
 
   testWidgets(
@@ -2978,61 +2903,6 @@ void main() {
         thirdHarmonyId,
       );
       expect(secondHarmonyId, isNot(thirdHarmonyId));
-    },
-  );
-
-  testWidgets(
-    'stale Add guitar strum action creates no pattern after source is occupied',
-    (tester) async {
-      final container = ProviderContainer();
-      addTearDown(container.dispose);
-      final notifier = container.read(songwriterProvider.notifier);
-      notifier.addSection(label: 'Verse', lengthBars: 4);
-      final section = container.read(songwriterProvider).sections.single;
-      final sourceId = section.lanes.single.id;
-      notifier.setHarmonyLaneInstrument(
-        sectionId: section.id,
-        laneId: sourceId,
-        instrument: HarmonyLaneInstrument.fretboard,
-      );
-
-      await tester.pumpWidget(
-        UncontrolledProviderScope(
-          container: container,
-          child: const MaterialApp(
-            home: Scaffold(body: SongwriterScreenSheet()),
-          ),
-        ),
-      );
-      await tester.pump(const Duration(milliseconds: 600));
-      await tester.tap(find.byKey(Key('sheetSectionMenu_${section.id}')));
-      await tester.pumpAndSettle();
-      final staleAction = find.byKey(
-        const Key('addGuitarStrumLaneSheetAction'),
-      );
-      expect(staleAction, findsOneWidget);
-
-      final existingStrumId = notifier.addLane(
-        sectionId: section.id,
-        kind: SongLaneKind.guitarStrum,
-      );
-      notifier.setLaneAnchorLane(
-        sectionId: section.id,
-        laneId: existingStrumId,
-        harmonyLaneId: sourceId,
-      );
-      await tester.pump();
-      await tester.tap(staleAction);
-      await tester.pumpAndSettle();
-
-      final updatedSection = container.read(songwriterProvider).sections.single;
-      expect(
-        updatedSection.lanes.where(
-          (lane) => lane.kind == SongLaneKind.guitarStrum,
-        ),
-        hasLength(1),
-      );
-      expect(container.read(songwriterProvider).guitarStrumPatterns, isEmpty);
     },
   );
 

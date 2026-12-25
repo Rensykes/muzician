@@ -118,11 +118,7 @@ class SectionInstance extends ConsumerWidget {
         for (final track in sectionTracks(section, defaultInstrument).where(
           (track) => track.kind != SongLaneKind.harmony,
         )) ...[gap, _track(ref, track)],
-        SectionFooter(
-          section: section,
-          instanceIndex: instanceIndex,
-          hasHarmonyRow: harmonyLanes.isNotEmpty,
-        ),
+        SectionFooter(section: section, instanceIndex: instanceIndex),
       ],
     );
     return _KeepWhileCovered(child: content);

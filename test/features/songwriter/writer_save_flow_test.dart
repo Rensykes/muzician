@@ -13,6 +13,8 @@ import 'package:muzician/store/save_system_store.dart';
 import 'package:muzician/store/songwriter_store.dart';
 import 'package:muzician/store/writer_save_binding_store.dart';
 
+import '../../support/writer_actions.dart';
+
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues(<String, Object>{}));
 
@@ -40,14 +42,13 @@ void main() {
     await tester.pump();
   }
 
-  testWidgets('badge shows when dirty and overwrite updates the bound save', (
+  testWidgets('status says Edited and overwrite updates the bound save', (
     tester,
   ) async {
     final (c, _, saveId) = seedDirtyBound();
     await pump(tester, c);
-    expect(find.byKey(const Key('writerUnsavedBadge')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('writerSaveButton')));
-    await tester.pumpAndSettle();
+    expect(find.text('Edited'), findsOneWidget);
+    await tapWriterMenu(tester, 'save_version');
     await tester.tap(find.byKey(const Key('writerSaveOverwrite')));
     await tester.pumpAndSettle();
     final entry = c
@@ -56,6 +57,8 @@ void main() {
         .firstWhere((s) => s.id == saveId);
     expect((entry.snapshot as SongwriterProjectSnapshot).config.tempo, 200);
     expect(c.read(writerDirtyProvider), false);
+    expect(find.text('Saved'), findsWidgets);
+    expect(find.text('Edited'), findsNothing);
   });
 
   testWidgets('overwrite rebases the loaded named Song version', (
@@ -79,8 +82,7 @@ void main() {
     expect(c.read(writerDirtyProvider), true);
 
     await pump(tester, c);
-    await tester.tap(find.byKey(const Key('writerSaveButton')));
-    await tester.pumpAndSettle();
+    await tapWriterMenu(tester, 'save_version');
     await tester.tap(find.byKey(const Key('writerSaveOverwrite')));
     await tester.pumpAndSettle();
 
@@ -102,8 +104,7 @@ void main() {
   ) async {
     final (c, pid, _) = seedDirtyBound();
     await pump(tester, c);
-    await tester.tap(find.byKey(const Key('writerSaveButton')));
-    await tester.pumpAndSettle();
+    await tapWriterMenu(tester, 'save_version');
     await tester.tap(find.byKey(const Key('writerSaveAlwaysCheckbox')));
     await tester.pump();
     await tester.tap(find.byKey(const Key('writerSaveOverwrite')));
@@ -111,20 +112,19 @@ void main() {
     expect(c.read(writerSaveBindingProvider)[pid]!.alwaysOverwrite, true);
     c.read(songwriterProvider.notifier).setTempo(150);
     await tester.pump();
-    await tester.tap(find.byKey(const Key('writerSaveButton')));
-    await tester.pumpAndSettle();
+    await tapWriterMenu(tester, 'save_version');
     expect(find.byKey(const Key('writerSaveOverwrite')), findsNothing);
     expect(c.read(writerDirtyProvider), false);
   });
 
-  testWidgets('no badge when project is clean', (tester) async {
+  testWidgets('no status for an empty song without versions', (tester) async {
     final c = ProviderContainer();
     addTearDown(c.dispose);
     final ss = c.read(saveSystemProvider.notifier);
     final pid = ss.createProject('Proj', const ProjectConfig())!;
     ss.selectProject(pid);
     await pump(tester, c);
-    expect(find.byKey(const Key('writerUnsavedBadge')), findsNothing);
+    expect(find.byKey(const Key('writerVersionStatus')), findsNothing);
   });
 
   testWidgets('unbound dirty project opens the Save/Load panel on save', (
@@ -138,8 +138,7 @@ void main() {
     c.read(songwriterProvider.notifier).addSection(label: 'V', lengthBars: 4);
     await pump(tester, c);
     // Dirty + unbound → no choice dialog, opens the Save/Load sheet instead.
-    await tester.tap(find.byKey(const Key('writerSaveButton')));
-    await tester.pumpAndSettle();
+    await tapWriterMenu(tester, 'save_version');
     expect(find.byKey(const Key('writerSaveOverwrite')), findsNothing);
     expect(find.textContaining('Writer saves'), findsOneWidget);
   });
@@ -148,8 +147,7 @@ void main() {
     final semantics = tester.ensureSemantics();
     final (c, _, _) = seedDirtyBound();
     await pump(tester, c);
-    await tester.tap(find.byKey(const Key('writerSaveButton')));
-    await tester.pumpAndSettle();
+    await tapWriterMenu(tester, 'save_version');
     await tester.tap(find.byKey(const Key('writerSaveAsNew')));
     await tester.pumpAndSettle();
     expect(find.textContaining('Writer saves'), findsOneWidget);
