@@ -74,6 +74,41 @@ The Library is one sheet for every kind of save. Saves are listed at once under 
 
 Shared controls: project/title header, opaque workspace panel, labelled primary/secondary action, inspector tabs, section heading and theme-aware modal helper. Create only components actually reused. Modal sheets scroll, have a named title and close action, preserve context and can be dismissed without applying unrelated changes. Do not present a decorative handle as a promise of multiple drag detents unless implemented.
 
+### Actions, menus and sheets
+
+New and reworked surfaces follow this grammar; older menus move to it as they are reworked.
+
+- **Pick the surface by the job.** A direct control for what is used several times a session. A popup only to choose a value, with the current one checked. A sheet for the actions of an object. A dialog for text, confirmations and explained refusals. Full screen for editors.
+- **Overflow** is always `Icons.more_horiz`, right of the object's name. It opens a sheet titled with that name and reads "Actions for <name>".
+- **Order in a sheet:** up to three frequent actions as buttons; properties with their current value at the end of the row; arranging (move, split, merge); a divider; deletion.
+- **Deletion** is last, red and always called **Delete**. When undo covers it, it happens at once with an **Undo** notice. When undo does not (projects, saves, folders, versions), a confirmation counts what will be lost.
+- **One home.** An action lives in one menu and at most one visible shortcut. Undo, Redo, Play and Play along are buttons only.
+- **Actions do not disappear.** An unavailable one stays, dimmed, and says why ("Needs 2 bars or more").
+- **Tapping a name** opens or folds; it does not rename. **Rename…** is a row in the sheet.
+- **An ellipsis** ends a label when another step follows.
+- **Every sheet** has a title and a close button.
+- **One icon, one meaning** (table below).
+- **No gesture is the only way.** A long press is only ever a shortcut.
+
+Words: *Project* (the container), *Section*, *Track* (called lane in the code), its kinds *Chords*, *Notes*, *Drums* and *Audio*, *Rhythm* (how a chord track is played), *Block* (content placed in a track), *Version* (a named Writer save), *Library* (saved ideas), *Voicing*, *Import* (files only).
+
+| Meaning | Icon |
+|---|---|
+| Writer tab | `article_outlined` |
+| Rename | `edit_outlined` |
+| App Settings | `settings_outlined` |
+| Instrument setup, Project settings | `tune_rounded` |
+| Mixer | `equalizer` |
+| Versions | `history` |
+| Library | `library_music_outlined` |
+| Played on guitar, chords or notes | `grid_on_rounded`, as the Fretboard tab |
+| Played on piano, chords or notes | `piano_outlined`, as the Piano tab |
+| Drum kit, Audio | `graphic_eq`, `mic` |
+| The *Notes* kind when adding a track | `music_note_outlined` |
+| Rhythm | `swap_vert_rounded` |
+
+`showActionSheet` (`lib/ui/action_sheet.dart`) draws the sheet: title, optional subtitle, buttons, then groups of rows with an optional value, an in-place switch or the reason they are off. It puts destructive rows last by itself and has no variant for hosts without a Studio theme.
+
 ## Fretboard and Piano
 
 Order: project/title → compact labeled Input/View menus → playable canvas → single selection disclosure → inspector. Input (Free/Chord) and View (Full/Solo) use neutral controls with 44px minimum touch targets and explanatory menu choices. Selection opens one live-theme action sheet for exact notes, Save idea and Add to Writer; do not repeat summaries or actions in inspector tabs. The disclosure remains available with the inspector collapsed. Default inspector Voicings; tabs Notes / Voicings / Setup. Allow collapse and reopen without clearing selection or recreating panels. Notes contains full detection; Voicings provides From notes / By chord search with native diagrams in a horizontal carousel; Setup exposes native controls. Distinguish captured search criteria from the applied selection with an Applied label/check. Applying a result must not change criteria, result order or carousel offset. Manual note edits refresh the note query; Use current notes is the explicit refresh action. Root/quality controls must remain readable in a narrow inspector and reflow where needed. Scale and library remain explicitly reachable without duplicate state or dead controls.

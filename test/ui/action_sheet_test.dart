@@ -1,0 +1,308 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:muzician/models/app_theme_variant.dart';
+import 'package:muzician/theme/studio_theme.dart';
+import 'package:muzician/ui/action_sheet.dart';
+
+Future<void> _open(
+  WidgetTester tester, {
+  Size size = const Size(390, 844),
+  double textScale = 1,
+  AppThemeVariant variant = AppThemeVariant.flowMint,
+  String title = 'Verse',
+  String? subtitle,
+  List<SheetAction> primary = const [],
+  Widget Function(void Function(VoidCallback) run)? detail,
+  List<SheetActionGroup> groups = const [],
+}) async {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1;
+  tester.platformDispatcher.textScaleFactorTestValue = textScale;
+  addTearDown(tester.view.reset);
+  addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+  await tester.pumpWidget(
+    StudioThemeSource(
+      variant: variant,
+      child: MaterialApp(
+        theme: StudioTheme.data(variant),
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showActionSheet(
+                context: context,
+                title: title,
+                subtitle: subtitle,
+                primary: primary,
+                detail: detail,
+                groups: groups,
+              ),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.tap(find.text('open'));
+  await tester.pumpAndSettle();
+}
+
+SheetAction _row(
+  String label, {
+  VoidCallback? onTap,
+  IconData? icon = Icons.edit_outlined,
+  String? value,
+  String? disabledReason,
+  bool destructive = false,
+}) => SheetAction(
+  key: Key(label),
+  label: label,
+  icon: icon,
+  value: value,
+  disabledReason: disabledReason,
+  destructive: destructive,
+  onTap: onTap ?? () {},
+);
+
+/// The labels in [labels] from top to bottom as drawn.
+List<String> _drawnOrder(WidgetTester tester, List<String> labels) =>
+    [...labels]..sort(
+      (a, b) => tester
+          .getTopLeft(find.text(a))
+          .dy
+          .compareTo(tester.getTopLeft(find.text(b)).dy),
+    );
+
+void main() {
+  testWidgets('draws subtitle, buttons, detail, then the groups in order', (
+    tester,
+  ) async {
+    await _open(
+      tester,
+      subtitle: '8 bars',
+      primary: [_row('Play from here')],
+      detail: (_) => const Text('Detail'),
+      groups: [
+        SheetActionGroup([_row('Rename…')]),
+        SheetActionGroup([
+          _row('Move up'),
+          _row('Move down'),
+        ], title: 'Arrange'),
+      ],
+    );
+
+    const order = [
+      'Verse',
+      '8 bars',
+      'Play from here',
+      'Detail',
+      'Rename…',
+      'Arrange',
+      'Move up',
+      'Move down',
+    ];
+    expect(_drawnOrder(tester, order.reversed.toList()), order);
+    expect(find.byType(OutlinedButton), findsOneWidget);
+    expect(find.byType(Divider), findsOneWidget);
+  });
+
+  testWidgets('a row, a button and the detail close the sheet, then run', (
+    tester,
+  ) async {
+    for (final label in ['Rename…', 'Play', 'Detail']) {
+      final ran = <String>[];
+      await _open(
+        tester,
+        primary: [_row('Play', onTap: () => ran.add('Play'))],
+        detail: (run) => TextButton(
+          onPressed: () => run(() => ran.add('Detail')),
+          child: const Text('Detail'),
+        ),
+        groups: [
+          SheetActionGroup([_row('Rename…', onTap: () => ran.add('Rename…'))]),
+        ],
+      );
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+      expect(ran, [label]);
+      expect(find.text('Verse'), findsNothing);
+    }
+  });
+
+  testWidgets('the close button runs nothing', (tester) async {
+    var ran = false;
+    await _open(
+      tester,
+      groups: [
+        SheetActionGroup([_row('Rename…', onTap: () => ran = true)]),
+      ],
+    );
+    await tester.tap(find.byIcon(Icons.close_rounded));
+    await tester.pumpAndSettle();
+    expect(find.text('Verse'), findsNothing);
+    expect(ran, isFalse);
+  });
+
+  testWidgets('a disabled action stays, says why and does not run', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    var ran = false;
+    await _open(
+      tester,
+      primary: [
+        _row(
+          'Play',
+          disabledReason: 'Nothing to play',
+          onTap: () => ran = true,
+        ),
+      ],
+      groups: [
+        SheetActionGroup([
+          _row(
+            'Move bars…',
+            disabledReason: 'Needs 2 bars or more',
+            onTap: () => ran = true,
+          ),
+        ]),
+      ],
+    );
+
+    expect(find.text('Needs 2 bars or more'), findsOneWidget);
+    expect(find.text('Play: Nothing to play'), findsOneWidget);
+    expect(
+      tester.getSemantics(find.byKey(const Key('Move bars…'))),
+      isSemantics(
+        label: 'Move bars…\nNeeds 2 bars or more',
+        hasEnabledState: true,
+        isEnabled: false,
+      ),
+    );
+    await tester.tap(find.text('Move bars…'), warnIfMissed: false);
+    await tester.tap(find.text('Play'), warnIfMissed: false);
+    await tester.pumpAndSettle();
+    expect(ran, isFalse);
+    expect(find.text('Verse'), findsOneWidget);
+    semantics.dispose();
+  });
+
+  testWidgets('destructive rows come last, in red, in a group of their own', (
+    tester,
+  ) async {
+    await _open(
+      tester,
+      groups: [
+        SheetActionGroup([_row('Delete', destructive: true), _row('Rename…')]),
+        SheetActionGroup([_row('Move up')]),
+      ],
+    );
+    expect(_drawnOrder(tester, ['Delete', 'Move up', 'Rename…']), [
+      'Rename…',
+      'Move up',
+      'Delete',
+    ]);
+    expect(find.byType(Divider), findsNWidgets(2));
+    final palette = StudioPalette.of(tester.element(find.text('Delete')));
+    expect(tester.widget<Text>(find.text('Delete')).style!.color, palette.red);
+    expect(
+      tester.widget<Text>(find.text('Rename…')).style!.color,
+      palette.textPrimary,
+    );
+  });
+
+  testWidgets('a single group keeps its destructive row without a divider', (
+    tester,
+  ) async {
+    await _open(
+      tester,
+      groups: [
+        SheetActionGroup([_row('Remove', destructive: true), _row('Merge')]),
+      ],
+    );
+    expect(_drawnOrder(tester, ['Remove', 'Merge']), ['Merge', 'Remove']);
+    expect(find.byType(Divider), findsNothing);
+  });
+
+  testWidgets('a switch flips in place', (tester) async {
+    final changes = <bool>[];
+    await _open(
+      tester,
+      groups: [
+        SheetActionGroup([
+          SheetAction.toggle(
+            label: 'Metronome',
+            icon: Icons.music_note_outlined,
+            value: false,
+            onChanged: changes.add,
+          ),
+        ]),
+      ],
+    );
+    await tester.tap(find.text('Metronome'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
+    await tester.tap(find.byType(Switch));
+    await tester.pumpAndSettle();
+    expect(changes, [true, false]);
+    expect(find.text('Verse'), findsOneWidget);
+  });
+
+  for (final variant in AppThemeVariant.values) {
+    testWidgets('fits 320px at 1.5 text scale (${variant.name})', (
+      tester,
+    ) async {
+      var deleted = false;
+      await _open(
+        tester,
+        size: const Size(320, 568),
+        textScale: 1.5,
+        variant: variant,
+        title: 'A section with quite a long name',
+        subtitle: '32 bars · ×1 · 5 tracks',
+        primary: [
+          _row('Play from here'),
+          _row('Preview on Fretboard', disabledReason: 'No voicing yet'),
+        ],
+        groups: [
+          SheetActionGroup([
+            _row('Sound', value: 'Distorted electric guitar', icon: null),
+            SheetAction.toggle(
+              label: 'Metronome while recording',
+              value: true,
+              onChanged: (_) {},
+            ),
+          ]),
+          SheetActionGroup([
+            _row(
+              'Merge with next section…',
+              disabledReason: 'No section after',
+            ),
+          ], title: 'Arrange'),
+          SheetActionGroup([
+            _row(
+              'Delete section',
+              destructive: true,
+              onTap: () => deleted = true,
+            ),
+          ]),
+        ],
+      );
+      expect(tester.takeException(), isNull);
+      final name = tester.getRect(find.text('Sound'));
+      final value = tester.getRect(find.text('Distorted electric guitar'));
+      expect(name.overlaps(value), isFalse);
+      expect(value.right, lessThanOrEqualTo(320));
+
+      await tester.ensureVisible(find.text('Delete section'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.getSize(find.byKey(const Key('Delete section'))).height,
+        greaterThanOrEqualTo(44),
+      );
+      await tester.tap(find.text('Delete section'));
+      await tester.pumpAndSettle();
+      expect(deleted, isTrue);
+      expect(tester.takeException(), isNull);
+    });
+  }
+}

@@ -90,7 +90,7 @@ Long-pressing a bar still removes it, with undo.
 **Code:** `lib/schema/rules/songwriter_chord_preview_rules.dart` (which shapes,
 in which order) and `lib/features/songwriter/songwriter_chord_preview.dart`
 (the dialog), opened from `_previewChord` in
-`lib/features/songwriter/songwriter_screen_sheet.dart`.
+`lib/features/songwriter/songwriter_harmony_lane_row.dart`.
 
 ### Split a bar into several chords
 
@@ -140,9 +140,9 @@ time signature, each drawn as a small bar of parts as wide as they last — in
 **Code:** `barSplitPatterns` in
 `lib/schema/rules/songwriter_bar_split_rules.dart`, `splitHarmonyBar`,
 `updateHarmonySegment` and `mergeHarmonyBar` in
-`lib/store/songwriter_store.dart`, and the sheet in
-`lib/features/songwriter/songwriter_screen_sheet.dart` (`_splitBar`,
-`_SplitPatternPicker`).
+`lib/store/songwriter_store.dart`, and the sheet: `_splitBar` in
+`lib/features/songwriter/songwriter_harmony_lane_row.dart`, `SplitPatternPicker` in
+`lib/features/songwriter/songwriter_bar_actions.dart`.
 
 ### Import a muzician-exchange file
 
