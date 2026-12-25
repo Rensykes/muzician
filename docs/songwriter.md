@@ -850,7 +850,9 @@ Provider: `songwriterProvider` (`NotifierProvider<SongwriterNotifier, Songwriter
 | Method | Description |
 |---|---|
 | `newProject()` | Reset the active project's Writer session. Writer's **New project** action creates a separate Save System project and uses the protected project-switch flow described above. |
-| `setKey(root, scaleName)` / `setTempo(tempo)` | Config edits; `setKey` recomputes harmony-lane Roman numerals. |
+| `setTempo(tempo)` / `setMeter(beatsPerBar, beatUnit)` | Set the Writer's value, then the selected project's `ProjectConfig`; local without a real project. A new meter refits split bars and clears undo history. |
+| `setKey(root, scaleName)` | The Writer's own key, without a real project; recomputes harmony-lane Roman numerals. A project's key changes through its confirmation dialog. |
+| `setProjectName(name)` | Renames the Writer project and its folder; a name the folder refuses changes neither. |
 | `addSection` / `addLane` / `addSaveBlock` / `addHarmonyBlock` / `removeBlock` | CRUD; block adds that overlap are ignored. |
 | `addMelodyPattern` / `addGuitarStrumPattern`, their block adders and update methods | Create and edit named melody patterns and strum patterns. Melody `lengthTicks` is normalized to whole bars on save; placement validation uses the last-note bar for normalized melodies and the rounded-up stored length for legacy non-bar-aligned patterns until their next save. |
 | `setBlockPlacement(...)` | Move or resize while preserving pattern content; Melody validation also protects expanded repeat occupancy and existing repeat origins. |
@@ -900,8 +902,16 @@ patterns and audio references. Text dialogs apply once when saved, confirmed
 pickers and other dialogs commit once, and canceling discards a text draft;
 drag and slider gestures commit once on release. A new edit after Undo clears
 Redo. Switching projects, choosing
-**New Writer Project**, or loading a named save/snapshot clears both history
-branches. Deleted Writer audio blocks leave their source files in the local
+**New Writer Project**, loading a named save/snapshot, or changing the meter
+(which refits the parts of split bars) clears both history branches.
+
+The project's name, key, tempo and meter are not undo steps. Undo and Redo
+bring back sections and content under the current values: Roman numerals are
+recomputed when the key differs from the snapshot's, and stretched audio clips
+are rendered again when the tempo does. Changing the name, key or tempo keeps
+both history branches.
+
+Deleted Writer audio blocks leave their source files in the local
 repository so undo can restore their references. Delete snackbars call the same
 history Undo command and close if a later edit changes the history revision.
 
@@ -960,8 +970,13 @@ Loading a version or adding a block closes it and shows the result in Writer.
 ## Project Config
 
 Writer uses `SaveSystemState.selectedProjectId` instead of the old
-folder-name convention. When a real project is selected (kind `project`),
-tempo is edited through the project config sheet. The key chip opens a
+folder-name convention. A real project (kind `project`) owns its name, key,
+tempo and meter; the Writer holds a copy. Renaming in the Writer or in the
+project config sheet changes both. The tempo set from the Writer's BPM control
+or in the config sheet is stored in the project, so it survives a restart and
+reaches the Piano Roll; unlike the sheet's **Apply**, the BPM control does not
+retime saved Piano Roll ideas. Without a real project the tempo stays local to
+the Writer. The key chip opens a
 project-key picker; setting, changing, or clearing tonic and scale/mode asks
 for confirmation before updating the project. Fretboard and Piano use the
 same confirmed project-key workflow. Cancel leaves the project unchanged,
@@ -970,13 +985,14 @@ Instrument handoff asks the user to select a real project if
 there is no project selected or Dump is active.
 
 `projectConfigSyncProvider` (`lib/store/project_config_sync.dart`) pushes the
-active project's tempo, meter, and key into the Writer store whenever a project
-is selected or its config changes. Changed master config clears stale local undo
-history; an equal sync keeps current history. Key sync also recomputes Writer
+active project's name, tempo, meter, and key into the Writer store whenever a
+project is selected or changes. The project wins over a draft that disagrees.
+Only a changed meter clears undo history. Key sync also recomputes Writer
 Roman numerals. Project key is authoritative when loading an instrument Save,
 including Piano Roll; the Save's embedded scale does not replace it. Dump and
 no-project scale choices remain local. A named Writer version load keeps the
-active project config after showing any differences from that version. When loading a project that has no session yet,
+active project name and config after showing any config differences from that
+version. When loading a project that has no session yet,
 `_defaultFor` seeds a new `SongwriterProjectSnapshot` from the project folder's
 `ProjectConfig` (name, tempo, beatsPerBar, beatUnit, keyRoot, keyScaleName).
 

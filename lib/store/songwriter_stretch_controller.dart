@@ -104,20 +104,26 @@ final songwriterStretchControllerProvider =
       (ref) => SongwriterStretchController(ref),
     );
 
-/// Watches the project tempo and re-renders every stretch clip when it changes.
+/// Watches the project tempo and re-renders every stretch clip when it changes,
+/// or when Undo/Redo brings back clips rendered at another tempo.
 /// Mount once (read it from the songwriter screen) so the listener stays alive
 /// while the tab is open.
 final songwriterStretchTempoWatcherProvider = Provider<void>((ref) {
-  ref.listen<int>(songwriterProvider.select((p) => p.config.tempo), (
-    prev,
-    next,
-  ) {
-    if (prev == null || prev == next) return;
+  void rerenderAll() {
     final controller = ref.read(songwriterStretchControllerProvider);
     for (final clip in ref.read(songwriterProvider).audioClips) {
       if (clip.fitMode == AudioFitMode.stretch) {
         controller.rerender(clip.id);
       }
     }
+  }
+
+  ref.listen<int>(songwriterProvider.select((p) => p.config.tempo), (
+    prev,
+    next,
+  ) {
+    if (prev == null || prev == next) return;
+    rerenderAll();
   });
+  ref.listen<int>(songwriterStretchRetimeProvider, (_, _) => rerenderAll());
 });

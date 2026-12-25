@@ -44,7 +44,11 @@ void main() {
     final container = ProviderContainer();
     addTearDown(container.dispose);
     final notifier = container.read(songwriterProvider.notifier);
-    final initialTempo = container.read(songwriterProvider).config.tempo;
+    List<String?> sectionLabels() => [
+      for (final section in container.read(songwriterProvider).sections)
+        section.label,
+    ];
+    final initialSections = sectionLabels();
 
     await tester.pumpWidget(
       UncontrolledProviderScope(
@@ -90,8 +94,7 @@ void main() {
     await tester.tap(find.byIcon(Icons.close_rounded));
     await tester.pumpAndSettle();
 
-    final editedTempo = initialTempo == 121 ? 122 : 121;
-    notifier.setTempo(editedTempo);
+    notifier.addSection(label: 'Bridge', lengthBars: 4);
     await tester.pump(const Duration(milliseconds: 600));
     await tester.pumpAndSettle();
     expect(notifier.canUndo, isTrue);
@@ -104,7 +107,7 @@ void main() {
     expectVisibleFocus('Undo');
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
-    expect(container.read(songwriterProvider).config.tempo, initialTempo);
+    expect(sectionLabels(), initialSections);
     expect(notifier.canRedo, isTrue);
 
     await openMenu();
@@ -114,12 +117,12 @@ void main() {
     expectVisibleFocus('Redo');
     await tester.sendKeyEvent(LogicalKeyboardKey.space);
     await tester.pumpAndSettle();
-    expect(container.read(songwriterProvider).config.tempo, editedTempo);
+    expect(sectionLabels(), [...initialSections, 'Bridge']);
 
     await openMenu();
     await tester.tap(find.byKey(const Key('writerMenuTile_undo')));
     await tester.pumpAndSettle();
-    expect(container.read(songwriterProvider).config.tempo, initialTempo);
+    expect(sectionLabels(), initialSections);
   });
 
   testWidgets(

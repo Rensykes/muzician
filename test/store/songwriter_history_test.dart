@@ -3,6 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:muzician/models/project_config.dart';
 import 'package:muzician/models/arrangement_content.dart';
 import 'package:muzician/models/songwriter.dart';
+import 'package:muzician/schema/rules/songwriter_rules.dart'
+    show makeHarmonyBlock;
 import 'package:muzician/store/save_system_store.dart';
 import 'package:muzician/store/songwriter_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -125,6 +127,69 @@ void main() {
     );
   });
 
+  test('Undo and Redo keep the current tempo, key and name', () {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final notifier = container.read(songwriterProvider.notifier);
+    notifier.addSection(label: 'Verse', lengthBars: 4);
+    final section = container.read(songwriterProvider).sections.single;
+    notifier.addHarmonyBlock(
+      sectionId: section.id,
+      laneId: section.lanes.single.id,
+      block: makeHarmonyBlock(
+        startBar: 0,
+        spanBars: 1,
+        chordSymbol: 'C',
+        chordQuality: '',
+        chordRootPc: 0,
+        chordNotes: const ['C', 'E', 'G'],
+        romanNumeral: 'I',
+      ),
+    );
+    notifier.renameSection(section.id, 'Chorus');
+    final steps = notifier.undoCount;
+
+    notifier.setTempo(159);
+    notifier.setKey(7, 'major');
+    notifier.setProjectName('Song B');
+    expect(notifier.undoCount, steps, reason: 'properties are not undo steps');
+
+    void expectProperties() {
+      final project = container.read(songwriterProvider);
+      expect(project.config.tempo, 159);
+      expect(project.config.keyRoot, 7);
+      expect(project.name, 'Song B');
+      expect(
+        project.sections.single.lanes.single.blocks.single.romanNumeral,
+        'IV',
+        reason: 'numerals follow the current key',
+      );
+    }
+
+    expect(notifier.undo(), isTrue);
+    expect(container.read(songwriterProvider).sections.single.label, 'Verse');
+    expectProperties();
+    // Changing a property after Undo does not drop Redo.
+    notifier.setTempo(90);
+    notifier.setTempo(159);
+    expect(notifier.redo(), isTrue);
+    expect(container.read(songwriterProvider).sections.single.label, 'Chorus');
+    expectProperties();
+  });
+
+  test('a meter change clears Writer history, an equal one does not', () {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final notifier = container.read(songwriterProvider.notifier);
+    notifier.addSection(label: 'Verse', lengthBars: 4);
+
+    notifier.setMeter(beatsPerBar: 4, beatUnit: 4);
+    expect(notifier.canUndo, isTrue);
+    notifier.setMeter(beatsPerBar: 3, beatUnit: 4);
+    expect(notifier.canUndo, isFalse);
+    expect(container.read(songwriterProvider).config.beatsPerBar, 3);
+  });
+
   test('first edit after project selection remains undoable', () {
     final container = ProviderContainer();
     addTearDown(container.dispose);
@@ -182,6 +247,10 @@ void main() {
       ),
     );
     expect(notifier.canUndo, isFalse);
-    expect(container.read(songwriterProvider).name, 'Named snapshot');
+    expect(
+      container.read(songwriterProvider).name,
+      'Second',
+      reason: 'the project keeps its own name',
+    );
   });
 }

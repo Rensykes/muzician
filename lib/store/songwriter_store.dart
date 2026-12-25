@@ -51,6 +51,10 @@ SongwriterProjectSnapshot _emptyProject() => const SongwriterProjectSnapshot(
   sections: [],
 );
 
+/// Bumped when Undo or Redo brings back content edited at another tempo: its
+/// stretched clips may have been rendered for that tempo and need a new render.
+final songwriterStretchRetimeProvider = StateProvider<int>((ref) => 0);
+
 class WriterReconciliationConflict {
   const WriterReconciliationConflict({
     required this.projectId,
@@ -1923,15 +1927,38 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
     }
     final previous = _history.takeUndo(state);
     if (previous == null) return false;
-    _history.restore(() => _commitWriterStateInBackground(previous));
+    _restoreFromHistory(previous);
     return true;
   }
 
   bool redo() {
     final next = _history.takeRedo(state);
     if (next == null) return false;
-    _history.restore(() => _commitWriterStateInBackground(next));
+    _restoreFromHistory(next);
     return true;
+  }
+
+  /// Brings back the content of [snapshot] under the current project name,
+  /// key, tempo and meter, which are not part of the history. Every retained
+  /// snapshot has the current meter, since changing it clears the history.
+  void _restoreFromHistory(SongwriterProjectSnapshot snapshot) {
+    final current = state;
+    final sameKey =
+        snapshot.config.keyRoot == current.config.keyRoot &&
+        snapshot.config.keyScaleName == current.config.keyScaleName;
+    final retimed = snapshot.config.tempo != current.config.tempo;
+    final restored = snapshot.copyWith(
+      name: current.name,
+      config: current.config,
+    );
+    _history.restore(
+      () => _commitWriterStateInBackground(
+        sameKey ? restored : _recomputeNumerals(restored, current.config),
+      ),
+    );
+    if (retimed) {
+      ref.read(songwriterStretchRetimeProvider.notifier).state++;
+    }
   }
 
   Future<void> newProject() async {
@@ -2082,7 +2109,10 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
             ? null
             : resolveSaveInProject(saveState, oldProjectId, boundSaveId);
         if (boundEntry?.snapshot case final SongwriterProjectSnapshot named?) {
-          final loadable = named.copyWith(config: state.config);
+          final loadable = named.copyWith(
+            name: outgoingProject!.name,
+            config: state.config,
+          );
           final forked = _forkChangedNamedVersion(oldProjectId, loadable);
           final prepared = _prepareWriterStructure(
             oldProjectId,
@@ -2210,25 +2240,80 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
     }
   }
 
-  // ── config ──
+  // ── project properties ──
+  //
+  // Name, key, tempo and meter belong to the project folder. The Writer keeps
+  // a copy, and none of them is an undo step (see [_restoreFromHistory]).
+
+  /// The selected folder when it is a real project, not the Dump.
+  SaveFolder? _selectedProject() {
+    final folder = ref.read(selectedProjectProvider);
+    return folder?.kind == SaveFolderKind.project ? folder : null;
+  }
+
+  /// Applies [next], which differs from the current state only in project
+  /// properties and what follows from them, without an undo step.
+  void _setProjectProperties(SongwriterProjectSnapshot next) => unawaited(
+    _commitWriterStateWithoutHistory(next).catchError(_reportWriterSyncFailure),
+  );
+
+  /// Applies [edit] to the selected project's config, if one is selected. Call
+  /// it once the Writer holds the new value, so the project sync that follows
+  /// finds nothing to change. Saved ideas are not retimed.
+  void _editProjectConfig(ProjectConfig Function(ProjectConfig) edit) {
+    final project = _selectedProject();
+    if (project == null) return;
+    final current =
+        project.projectConfig ??
+        ProjectConfig(
+          defaultHarmonyInstrument:
+              projectDefaultHarmonyInstrumentForSelectedProject,
+        );
+    ref
+        .read(saveSystemProvider.notifier)
+        .updateProjectConfig(project.id, edit(current));
+  }
+
+  /// Sets the Writer's own key. A real project's key changes through
+  /// `requestProjectKeyChange`, which asks first, and reaches the Writer with
+  /// the project sync.
   void setKey(int? root, String? scaleName) {
     final cfg = (root == null)
         ? state.config.copyWith(clearKey: true)
         : state.config.copyWith(keyRoot: root, keyScaleName: scaleName);
-    runHistoryGroup(() {
-      _set(_recomputeNumerals(state.copyWith(config: cfg), cfg));
-    });
+    _setProjectProperties(_recomputeNumerals(state.copyWith(config: cfg), cfg));
   }
 
-  void setTempo(int tempo) =>
-      _set(state.copyWith(config: state.config.copyWith(tempo: tempo)));
-
-  void setMeter({required int beatsPerBar, required int beatUnit}) {
-    final next = state.config.copyWith(
-      beatsPerBar: beatsPerBar,
-      beatUnit: beatUnit,
+  /// Sets the tempo in the Writer and in the selected project.
+  void setTempo(int tempo) {
+    if (tempo == state.config.tempo) return;
+    _setProjectProperties(
+      state.copyWith(config: state.config.copyWith(tempo: tempo)),
     );
-    _set(_withSegmentsForMeter(state.copyWith(config: next), state.config));
+    if (state.config.tempo != tempo) return; // refused by the write fence
+    _editProjectConfig((config) => config.copyWith(tempo: tempo));
+  }
+
+  /// Sets the time signature in the Writer and in the selected project.
+  /// Sub-bar chords are refitted to the new bar, so the history, which holds
+  /// the old meter, is cleared.
+  void setMeter({required int beatsPerBar, required int beatUnit}) {
+    final current = state.config;
+    if (beatsPerBar == current.beatsPerBar && beatUnit == current.beatUnit) {
+      return;
+    }
+    final next = current.copyWith(beatsPerBar: beatsPerBar, beatUnit: beatUnit);
+    _setProjectProperties(
+      _withSegmentsForMeter(state.copyWith(config: next), current),
+    );
+    if (state.config.beatsPerBar != beatsPerBar ||
+        state.config.beatUnit != beatUnit) {
+      return; // refused by the write fence
+    }
+    _history.clear();
+    _editProjectConfig(
+      (config) => config.copyWith(beatsPerBar: beatsPerBar, beatUnit: beatUnit),
+    );
   }
 
   /// [project] with every block's sub-bar chords fitted to its config after
@@ -2282,10 +2367,11 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
     );
   }
 
-  /// Synchronizes the project-owned config fields without recording a user
-  /// edit. A changed master config invalidates snapshots from the old config;
-  /// an equal sync leaves the current history intact.
+  /// Synchronizes the project-owned properties without recording a user edit.
+  /// Undo survives a new name, tempo or key; a new meter clears it, because it
+  /// refits the parts of split bars. A null [name] keeps the Writer's own.
   void syncProjectConfig({
+    String? name,
     required int tempo,
     required int beatsPerBar,
     required int beatUnit,
@@ -2300,26 +2386,29 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
       keyRoot: keyRoot,
       keyScaleName: keyRoot == null ? null : keyScaleName,
     );
-    if (current.tempo == nextConfig.tempo &&
+    final sameMeter =
         current.beatsPerBar == nextConfig.beatsPerBar &&
-        current.beatUnit == nextConfig.beatUnit &&
+        current.beatUnit == nextConfig.beatUnit;
+    if (sameMeter &&
+        current.tempo == nextConfig.tempo &&
         current.keyRoot == nextConfig.keyRoot &&
         current.keyScaleName == nextConfig.keyScaleName) {
+      if (name != null && name != state.name) {
+        _setProjectProperties(state.copyWith(name: name));
+      }
       return;
     }
 
-    _history.clear();
-    _suppressHistory = true;
-    try {
-      _commitWriterStateInBackground(
-        _recomputeNumerals(
-          _withSegmentsForMeter(state.copyWith(config: nextConfig), current),
-          nextConfig,
+    if (!sameMeter) _history.clear();
+    _setProjectProperties(
+      _recomputeNumerals(
+        _withSegmentsForMeter(
+          state.copyWith(name: name, config: nextConfig),
+          current,
         ),
-      );
-    } finally {
-      _suppressHistory = false;
-    }
+        nextConfig,
+      ),
+    );
   }
 
   // ── sections ──
@@ -6326,13 +6415,17 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
   }
 
   /// Updates the project's display name and renames its linked top-level
-  /// folder if one with the old name exists. Whitespace-only names are ignored.
+  /// folder if one with the old name exists. Whitespace-only names are ignored,
+  /// and so are names the selected project's folder would refuse, so the two
+  /// never differ.
   void setProjectName(String name) {
     final trimmed = name.trim();
     if (trimmed.isEmpty) return;
     final old = state.name;
     if (trimmed == old) return;
-    _set(state.copyWith(name: trimmed));
+    if (_selectedProject() != null && !isValidFolderName(trimmed)) return;
+    _setProjectProperties(state.copyWith(name: trimmed));
+    if (state.name != trimmed) return;
     final sel = ref.read(saveSystemProvider).selectedProjectId;
     if (sel != null) {
       ref.read(saveSystemProvider.notifier).renameProject(sel, trimmed);
@@ -6489,7 +6582,10 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
     _history.clear();
     final projectId = ref.read(saveSystemProvider).selectedProjectId;
     final currentConfig = projectId == null ? project.config : state.config;
-    final loadable = project.copyWith(config: currentConfig);
+    final loadable = project.copyWith(
+      name: _selectedProject()?.name,
+      config: currentConfig,
+    );
     final loadedEntry = projectId == null || saveId == null
         ? null
         : resolveSaveInProject(ref.read(saveSystemProvider), projectId, saveId);

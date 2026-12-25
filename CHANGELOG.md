@@ -71,6 +71,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Piano Roll: the select tool selects a note on tap, gesture state resets when a pointer is cancelled, and a roll's sound picker and sink stay scoped to that roll.
 - Fretboard, Piano Roll and the Writer melody timeline ignore non-primary mouse buttons.
 - Android deploys retry the Play upload when Google returns a transient 503.
+- Writer: a tempo set in the Writer is stored in the project, so it no longer goes back to the old value after a restart or a key change.
+- Writer: changing the tempo, the key or the project's name no longer empties or fills **Undo**: Undo and Redo bring back sections and their content and leave name, key, tempo and time signature as they are now. A new time signature still clears the history.
+- Writer: renaming a project in its settings, undoing after a rename and loading an older version no longer leave the Writer and the project list with different names.
 - Writer: duplicating a Harmony lane keeps the chords of its split bars, and also works on lanes from older projects.
 - Writer: a new Guitar Strum lane is assigned to the first free Fretboard Harmony lane, so it plays right away instead of staying silent.
 

@@ -141,7 +141,8 @@ void main() {
     n.addAudioAsset(source);
     final clipId = n.addAudioClip(assetId: source.id, durationMs: 2000);
     n.setClipStretchedAsset(clipId: clipId, stretchedAsset: previousStretch);
-    n.setTempo(132); // Undo retains the pre-rerender clip and its asset.
+    // Undo retains the pre-rerender clip and its asset.
+    n.setClipTrim(clipId: clipId, trimStartMs: 0, trimEndMs: 1500);
 
     n.setClipStretchedAsset(
       clipId: clipId,

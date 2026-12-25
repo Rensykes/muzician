@@ -451,14 +451,18 @@ App start
 
 Provider: `projectConfigSyncProvider` (mounted once in `main.dart`).
 
-Watches `selectedProjectProvider` and, when the active project changes (or is set on startup), pushes the project's `ProjectConfig` — key, tempo, time signature — into all four instrument stores:
+Watches `selectedProjectProvider` and, when the active project changes (or is set on startup), pushes the project's name and `ProjectConfig` — key, tempo, time signature — into all four instrument stores:
 
 | Instrument | Fields pushed |
 |---|---|
-| Fretboard | `setHighlightedNotes(scaleNotes)` |
-| Piano | `setHighlightedNotes(scaleNotes)` |
-| Piano Roll | `setTempo`, `setTimeSignature`, `setKey`, `setHighlightedNotes` |
-| Songwriter | `setTempo`, `setKey` |
+| Fretboard | `setHighlightedNotes(scaleNotes)` * |
+| Piano | `setHighlightedNotes(scaleNotes)` * |
+| Piano Roll | `setTempo`, `setTimeSignature`; `setKey`, `setHighlightedNotes` * |
+| Songwriter | `syncProjectConfig` (name, tempo, time signature, key) |
+
+\* Only when another project is selected or the key changes, so a new name, tempo or time signature leaves the scale highlight as the user set it.
+
+The project is the single source of these properties. The Writer's `setTempo`, `setMeter` and `setProjectName` update the Writer first and then the project folder, so the sync that follows finds nothing to change. When a Writer draft and its project disagree at startup, the project wins. The sync is never an undo step; only a changed time signature clears the Writer's undo history.
 
 `activeProjectKeyProvider` exposes the active project's key as a `({String root, String scaleName})?` record for use in instrument headers and other UI.
 
