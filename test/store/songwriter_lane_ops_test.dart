@@ -11,6 +11,57 @@ void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
   test(
+    'duplicating a legacy Harmony lane uses its effective instrument',
+    () async {
+      final c = ProviderContainer();
+      addTearDown(c.dispose);
+      final n = c.read(songwriterProvider.notifier);
+      // Saved before Harmony lanes stored their instrument.
+      n.state = const SongwriterProjectSnapshot(
+        config: SongwriterConfig(tempo: 120, beatsPerBar: 4, beatUnit: 4),
+        sections: [
+          SongSection(
+            id: 'verse',
+            lengthBars: 4,
+            order: 0,
+            lanes: [
+              SongLane(
+                id: 'legacy',
+                kind: SongLaneKind.harmony,
+                order: 0,
+                blocks: [
+                  SongBlock(
+                    id: 'c',
+                    startBar: 0,
+                    spanBars: 1,
+                    chordSymbol: 'C',
+                    chordQuality: '',
+                    chordRootPc: 0,
+                    chordNotes: ['C', 'E', 'G'],
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ],
+      );
+
+      final copyId = await n.duplicateHarmonyLane(
+        sectionId: 'verse',
+        laneId: 'legacy',
+      );
+
+      expect(copyId, isNotNull);
+      final lanes = c.read(songwriterProvider).sections.single.lanes;
+      expect(lanes, hasLength(2));
+      expect(lanes.last.id, copyId);
+      expect(lanes.last.harmonyInstrument, HarmonyLaneInstrument.fretboard);
+      expect(lanes.last.blocks.single.chordSymbol, 'C');
+      expect(lanes.first.harmonyInstrument, isNull);
+    },
+  );
+
+  test(
     'new Melody lanes default to piano while legacy snapshots stay unset',
     () {
       final c = ProviderContainer();
@@ -172,71 +223,57 @@ void main() {
     );
   });
 
-  test(
-    'deleting a Harmony source removes linked Save lanes and leaves strum unresolved',
-    () {
-      final c = ProviderContainer();
-      addTearDown(c.dispose);
-      final n = c.read(songwriterProvider.notifier);
-      n.addSection(label: 'Verse', lengthBars: 4);
-      final sectionId = c.read(songwriterProvider).sections.single.id;
-      final secondaryHarmonyId = n.addLane(
-        sectionId: sectionId,
-        kind: SongLaneKind.harmony,
-        harmonyInstrument: HarmonyLaneInstrument.fretboard,
-      );
-      final saveLaneId = n.addLane(
-        sectionId: sectionId,
-        kind: SongLaneKind.save,
-      );
-      n.setLaneAnchorLane(
-        sectionId: sectionId,
-        laneId: saveLaneId,
-        harmonyLaneId: secondaryHarmonyId,
-      );
-      final strumLaneId = n.addLane(
-        sectionId: sectionId,
-        kind: SongLaneKind.guitarStrum,
-      );
-      n.setLaneAnchorLane(
-        sectionId: sectionId,
-        laneId: strumLaneId,
-        harmonyLaneId: secondaryHarmonyId,
-      );
+  test('deleting a Harmony source removes linked Save lanes and leaves strum unresolved', () {
+    final c = ProviderContainer();
+    addTearDown(c.dispose);
+    final n = c.read(songwriterProvider.notifier);
+    n.addSection(label: 'Verse', lengthBars: 4);
+    final sectionId = c.read(songwriterProvider).sections.single.id;
+    final secondaryHarmonyId = n.addLane(
+      sectionId: sectionId,
+      kind: SongLaneKind.harmony,
+      harmonyInstrument: HarmonyLaneInstrument.fretboard,
+    );
+    final saveLaneId = n.addLane(sectionId: sectionId, kind: SongLaneKind.save);
+    n.setLaneAnchorLane(
+      sectionId: sectionId,
+      laneId: saveLaneId,
+      harmonyLaneId: secondaryHarmonyId,
+    );
+    final strumLaneId = n.addLane(
+      sectionId: sectionId,
+      kind: SongLaneKind.guitarStrum,
+    );
+    n.setLaneAnchorLane(
+      sectionId: sectionId,
+      laneId: strumLaneId,
+      harmonyLaneId: secondaryHarmonyId,
+    );
 
-      n.removeLane(sectionId: sectionId, laneId: secondaryHarmonyId);
-      var section = c.read(songwriterProvider).sections.single;
-      expect(
-        section.lanes.any((lane) => lane.id == secondaryHarmonyId),
-        isFalse,
-      );
-      expect(section.lanes.any((lane) => lane.id == saveLaneId), isFalse);
-      final strum = section.lanes.singleWhere((lane) => lane.id == strumLaneId);
-      expect(strum.anchorLaneId, secondaryHarmonyId);
-      expect(
-        guitarStrumAnchorLane(
-          section,
-          strum,
-          projectDefault: HarmonyLaneInstrument.fretboard,
-        ),
-        isNull,
-      );
+    n.removeLane(sectionId: sectionId, laneId: secondaryHarmonyId);
+    var section = c.read(songwriterProvider).sections.single;
+    expect(section.lanes.any((lane) => lane.id == secondaryHarmonyId), isFalse);
+    expect(section.lanes.any((lane) => lane.id == saveLaneId), isFalse);
+    final strum = section.lanes.singleWhere((lane) => lane.id == strumLaneId);
+    expect(strum.anchorLaneId, secondaryHarmonyId);
+    expect(
+      guitarStrumAnchorLane(
+        section,
+        strum,
+        projectDefault: HarmonyLaneInstrument.fretboard,
+      ),
+      isNull,
+    );
 
-      expect(n.undo(), isTrue);
-      section = c.read(songwriterProvider).sections.single;
-      expect(
-        section.lanes.any((lane) => lane.id == secondaryHarmonyId),
-        isTrue,
-      );
-      expect(section.lanes.any((lane) => lane.id == saveLaneId), isTrue);
-      expect(
-        section.lanes
-            .singleWhere((lane) => lane.id == strumLaneId)
-            .anchorLaneId,
-        secondaryHarmonyId,
-      );
-    },
-  );
+    expect(n.undo(), isTrue);
+    section = c.read(songwriterProvider).sections.single;
+    expect(section.lanes.any((lane) => lane.id == secondaryHarmonyId), isTrue);
+    expect(section.lanes.any((lane) => lane.id == saveLaneId), isTrue);
+    expect(
+      section.lanes.singleWhere((lane) => lane.id == strumLaneId).anchorLaneId,
+      secondaryHarmonyId,
+    );
+  });
 
   test(
     'empty Harmony lane instrument change preserves ID and checks dependents',

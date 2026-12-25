@@ -71,6 +71,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Piano Roll: the select tool selects a note on tap, gesture state resets when a pointer is cancelled, and a roll's sound picker and sink stay scoped to that roll.
 - Fretboard, Piano Roll and the Writer melody timeline ignore non-primary mouse buttons.
 - Android deploys retry the Play upload when Google returns a transient 503.
+- Writer: duplicating a Harmony lane keeps the chords of its split bars, and also works on lanes from older projects.
 
 ## [2.0.0] - 2026-10-28
 

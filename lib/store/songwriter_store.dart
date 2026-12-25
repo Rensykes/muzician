@@ -2621,9 +2621,7 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
     final initialLane = initialSection?.lanes
         .where((lane) => lane.id == laneId && lane.kind == SongLaneKind.harmony)
         .firstOrNull;
-    if (initialLane == null || initialLane.harmonyInstrument == null) {
-      return null;
-    }
+    if (initialLane == null) return null;
     final projectId = ref.read(saveSystemProvider).selectedProjectId;
     if (projectId != null) {
       await _commitWriterStateWithoutHistory(state);
@@ -2639,7 +2637,7 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
     final source = section.lanes
         .where((lane) => lane.id == laneId && lane.kind == SongLaneKind.harmony)
         .firstOrNull;
-    if (source == null || source.harmonyInstrument == null) return null;
+    if (source == null) return null;
 
     final copiedBlocks = [
       for (final block in source.blocks) _copyHarmonyBlockForDuplicate(block),
@@ -2657,7 +2655,10 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
       volume: source.volume,
       pan: source.pan,
       muted: source.muted,
-      harmonyInstrument: source.harmonyInstrument,
+      harmonyInstrument: effectiveHarmonyInstrument(
+        source,
+        projectDefaultHarmonyInstrumentForSelectedProject,
+      ),
     );
     final sections = [...state.sections];
     sections[sectionIndex] = section.copyWith(lanes: [...section.lanes, copy]);
@@ -2665,21 +2666,12 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
     return copy.id;
   }
 
-  SongBlock _copyHarmonyBlockForDuplicate(SongBlock source) => SongBlock(
+  SongBlock _copyHarmonyBlockForDuplicate(SongBlock source) => source.copyWith(
     id: generateId(),
-    startBar: source.startBar,
-    spanBars: source.spanBars,
-    saveId: source.saveId,
-    embedded: source.embedded,
-    chordSymbol: source.chordSymbol,
-    chordQuality: source.chordQuality,
-    chordRootPc: source.chordRootPc,
-    chordNotes: source.chordNotes,
-    romanNumeral: source.romanNumeral,
-    patternId: source.patternId,
-    audioClipId: source.audioClipId,
-    lyrics: source.lyrics,
-    isSilent: source.isSilent,
+    chordSegments: [
+      for (final segment in source.chordSegments)
+        segment.copyWith(id: generateId()),
+    ],
   );
 
   void _replaceLane(
