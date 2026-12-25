@@ -1,7 +1,6 @@
 /// A Melody or Guitar Strum lane of a Writer section instance.
 library;
 
-import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
