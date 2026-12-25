@@ -33,6 +33,7 @@ import 'schema/rules/piano_rules.dart' show pianoRanges;
 import 'schema/rules/save_system_rules.dart'
     show getWriterLinksForSave, resolveSaveInProject;
 import 'store/settings_store.dart';
+import 'store/workspace_navigation_store.dart';
 import 'ui/project_chip.dart';
 import 'ui/app_navigation.dart';
 import 'ui/library_sheet.dart';
@@ -236,6 +237,9 @@ class _AppShellState extends ConsumerState<_AppShell> {
     }
     final showNavigation =
         !(_hydrating || _recoveryRequired != null || _startupFailure != null);
+    ref.listen(workspaceNavigationProvider, (_, request) {
+      if (request != null && showNavigation) _setTab(request.workspace.index);
+    });
     final railMode =
         showNavigation && useNavigationRail(MediaQuery.sizeOf(context));
     final destinations = _navDestinations();
