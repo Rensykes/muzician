@@ -8,16 +8,19 @@ previews use `CustomPainter`. The default range is 61 keys, C2–C7.
 ## Workspace
 
 Project context has its own row above the full Piano title. The **?** action
-opens shared help. A compact **Full/Solo** menu above the keyboard, in every layout including short landscape, explains
-both display modes. Setup contains the current range, and the footer shortcut
-shows its full range label in a tooltip.
+(**Piano help**) opens shared help. A compact **Full/Solo** menu above the keyboard, in every layout including short landscape, explains
+both display modes. The range is in the **Setup** tab, which the key count
+beside the menu opens.
 
 One compact selection row below the keyboard shows a detected chord
 or selected-note count with its notes, **Save idea** and **Add to Writer**,
 preserving recognized and exact-note handoff; tap the chord for the exact MIDI
 notes.
 These actions have one consistent home across all inspector tabs and remain
-available when the inspector is collapsed.
+available when the inspector is collapsed. **Save idea** asks for a name and a
+folder and saves there, without opening the Library. **Add to Writer** opens one
+sheet and leaves you on the Piano
+([songwriter.md](songwriter.md#fretboard-and-piano-handoff)).
 
 **Library** opens the project's saves: tap a card to hear it, then **Load** or
 **Add to Writer**; search by name, chord or note; the folder button organises
@@ -164,20 +167,25 @@ project root. In the Library, **Add to Writer** explicitly links that
 existing save, from any folder of the project, to a selected Writer section and
 placement without moving or copying it; its ID and folder stay unchanged as it
 becomes a Harmony Save. Dump ideas stay in Dump. A fresh **Add to Writer**
-handoff creates a new named save after the destination is chosen. Harmony
+creates a new named save, on the next free bar unless you choose another. Harmony
 chord saves keep the symbolic Writer chord together with its native Piano
-realization. **Add exact notes as Harmony** accepts any nonempty valid Piano
+realization. **Exact notes** accepts any nonempty valid Piano
 selection, including unrecognized combinations. It preserves exact MIDI notes
 and the chosen name and makes the block reusable from the Harmony Library.
-Unrecognized Harmony offers Change chord, Replace chord, and native editing;
+Unrecognized Harmony offers **Change chord** and native editing;
 theory actions wait for a symbolic chord identity. Symbolic Harmony native
 edits must still match its chord pitch classes and normalize the pending-chord
 label. Exact Harmony native edits preserve the name and update its notes
 without inventing a root or quality.
 
+Editing a Writer chord on the instrument shows a strip above it, **Editing Am7
+from Writer**, with **Update**, **Back to Writer** and **Stop editing** (✕).
+Going back never clears the selection, and changes not yet written stay with
+the strip. The Library offers the same update.
+
 If a linked Save is used by multiple Writer blocks, updating it offers
-**Update all placements** or **Create a unique instance**. The unique choice
-creates a standalone Save in the project and leaves Writer blocks unchanged.
-Use **Replace chord** on a Writer block to apply that Save to one placement,
+**Update all placements** or **Save a copy to Library…**, which saves the edit
+in the project and leaves Writer blocks unchanged.
+Use **Change chord** › **From library** on a Writer block to apply that Save to one placement,
 preserving its bar, duration, repeats, and lyrics. Renaming a shared linked
 Save changes its name for all placements.

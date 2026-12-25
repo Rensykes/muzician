@@ -17,6 +17,7 @@ import '../../schema/rules/songwriter_rules.dart'
     show isWriterEligibleHarmonySnapshot, isWriterEligibleNativeSelection;
 import '../../utils/note_utils.dart';
 import '../instrument_shared/harmony_save_edit_dialog.dart';
+import '../instrument_shared/linked_edit.dart';
 import '../instrument_shared/writer_handoff.dart';
 
 /// A panel that lets the user save and load fretboard snapshots.
@@ -28,12 +29,10 @@ class FretboardSavePanel extends ConsumerStatefulWidget {
     super.key,
     this.linkedEditSaveId,
     this.onDifferentSaveLoaded,
-    this.onHandoffCompleted,
   });
 
   final String? linkedEditSaveId;
   final ValueChanged<String>? onDifferentSaveLoaded;
-  final VoidCallback? onHandoffCompleted;
 
   @override
   ConsumerState<FretboardSavePanel> createState() => _FretboardSavePanelState();
@@ -127,22 +126,14 @@ class _FretboardSavePanelState extends ConsumerState<FretboardSavePanel> {
           ? null
           : harmonyLinkedSaveButton(
               saveName: linkedEditEntry.name,
-              onPressed: () => _updateLinkedSave(
-                context,
-                linkedEditEntry,
-                getWriterLinksForSave(
-                  saveState,
-                  selectedId,
-                  linkedEditEntry.id,
-                ).length,
-              ),
+              onPressed: () => _updateLinkedSave(context, linkedEditEntry),
             ),
       rootFolderId: selectedId,
       instrumentFilter: 'fretboard',
       onRenameLinkedSave: (saveId, name) => ref
           .read(songwriterProvider.notifier)
           .renameLinkedSave(saveId: saveId, name: name),
-      captureSnapshot: () => _captureSnapshot(ref),
+      captureSnapshot: () => fretboardBinding.captureSnapshot(ref),
       onLoad: (snap) => _loadSnapshot(ref, snap),
       onLoadSaveId: _onSaveLoaded,
       canUseInWriter: (save) =>
@@ -159,11 +150,8 @@ class _FretboardSavePanelState extends ConsumerState<FretboardSavePanel> {
         ref: ref,
         binding: fretboardBinding,
         chordResults: const [],
-        onTransferComplete: () {
-          if (widget.onHandoffCompleted == null) return;
-          Navigator.of(context).maybePop();
-          widget.onHandoffCompleted!();
-        },
+        // The notice shows on the screen below the Library.
+        onAdded: () => LibrarySheetScope.maybeOf(context)?.close(),
         reuseSave: save,
       ),
     );
@@ -179,114 +167,27 @@ class _FretboardSavePanelState extends ConsumerState<FretboardSavePanel> {
     widget.onDifferentSaveLoaded?.call(saveId);
   }
 
-  Future<void> _updateLinkedSave(
-    BuildContext context,
-    SaveEntry entry,
-    int placementCount,
-  ) async {
-    final notifier = ref.read(songwriterProvider.notifier);
-    if (entry.snapshot is HarmonyChordSnapshot && placementCount > 1) {
-      final choice = await showHarmonySharedSaveEditChoice(
-        context,
-        saveName: entry.name,
-        placementCount: placementCount,
-      );
-      if (choice == null || !context.mounted) return;
-      if (choice == HarmonySharedSaveEditChoice.createStandaloneSave) {
-        final suggestedName = '${entry.name} copy';
-        final name = await showStandaloneHarmonySaveNameDialog(
-          context,
-          initialName: suggestedName.length <= 80
-              ? suggestedName
-              : suggestedName.substring(0, 80),
-        );
-        if (name == null || !context.mounted) return;
-        final standaloneId = notifier.saveStandaloneHarmonyEdit(
-          sourceSaveId: entry.id,
-          name: name,
-          snapshot: _captureSnapshot(ref),
-        );
-        if (standaloneId != null) {
-          if (!mounted) return;
-          setState(() {
-            _linkedEditSaveId = null;
-            _editTargetCleared = true;
-          });
-          widget.onDifferentSaveLoaded?.call(standaloneId);
-        }
-        _showEditResult(
-          context,
-          success: standaloneId != null,
-          successMessage:
-              'Created standalone Save “$name”. Writer chords are unchanged.',
-          errorMessage: notifier.lastHarmonyMutationError,
-        );
-        return;
-      }
-    }
-
-    final updated = notifier.updateLinkedInstrumentSave(
-      saveId: entry.id,
-      snapshot: _captureSnapshot(ref),
-    );
-    _showEditResult(
+  Future<void> _updateLinkedSave(BuildContext context, SaveEntry entry) async {
+    final result = await updateLinkedSave(
       context,
-      success: updated,
-      successMessage: 'Updated ${entry.name} in Writer.',
-      errorMessage: notifier.lastHarmonyMutationError,
+      ref,
+      binding: fretboardBinding,
+      entry: entry,
     );
-  }
-
-  void _showEditResult(
-    BuildContext context, {
-    required bool success,
-    required String successMessage,
-    String? errorMessage,
-  }) {
+    if (result == null || !context.mounted) return;
+    final copyId = result.copyId;
+    if (copyId != null && mounted) {
+      setState(() {
+        _linkedEditSaveId = null;
+        _editTargetCleared = true;
+      });
+      widget.onDifferentSaveLoaded?.call(copyId);
+    }
     ScaffoldMessenger.maybeOf(context)
       ?..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(
-            success
-                ? successMessage
-                : errorMessage ??
-                      'This linked Writer save is no longer available.',
-          ),
-        ),
-      );
+      ..showSnackBar(SnackBar(content: Text(result.message)));
     // The message shows on the screen below the Library.
     LibrarySheetScope.maybeOf(context)?.close();
-  }
-
-  /// Builds a [FretboardSnapshot] from the current store state.
-  FretboardSnapshot _captureSnapshot(WidgetRef ref) {
-    final fretState = ref.read(fretboardProvider);
-    final pendingChord = ref.read(pendingChordProvider);
-    final pendingScale = ref.read(pendingScaleProvider);
-
-    return FretboardSnapshot(
-      tuning: fretState.currentTuning,
-      numFrets: fretState.numFrets,
-      capo: fretState.capo,
-      selectedCells: List.of(fretState.selectedCells),
-      selectedNotes: List.of(fretState.selectedNotes),
-      viewMode: fretState.viewMode,
-      inputMode: fretState.inputMode,
-      pendingChord: pendingChord != null
-          ? PendingChord(
-              root: pendingChord.root,
-              quality: pendingChord.quality,
-              symbol: '${pendingChord.root}${pendingChord.quality}',
-            )
-          : null,
-      pendingScale: pendingScale != null
-          ? PendingScale(
-              root: pendingScale.root,
-              scaleName: pendingScale.scaleName,
-            )
-          : null,
-    );
   }
 
   /// Restores fretboard state from a snapshot.

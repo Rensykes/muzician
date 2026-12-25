@@ -66,12 +66,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Writer: a section's **•••** opens a sheet named after the section, with **Play from here**, **Add track**, **Rename…**, new **Move up** and **Move down**, **Move bars to new section…**, **Merge with next section…** and **Delete section** last. Actions that cannot run stay in place and say why. On phones the section's name has more room.
 - Writer: every open section ends with **+ Add track**, whether or not it has chords. Chords and Notes ask for guitar or piano in the same sheet, so a new track takes two taps, and a guitar note track starts with the clean guitar sound.
 - Writer: the tour, now started from the menu, explains the new header and sections.
+- Fretboard and Piano: **Add to Writer** is one sheet instead of three steps. The best chord, the section, the next free bar and the name are already filled in, so a chord takes two taps and the next one lands on the following bar. A taken bar shows its chord and is replaced only with **Replace bar…**, which says what goes away.
+- Fretboard and Piano: after **Add to Writer** you stay on the instrument, and the notice offers **Open Writer**.
+- Fretboard and Piano: a chord opened from Writer shows **Editing … from Writer** above the instrument, with **Update** and **Back to Writer**. Going back keeps the notes, also those not written yet.
+- Fretboard and Piano: **Save idea** asks for a name and a folder right away instead of opening the Library.
+- Fretboard and Piano: tuning, capo and range are only in the **Setup** tab; the icon beside **Library** that repeated it is gone. The **?** button has a name for screen readers.
+- Fretboard and Piano: when a chord is used more than once in Writer, **Save a copy to Library…** replaces **Create standalone Save**.
+- Writer: adding a section block from the Library uses the same sheet, with the bars to choose from instead of a number to type, and says before confirming when a rhythm has no guitar chords to play.
 
 ### Fixed
 
 - Dialogs: titles and text use the app's typeface.
 - Library: the result of updating a linked save or adding a block to Writer is now visible instead of hidden behind the sheet.
 - Writer: **Undo** stays in the title row after the last section is removed.
+- Writer: replacing a bar read from a file with a chord from an instrument plays the new chord instead of the old one.
 - Piano Roll: the notes on **Add stack** wrap instead of overflowing with large text.
 - Web: **Import audio file** in a Writer audio lane now imports and plays WAV, MP3 and M4A clips instead of failing; imported clips last for the browser session and are silent after a reload.
 - Menus and sheets opened from the Writer (a bar's menu, the chord sheet, audio, projects, feedback) show the press highlight on their items again; the sheet's colour hid it.

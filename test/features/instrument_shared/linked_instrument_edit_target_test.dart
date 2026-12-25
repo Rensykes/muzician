@@ -229,7 +229,7 @@ void main() {
       await tester.tap(find.byKey(const Key('instrumentLibrary')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('updateLinkedSaveButton')), findsOneWidget);
-      await tester.tap(find.byIcon(Icons.close_rounded));
+      await tester.tap(find.byTooltip('Close'));
       await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const ValueKey('nav_Writer')));

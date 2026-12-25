@@ -18,6 +18,8 @@ import '../../models/harmonic_analysis.dart';
 import 'writer_handoff.dart';
 import '../_mockup_shell.dart';
 import 'instrument_binding.dart';
+import 'linked_edit.dart';
+import 'save_idea.dart';
 import 'scaled_instrument_board.dart';
 import 'shared_detection_panel.dart';
 
@@ -45,8 +47,9 @@ class InstrumentScreen extends ConsumerWidget {
   final Widget? projectContext;
   final WidgetBuilder? voicingsBuilder;
   final WidgetBuilder? setupBuilder;
+
+  /// Opens the Library.
   final VoidCallback? onSaveRequested;
-  final String? instrumentContext;
   final String title;
   final String? appBarChipLabel;
   final List<Widget> appBarActions;
@@ -90,7 +93,9 @@ class InstrumentScreen extends ConsumerWidget {
   final String scaleLabel;
 
   final ValueKey<String> detectionKey;
-  final VoidCallback? onHandoffCompleted;
+
+  /// The Writer chord being edited here, shown above the instrument.
+  final Widget? linkedEdit;
 
   const InstrumentScreen({
     super.key,
@@ -108,12 +113,11 @@ class InstrumentScreen extends ConsumerWidget {
     required this.scaleHasValue,
     required this.chordHasValue,
     required this.detectionKey,
-    this.onHandoffCompleted,
+    this.linkedEdit,
     this.projectContext,
     this.voicingsBuilder,
     this.setupBuilder,
     this.onSaveRequested,
-    this.instrumentContext,
     this.scaleLabel = 'Scale',
     this.scaleOffKey = false,
     this.modeSegment,
@@ -153,7 +157,7 @@ class InstrumentScreen extends ConsumerWidget {
               key: detectionKey,
               binding: binding,
               onChordPanelRequested: onChordPanelRequested,
-              onHandoffCompleted: onHandoffCompleted,
+              showAddToWriter: true,
             )
           : InstrumentInsightHint(
               key: ValueKey('${detectionKey.value}-empty'),
@@ -528,7 +532,7 @@ class _StudioInstrumentWorkspaceState
       key: const Key('instrumentLibrary'),
       onPressed: s.onSaveRequested,
       style: TextButton.styleFrom(foregroundColor: p.textSecondary),
-      icon: const Icon(Icons.bookmarks_outlined, size: 18),
+      icon: const Icon(Icons.library_music_outlined, size: 18),
       label: const Text(
         'Library',
         maxLines: 1,
@@ -623,12 +627,6 @@ class _StudioInstrumentWorkspaceState
                 children: [
                   Expanded(child: scaleButton()),
                   Expanded(child: libraryButton()),
-                  IconButton(
-                    key: const Key('instrumentSetupShortcut'),
-                    tooltip: s.instrumentContext ?? 'Instrument setup',
-                    onPressed: _showSetup,
-                    icon: const Icon(Icons.tune_rounded, size: 18),
-                  ),
                 ],
               ),
             ),
@@ -777,6 +775,7 @@ class _StudioInstrumentWorkspaceState
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   topBar,
+                  ?s.linkedEdit,
                   buildCanvas(scale),
                   ?s.auditionControls,
                   selection,
@@ -831,6 +830,7 @@ class _StudioInstrumentWorkspaceState
                       _showSetup();
                     },
                   ),
+                  ?s.linkedEdit,
                   Expanded(
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -861,6 +861,7 @@ class _StudioInstrumentWorkspaceState
               return Column(
                 children: [
                   topBar,
+                  ?s.linkedEdit,
                   Expanded(
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -896,13 +897,17 @@ class _StudioInstrumentWorkspaceState
             // A short, narrow window can have less than one touch target
             // left below the header and full-size board (e.g. 568 × 320
             // with bottom navigation). Only then scroll the board as well.
+            final linkedEditHeight = s.linkedEdit == null
+                ? 0.0
+                : LinkedEditStrip.heightFor(context, constraints.maxWidth);
             final scrollBoard =
-                constraints.maxHeight < baseCanvasHeight + 100 + 44;
+                constraints.maxHeight <
+                baseCanvasHeight + 100 + 44 + linkedEditHeight;
             final scrollLower =
-                constraints.maxHeight < 640 ||
+                constraints.maxHeight < 640 + linkedEditHeight ||
                 textScale > 17 ||
                 constraints.maxWidth < 340;
-            final top = [topBar, buildCanvas(1)];
+            final top = [topBar, ?s.linkedEdit, buildCanvas(1)];
             return Column(
               key: const Key('studioInstrumentCompactLayout'),
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1187,19 +1192,15 @@ class _StudioSelectionSummary extends ConsumerWidget {
   const _StudioSelectionSummary({required this.screen});
   final InstrumentScreen screen;
 
-  Future<void> _addToWriter(BuildContext context, WidgetRef ref) async {
-    final onComplete = screen.onHandoffCompleted;
-    if (onComplete == null) return;
-    await startWriterHandoff(
-      context: context,
-      ref: ref,
-      binding: screen.binding,
-      chordResults: detectChordResultsFromExactNotes(
-        ref.read(screen.binding.exactNotes),
-      ),
-      onTransferComplete: onComplete,
-    );
-  }
+  Future<void> _addToWriter(BuildContext context, WidgetRef ref) =>
+      startWriterHandoff(
+        context: context,
+        ref: ref,
+        binding: screen.binding,
+        chordResults: detectChordResultsFromExactNotes(
+          ref.read(screen.binding.exactNotes),
+        ),
+      );
 
   Future<void> _showSelection(BuildContext context) =>
       showStudioModalBottomSheet<void>(
@@ -1246,10 +1247,12 @@ class _StudioSelectionSummary extends ConsumerWidget {
         pitches: pitches.join(' · '),
         count: count,
         onDetails: () => _showSelection(context),
-        onSave: screen.onSaveRequested,
-        onWriter: eligible && screen.onHandoffCompleted != null
-            ? () => _addToWriter(context, ref)
-            : null,
+        onSave: () => saveInstrumentIdea(
+          context: context,
+          ref: ref,
+          binding: screen.binding,
+        ),
+        onWriter: eligible ? () => _addToWriter(context, ref) : null,
         unavailable: !eligible && snapshot is FretboardSnapshot
             ? _handoffReason(snapshot)
             : null,
@@ -1319,7 +1322,7 @@ class _FlowSelection extends StatelessWidget {
   final String pitches;
   final String count;
   final VoidCallback onDetails;
-  final VoidCallback? onSave;
+  final VoidCallback onSave;
   final VoidCallback? onWriter;
   final String? unavailable;
 

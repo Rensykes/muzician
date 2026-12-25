@@ -9,7 +9,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'features/_mockup_shell.dart';
 import 'features/fretboard/fretboard_feature.dart';
 import 'features/fretboard/fretboard_audition_controls.dart';
+import 'features/instrument_shared/instrument_binding.dart';
 import 'features/instrument_shared/instrument_screen.dart';
+import 'features/instrument_shared/linked_edit.dart';
 import 'features/instrument_shared/scale_dock_state.dart';
 import 'features/instrument_shared/shared_scale_picker.dart';
 import 'ui/core/app_info_panel.dart';
@@ -28,8 +30,6 @@ import 'store/fretboard_store.dart';
 import 'store/piano_store.dart';
 import 'store/project_config_sync.dart';
 import 'store/save_system_store.dart';
-import 'schema/rules/fretboard_rules.dart' show tunings;
-import 'schema/rules/piano_rules.dart' show pianoRanges;
 import 'schema/rules/save_system_rules.dart'
     show getWriterLinksForSave, resolveSaveInProject;
 import 'store/settings_store.dart';
@@ -105,8 +105,7 @@ class _AppShell extends ConsumerStatefulWidget {
 class _AppShellState extends ConsumerState<_AppShell> {
   int _tabIndex = 3;
   final _workspaceStackKey = GlobalKey(debugLabel: 'workspaceStack');
-  String? _linkedEditSaveId;
-  String? _linkedEditProjectId;
+  _LinkedEdit? _linkedEdit;
   bool _hydrating = true;
   StartupRecoveryRequired? _recoveryRequired;
   StartupStorageFailure? _startupFailure;
@@ -208,33 +207,35 @@ class _AppShellState extends ConsumerState<_AppShell> {
     ref.listen<String?>(
       saveSystemProvider.select((state) => state.selectedProjectId),
       (previous, next) {
-        if (_linkedEditSaveId != null && _linkedEditProjectId != next) {
+        if (_linkedEdit != null && _linkedEdit?.projectId != next) {
           _clearLinkedEditTarget();
         }
       },
     );
-    final linkedEditSaveId = _linkedEditSaveId;
-    final linkedEditProjectId = _linkedEditProjectId;
-    if (linkedEditSaveId != null && linkedEditProjectId != null) {
+    final linkedEdit = _linkedEdit;
+    if (linkedEdit != null) {
       ref.listen<bool>(
         saveSystemProvider.select(
           (state) =>
-              state.selectedProjectId == linkedEditProjectId &&
+              state.selectedProjectId == linkedEdit.projectId &&
               getWriterLinksForSave(
                 state,
-                linkedEditProjectId,
-                linkedEditSaveId,
+                linkedEdit.projectId,
+                linkedEdit.saveId,
               ).isNotEmpty,
         ),
         (previous, hasWriterLink) {
-          if (!hasWriterLink &&
-              _linkedEditSaveId == linkedEditSaveId &&
-              _linkedEditProjectId == linkedEditProjectId) {
+          if (!hasWriterLink && _linkedEdit == linkedEdit) {
             _clearLinkedEditTarget();
           }
         },
       );
     }
+    _LinkedEdit? editOn(AppWorkspace workspace) =>
+        linkedEdit?.workspace == workspace &&
+            linkedEdit?.projectId == selectedProjectId
+        ? linkedEdit
+        : null;
     final showNavigation =
         !(_hydrating || _recoveryRequired != null || _startupFailure != null);
     ref.listen(workspaceNavigationProvider, (_, request) {
@@ -249,17 +250,13 @@ class _AppShellState extends ConsumerState<_AppShell> {
         index: _tabIndex,
         children: [
           _FretboardScreen(
-            onHandoffCompleted: () => _setTab(3),
-            linkedEditSaveId: _linkedEditProjectId == selectedProjectId
-                ? _linkedEditSaveId
-                : null,
+            linkedEdit: editOn(AppWorkspace.fretboard),
+            onLinkedEditEnd: _clearLinkedEditTarget,
             onDifferentSaveLoaded: _onInstrumentSaveLoaded,
           ),
           _PianoScreen(
-            onHandoffCompleted: () => _setTab(3),
-            linkedEditSaveId: _linkedEditProjectId == selectedProjectId
-                ? _linkedEditSaveId
-                : null,
+            linkedEdit: editOn(AppWorkspace.piano),
+            onLinkedEditEnd: _clearLinkedEditTarget,
             onDifferentSaveLoaded: _onInstrumentSaveLoaded,
           ),
           const PianoRollScreenV2(),
@@ -418,15 +415,11 @@ class _AppShellState extends ConsumerState<_AppShell> {
   }
 
   void _clearLinkedEditTarget() {
-    if (_linkedEditSaveId == null && _linkedEditProjectId == null) return;
-    setState(() {
-      _linkedEditSaveId = null;
-      _linkedEditProjectId = null;
-    });
+    if (_linkedEdit != null) setState(() => _linkedEdit = null);
   }
 
   void _onInstrumentSaveLoaded(String saveId) {
-    if (_linkedEditSaveId != null && saveId != _linkedEditSaveId) {
+    if (_linkedEdit != null && saveId != _linkedEdit?.saveId) {
       _clearLinkedEditTarget();
     }
   }
@@ -475,17 +468,23 @@ class _AppShellState extends ConsumerState<_AppShell> {
     switch (snapshot) {
       case FretboardSnapshot():
         loadFretboardSnapshot(ref, snapshot);
-        setState(() {
-          _linkedEditSaveId = canonical.id;
-          _linkedEditProjectId = projectId;
-        });
+        setState(
+          () => _linkedEdit = _LinkedEdit(
+            saveId: canonical.id,
+            projectId: projectId,
+            workspace: AppWorkspace.fretboard,
+          ),
+        );
         _setTab(0);
       case PianoSnapshot():
         loadPianoSnapshot(ref, snapshot);
-        setState(() {
-          _linkedEditSaveId = canonical.id;
-          _linkedEditProjectId = projectId;
-        });
+        setState(
+          () => _linkedEdit = _LinkedEdit(
+            saveId: canonical.id,
+            projectId: projectId,
+            workspace: AppWorkspace.piano,
+          ),
+        );
         _setTab(1);
       default:
         ScaffoldMessenger.of(context).showSnackBar(
@@ -497,6 +496,20 @@ class _AppShellState extends ConsumerState<_AppShell> {
         );
     }
   }
+}
+
+/// One edit of a Writer chord on an instrument. Compared by identity: opening
+/// the same chord again is another edit.
+class _LinkedEdit {
+  _LinkedEdit({
+    required this.saveId,
+    required this.projectId,
+    required this.workspace,
+  });
+
+  final String saveId;
+  final String projectId;
+  final AppWorkspace workspace;
 }
 
 class _StartupFailurePrompt extends StatelessWidget {
@@ -623,17 +636,59 @@ class _StartupRecoveryPrompt extends StatelessWidget {
   );
 }
 
+/// The strip of [edit], when this instrument holds one.
+Widget? _linkedEditStrip(
+  WidgetRef ref,
+  InstrumentBinding binding,
+  _LinkedEdit? edit,
+  VoidCallback onEnd,
+) => edit == null
+    ? null
+    : LinkedEditStrip(
+        key: ObjectKey(edit),
+        binding: binding,
+        projectId: edit.projectId,
+        saveId: edit.saveId,
+        onBack: () => ref
+            .read(workspaceNavigationProvider.notifier)
+            .open(AppWorkspace.writer),
+        onEnd: onEnd,
+      );
+
+class _HelpButton extends StatelessWidget {
+  const _HelpButton({required this.label, required this.tab});
+
+  final String label;
+
+  /// The page of the shared help it opens.
+  final int tab;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    message: label,
+    excludeFromSemantics: true,
+    child: Semantics(
+      label: label,
+      button: true,
+      child: IconBtn(
+        icon: Icons.help_outline_rounded,
+        onTap: () => showAppInfoPanel(context, initialTab: tab),
+      ),
+    ),
+  );
+}
+
 // ── Fretboard Screen ────────────────────────────────────────────────────────
 
 class _FretboardScreen extends ConsumerStatefulWidget {
   const _FretboardScreen({
-    required this.onHandoffCompleted,
-    required this.linkedEditSaveId,
+    required this.linkedEdit,
+    required this.onLinkedEditEnd,
     required this.onDifferentSaveLoaded,
   });
 
-  final VoidCallback onHandoffCompleted;
-  final String? linkedEditSaveId;
+  final _LinkedEdit? linkedEdit;
+  final VoidCallback onLinkedEditEnd;
   final ValueChanged<String> onDifferentSaveLoaded;
 
   @override
@@ -650,10 +705,6 @@ class _FretboardScreenState extends ConsumerState<_FretboardScreen> {
     final chordCommitted = ref.watch(fretboardChordCommittedProvider);
     final scaleInfo = resolveScaleDockState(ref, activeScale);
     final chordOffKey = ref.watch(fretboardBinding.chordOffKey);
-    final tuningLabel = formatTuningName(
-      tunings[state.currentTuning]!,
-      ref.watch(settingsProvider.select((s) => s.noteSpelling)),
-    );
 
     return InstrumentScreen(
       binding: fretboardBinding,
@@ -666,20 +717,12 @@ class _FretboardScreenState extends ConsumerState<_FretboardScreen> {
       onSaveRequested: () => showLibrarySheet(
         context: context,
         child: FretboardSavePanel(
-          linkedEditSaveId: widget.linkedEditSaveId,
+          linkedEditSaveId: widget.linkedEdit?.saveId,
           onDifferentSaveLoaded: widget.onDifferentSaveLoaded,
-          onHandoffCompleted: widget.onHandoffCompleted,
         ),
       ),
-      instrumentContext:
-          '$tuningLabel · ${state.capo == 0 ? 'Capo off' : 'Capo ${state.capo}'}',
       auditionControls: const FretboardAuditionControls(),
-      appBarActions: [
-        IconBtn(
-          icon: Icons.help_outline_rounded,
-          onTap: () => showAppInfoPanel(context, initialTab: 0),
-        ),
-      ],
+      appBarActions: [_HelpButton(label: 'Fretboard help', tab: 0)],
       studioControls: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16),
         child: Wrap(
@@ -732,7 +775,12 @@ class _FretboardScreenState extends ConsumerState<_FretboardScreen> {
       emptySubtitle:
           'Selected notes turn into detected chords and scales here.',
       detectionKey: const ValueKey('fret-detect'),
-      onHandoffCompleted: widget.onHandoffCompleted,
+      linkedEdit: _linkedEditStrip(
+        ref,
+        fretboardBinding,
+        widget.linkedEdit,
+        widget.onLinkedEditEnd,
+      ),
       scaleHasValue: scaleInfo.hasValue,
       scaleLabel: scaleInfo.label,
       scaleOffKey: chordOffKey,
@@ -865,13 +913,13 @@ class _TuneSectionLabel extends StatelessWidget {
 
 class _PianoScreen extends ConsumerStatefulWidget {
   const _PianoScreen({
-    required this.onHandoffCompleted,
-    required this.linkedEditSaveId,
+    required this.linkedEdit,
+    required this.onLinkedEditEnd,
     required this.onDifferentSaveLoaded,
   });
 
-  final VoidCallback onHandoffCompleted;
-  final String? linkedEditSaveId;
+  final _LinkedEdit? linkedEdit;
+  final VoidCallback onLinkedEditEnd;
   final ValueChanged<String> onDifferentSaveLoaded;
 
   @override
@@ -898,19 +946,11 @@ class _PianoScreenState extends ConsumerState<_PianoScreen> {
       onSaveRequested: () => showLibrarySheet(
         context: context,
         child: PianoSavePanel(
-          linkedEditSaveId: widget.linkedEditSaveId,
+          linkedEditSaveId: widget.linkedEdit?.saveId,
           onDifferentSaveLoaded: widget.onDifferentSaveLoaded,
-          onHandoffCompleted: widget.onHandoffCompleted,
         ),
       ),
-      instrumentContext:
-          '${pianoRanges[ref.watch(pianoProvider).currentRange]!.displayName} · Exact MIDI keys',
-      appBarActions: [
-        IconBtn(
-          icon: Icons.help_outline_rounded,
-          onTap: () => showAppInfoPanel(context, initialTab: 1),
-        ),
-      ],
+      appBarActions: [_HelpButton(label: 'Piano help', tab: 1)],
       studioControls: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16),
         child: Align(
@@ -938,7 +978,12 @@ class _PianoScreenState extends ConsumerState<_PianoScreen> {
       emptySubtitle:
           'Selected notes turn into detected chords and scales here.',
       detectionKey: const ValueKey('piano-detect'),
-      onHandoffCompleted: widget.onHandoffCompleted,
+      linkedEdit: _linkedEditStrip(
+        ref,
+        pianoBinding,
+        widget.linkedEdit,
+        widget.onLinkedEditEnd,
+      ),
       scaleHasValue: scaleInfo.hasValue,
       scaleLabel: scaleInfo.label,
       scaleOffKey: chordOffKey,

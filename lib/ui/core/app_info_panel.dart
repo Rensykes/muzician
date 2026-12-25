@@ -229,10 +229,11 @@ class _FretboardInfoTab extends StatelessWidget {
               icon: Icons.bookmarks_outlined,
               label: 'Save idea, Library & Add to Writer',
               desc:
-                  'Save idea opens the save flow for the current selection. '
-                  'Library finds, plays and organises them. Add to Writer accepts a valid '
-                  'Chord-mode selection with one note per string; Free-mode ideas '
-                  'remain available for saving and exploration.',
+                  'Save idea keeps the current selection under a name and a folder. '
+                  'Library finds, plays and organises what you saved. Add to '
+                  'Writer puts a chord on the next free bar of your song, and '
+                  'you stay here to add another. It needs Chord mode with one '
+                  'note per string; Free-mode ideas can still be saved.',
               color: StudioPalette.of(context).emerald,
             ),
           ],
@@ -376,10 +377,11 @@ class _PianoInfoTab extends StatelessWidget {
               icon: Icons.bookmarks_outlined,
               label: 'Save idea, Library & Add to Writer',
               desc:
-                  'Save idea opens the save flow for the current selection. '
-                  'Library finds, plays and organises them. Add to Writer carries valid '
-                  'selected MIDI notes into Harmony, whether or not they form a '
-                  'recognized chord.',
+                  'Save idea keeps the current selection under a name and a folder. '
+                  'Library finds, plays and organises what you saved. Add to '
+                  'Writer puts the notes on the next free bar of your song, '
+                  'whether or not they form a recognized chord, and you stay '
+                  'here to add more.',
               color: StudioPalette.of(context).emerald,
             ),
           ],

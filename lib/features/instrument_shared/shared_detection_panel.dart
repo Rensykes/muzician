@@ -9,6 +9,7 @@ library;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../models/fretboard.dart';
 import '../../models/harmonic_analysis.dart';
 import '../../models/project_config.dart';
@@ -28,7 +29,9 @@ import 'writer_handoff.dart';
 class SharedDetectionPanel extends ConsumerStatefulWidget {
   final InstrumentBinding binding;
   final VoidCallback? onChordPanelRequested;
-  final VoidCallback? onHandoffCompleted;
+
+  /// Shows Add to Writer here. The Studio workspace has it beside the notes.
+  final bool showAddToWriter;
 
   /// Lets the enclosing workspace own vertical scrolling and content height.
   final bool embedded;
@@ -37,7 +40,7 @@ class SharedDetectionPanel extends ConsumerStatefulWidget {
     super.key,
     required this.binding,
     this.onChordPanelRequested,
-    this.onHandoffCompleted,
+    this.showAddToWriter = false,
     this.embedded = false,
   });
 
@@ -220,13 +223,11 @@ class _SharedDetectionPanelState extends ConsumerState<SharedDetectionPanel> {
                               borderRadius: BorderRadius.circular(20),
                               color: isFocused
                                   ? StudioPalette.of(context).sky
-                                  : StudioPalette.of(
-                                      context,
-                                    ).sky.withValues(alpha: 0.15),
+                                  : StudioPalette.of(context).sky
+                                        .withValues(alpha: 0.15),
                               border: Border.all(
-                                color: StudioPalette.of(
-                                  context,
-                                ).sky.withValues(alpha: 0.65),
+                                color: StudioPalette.of(context).sky
+                                    .withValues(alpha: 0.65),
                                 width: 1,
                               ),
                             ),
@@ -319,22 +320,19 @@ class _SharedDetectionPanelState extends ConsumerState<SharedDetectionPanel> {
                                 ),
                                 decoration: BoxDecoration(
                                   borderRadius: BorderRadius.circular(10),
-                                  color: StudioPalette.of(
-                                    context,
-                                  ).violet.withValues(alpha: 0.12),
+                                  color: StudioPalette.of(context).violet
+                                      .withValues(alpha: 0.12),
                                   border: Border.all(
-                                    color: StudioPalette.of(
-                                      context,
-                                    ).violet.withValues(alpha: 0.45),
+                                    color: StudioPalette.of(context).violet
+                                        .withValues(alpha: 0.45),
                                     width: 1,
                                   ),
                                 ),
                                 child: Text(
                                   formatChordSymbol(result, spelling: spelling),
                                   style: TextStyle(
-                                    color: StudioPalette.of(
-                                      context,
-                                    ).textPrimary,
+                                    color: StudioPalette.of(context)
+                                        .textPrimary,
                                     fontSize: 12,
                                     fontWeight: FontWeight.w600,
                                   ),
@@ -404,9 +402,8 @@ class _SharedDetectionPanelState extends ConsumerState<SharedDetectionPanel> {
                                   borderRadius: BorderRadius.circular(10),
                                   color: isActive
                                       ? StudioPalette.of(context).emerald
-                                      : StudioPalette.of(
-                                          context,
-                                        ).emerald.withValues(alpha: 0.10),
+                                      : StudioPalette.of(context).emerald
+                                            .withValues(alpha: 0.10),
                                   border: Border.all(
                                     color: StudioPalette.of(context).emerald
                                         .withValues(
@@ -440,8 +437,7 @@ class _SharedDetectionPanelState extends ConsumerState<SharedDetectionPanel> {
                         fontStyle: FontStyle.italic,
                       ),
                     ),
-                  if (exactNotes.isNotEmpty &&
-                      widget.onHandoffCompleted != null) ...[
+                  if (exactNotes.isNotEmpty && widget.showAddToWriter) ...[
                     const SizedBox(height: 12),
                     SizedBox(
                       width: double.infinity,
@@ -455,8 +451,6 @@ class _SharedDetectionPanelState extends ConsumerState<SharedDetectionPanel> {
                                   ref: ref,
                                   binding: widget.binding,
                                   chordResults: chordResults,
-                                  onTransferComplete:
-                                      widget.onHandoffCompleted!,
                                 );
                               }
                             : null,
@@ -466,9 +460,8 @@ class _SharedDetectionPanelState extends ConsumerState<SharedDetectionPanel> {
                           minimumSize: const Size.fromHeight(48),
                           foregroundColor: StudioPalette.of(context).sky,
                           side: BorderSide(
-                            color: StudioPalette.of(
-                              context,
-                            ).sky.withValues(alpha: 0.55),
+                            color: StudioPalette.of(context).sky
+                                .withValues(alpha: 0.55),
                           ),
                         ),
                       ),

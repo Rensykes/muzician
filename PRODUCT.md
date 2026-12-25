@@ -23,7 +23,7 @@ using that project's default. **New project** in Writer asks for Piano or
 Fretboard each time and stores the choice on that project without changing the
 app-wide default. An authored chord has one canonical Save containing both
 its Writer chord and native instrument realization. Shared-save edits offer an
-explicit all-uses update or a standalone Save; replacing a Writer chord is a
+explicit all-uses update or a copy in the Library; replacing a Writer chord is a
 separate action that preserves its placement and lyrics.
 
 Harmony also accepts named, exact Piano and Fretboard Chord selections without
