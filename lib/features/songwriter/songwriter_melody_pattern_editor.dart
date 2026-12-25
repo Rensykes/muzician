@@ -9,6 +9,7 @@ import '../../models/arrangement_content.dart';
 import '../../models/songwriter.dart';
 import '../../schema/rules/piano_roll_rules.dart' as piano_roll_rules;
 import '../../schema/rules/pattern_bridge_rules.dart' as bridge;
+import '../../schema/rules/save_system_rules.dart' show isValidSaveName;
 import '../../schema/rules/songwriter_rules.dart'
     show melodyMaxBars, quantizeMelodyPatternLength;
 import '../../store/piano_roll_store.dart';
@@ -16,6 +17,7 @@ import '../../store/songwriter_store.dart';
 import '../../theme/studio_theme.dart';
 import '../../ui/core/muzician_dialog.dart';
 import '../piano_roll/piano_roll_screen_v2.dart';
+import 'songwriter_phrase_explorer.dart';
 
 /// Identifies the one just-created Writer placement eligible for its initial
 /// Piano Roll duration expansion. Existing-pattern editors should omit it.
@@ -43,6 +45,7 @@ Future<void> showSongwriterMelodyPatternEditor({
   required BuildContext context,
   required String patternId,
   SongwriterMelodyInitialPlacement? initialPlacement,
+  ({String sectionId, String laneId, String blockId})? source,
 }) => Navigator.of(context).push(
   MaterialPageRoute<void>(
     fullscreenDialog: true,
@@ -51,6 +54,7 @@ Future<void> showSongwriterMelodyPatternEditor({
       (_) => _SongwriterMelodyPatternEditor(
         patternId: patternId,
         initialPlacement: initialPlacement,
+        source: source,
       ),
     ),
   ),
@@ -60,10 +64,12 @@ class _SongwriterMelodyPatternEditor extends ConsumerStatefulWidget {
   const _SongwriterMelodyPatternEditor({
     required this.patternId,
     this.initialPlacement,
+    this.source,
   });
 
   final String patternId;
   final SongwriterMelodyInitialPlacement? initialPlacement;
+  final ({String sectionId, String laneId, String blockId})? source;
 
   @override
   ConsumerState<_SongwriterMelodyPatternEditor> createState() =>
@@ -77,6 +83,7 @@ class _SongwriterMelodyPatternEditorState
   int? _barCount;
   int? _projectMeasureTicks;
   String? _draftName;
+  bool _saving = false;
 
   @override
   void dispose() {
@@ -154,13 +161,13 @@ class _SongwriterMelodyPatternEditorState
     setState(() => _draftName = name);
   }
 
-  void _save(NotePattern pattern) {
+  NotePattern _draft(NotePattern pattern) {
     final state = _isolatedContainer!.read(pianoRollProvider);
     final measureTicks =
         _projectMeasureTicks ??
         ref.read(songwriterProvider).config.measureTicks;
     final draftedName = (_draftName ?? pattern.name).trim();
-    final updated = quantizeMelodyPatternLength(
+    return quantizeMelodyPatternLength(
       bridge.notePatternFromPianoRollState(
         state,
         patternId: pattern.id,
@@ -170,6 +177,45 @@ class _SongwriterMelodyPatternEditorState
       ),
       measureTicks,
     );
+  }
+
+  void _explore(NotePattern pattern) {
+    final roll = _isolatedContainer!.read(pianoRollProvider);
+    final project = ref.read(songwriterProvider);
+    final selected = roll.selectedNoteIds;
+    final scope = selected.isEmpty
+        ? roll.notes
+        : roll.notes.where((n) => selected.contains(n.id));
+    final tick =
+        (selected.isEmpty ? roll.selectedColumnTick : null) ??
+        (scope.isEmpty
+            ? 0
+            : scope.map((n) => n.startTick).reduce((a, b) => a < b ? a : b));
+    final bars = roll.config.totalMeasures;
+    final draft = _draft(pattern);
+    final flow = StudioPalette.of(context).isStudio;
+    showStudioModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      constraints: flow
+          ? const BoxConstraints(maxWidth: 1000)
+          : BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(context).height * .94,
+              maxWidth: 680,
+            ),
+      builder: (_) => SongwriterPhraseExplorer(
+        pattern: draft,
+        performance: project.melodyPerformancesByPatternId[pattern.id],
+        config: project.config,
+        selectedIds: selected,
+        bars: bars,
+        initialBar: (tick ~/ project.config.measureTicks).clamp(0, bars - 1),
+      ),
+    );
+  }
+
+  void _save(NotePattern pattern) {
+    final updated = _draft(pattern);
     ref
         .read(songwriterProvider.notifier)
         .saveMelodyPattern(
@@ -185,11 +231,65 @@ class _SongwriterMelodyPatternEditorState
     Navigator.pop(context);
   }
 
+  Future<void> _saveVariation(NotePattern pattern) async {
+    final source = widget.source!;
+    final draft = _draft(pattern);
+    if (draft.notes.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Add notes before saving a variation.')),
+      );
+      return;
+    }
+    final name = await showStudioDialog<String>(
+      context: context,
+      builder: (_) => _MelodyNameDialog(
+        initialName: '${draft.name} variation',
+        variation: true,
+      ),
+    );
+    if (name == null || !mounted) return;
+    setState(() => _saving = true);
+    final writer = ref.read(songwriterProvider.notifier);
+    final bool saved;
+    try {
+      saved = await writer.saveMelodyVariation(
+        sectionId: source.sectionId,
+        laneId: source.laneId,
+        blockId: source.blockId,
+        variation: draft.copyWith(name: name),
+      );
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    if (!saved) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            writer.lastHarmonyMutationError ??
+                'Could not save the variation. Your edits are still here.',
+          ),
+        ),
+      );
+      return;
+    }
+    Navigator.pop(context);
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text('Saved “$name” on a muted lane. Use Mixer to compare.'),
+      ),
+    );
+  }
+
   Widget _barsHeader(StudioPalette palette, int bars, int minimumBars) {
     final valueStyle = TextStyle(
       color: palette.textPrimary,
       fontSize: 15,
       fontWeight: FontWeight.w700,
+      fontFeatures: palette.isStudio
+          ? const [FontFeature.tabularFigures()]
+          : null,
     );
     final canDecrease = bars > minimumBars;
     final canIncrease = bars < melodyMaxBars;
@@ -211,11 +311,15 @@ class _SongwriterMelodyPatternEditorState
       onIncrease: canIncrease ? () => _setBars(bars + 1) : null,
       onDecrease: canDecrease ? () => _setBars(bars - 1) : null,
       child: Container(
-        decoration: BoxDecoration(
-          color: palette.surface,
-          border: Border(bottom: BorderSide(color: palette.glassBorder)),
-        ),
-        padding: const EdgeInsets.symmetric(horizontal: 12),
+        decoration: palette.isStudio
+            ? null
+            : BoxDecoration(
+                color: palette.surface,
+                border: Border(bottom: BorderSide(color: palette.glassBorder)),
+              ),
+        padding: palette.isStudio
+            ? null
+            : const EdgeInsets.symmetric(horizontal: 4),
         child: Wrap(
           crossAxisAlignment: WrapCrossAlignment.center,
           spacing: 2,
@@ -261,6 +365,128 @@ class _SongwriterMelodyPatternEditorState
     );
   }
 
+  Widget _flowHeader(
+    StudioPalette palette,
+    NotePattern pattern,
+    Widget bars,
+    bool canSaveCopy,
+  ) {
+    final name = _draftName ?? pattern.name;
+    final title = Row(
+      children: [
+        const CloseButton(),
+        Flexible(
+          child: Tooltip(
+            message: name,
+            child: Text(
+              name,
+              key: const Key('melodyEditorName'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: palette.textPrimary,
+                fontSize: 22,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -.6,
+              ),
+            ),
+          ),
+        ),
+        IconButton(
+          key: const Key('renameWriterMelodyPattern'),
+          onPressed: () => _rename(pattern),
+          tooltip: 'Rename melody',
+          icon: const Icon(Icons.edit_outlined, size: 18),
+          color: palette.textMuted,
+        ),
+      ],
+    );
+    final explore = TextButton.icon(
+      key: const Key('exploreWriterPhrase'),
+      onPressed: () => _explore(pattern),
+      style: TextButton.styleFrom(
+        backgroundColor: palette.dialogBg,
+        foregroundColor: palette.sky,
+      ),
+      icon: const Icon(Icons.travel_explore, size: 18),
+      label: const Text('Explore'),
+    );
+    final save = Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 8,
+      children: [
+        if (canSaveCopy)
+          Flexible(
+            flex: 4,
+            child: Tooltip(
+              message: 'Save as variation',
+              child: OutlinedButton(
+                key: const Key('saveWriterVariation'),
+                onPressed: () => _saveVariation(pattern),
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  side: BorderSide(color: palette.glassBorder),
+                ),
+                child: const Text('Save copy', textAlign: TextAlign.center),
+              ),
+            ),
+          ),
+        Flexible(
+          flex: 3,
+          child: FilledButton(
+            key: const Key('saveWriterMelodyPattern'),
+            onPressed: () => _save(pattern),
+            child: Text(canSaveCopy ? 'Update' : 'Save'),
+          ),
+        ),
+      ],
+    );
+    return LayoutBuilder(
+      builder: (context, bounds) {
+        final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+        final wide = bounds.maxWidth >= 760 * scale;
+        final inset = wide ? 24.0 : 16.0;
+        final separateSave = bounds.maxWidth < 364 * scale;
+        return DecoratedBox(
+          decoration: BoxDecoration(
+            border: Border(bottom: BorderSide(color: palette.glassBorder)),
+          ),
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(inset, 8, inset, 8),
+            child: Column(
+              spacing: 8,
+              children: [
+                Row(
+                  spacing: 12,
+                  children: [
+                    Expanded(child: title),
+                    if (wide) bars,
+                    if (!separateSave) explore,
+                    if (wide) save,
+                  ],
+                ),
+                if (separateSave)
+                  Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    runSpacing: 8,
+                    children: [bars, explore, save],
+                  )
+                else if (!wide)
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      bars,
+                      Flexible(child: save),
+                    ],
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final project = ref.watch(songwriterProvider);
@@ -279,50 +505,110 @@ class _SongwriterMelodyPatternEditorState
     final minimumBars = _lastNoteBar(rollState);
     final storedBars = _barCount ?? rollState.config.totalMeasures;
     final bars = storedBars < minimumBars ? minimumBars : storedBars;
+    final canSaveCopy = widget.source != null && pattern.notes.isNotEmpty;
+    final flow = palette.isStudio;
 
-    return Scaffold(
-      backgroundColor: palette.surface,
-      appBar: AppBar(
-        backgroundColor: palette.surface,
-        title: Text(
-          _draftName ?? pattern.name,
-          key: const Key('melodyEditorName'),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-        actions: [
-          IconButton(
-            key: const Key('renameWriterMelodyPattern'),
-            onPressed: () => _rename(pattern),
-            tooltip: 'Rename melody',
-            icon: const Icon(Icons.edit_outlined, size: 20),
-            color: palette.textSecondary,
-          ),
-          TextButton.icon(
-            key: const Key('saveWriterMelodyPattern'),
-            onPressed: () => _save(pattern),
-            icon: const Icon(Icons.save_outlined, size: 18),
-            label: const Text('Save'),
-            style: TextButton.styleFrom(foregroundColor: palette.sky),
-          ),
-          const SizedBox(width: 4),
-        ],
-      ),
-      body: UncontrolledProviderScope(
-        container: _isolatedContainer!,
-        child: Column(
-          children: [
-            _barsHeader(palette, bars, minimumBars),
-            const Expanded(
-              child: PianoRollScreenV2(
-                showScale: false,
-                showSavePanels: false,
-                showBackground: false,
-                lockTiming: true,
-                showSound: false,
+    return PopScope(
+      canPop: !_saving,
+      child: Scaffold(
+        backgroundColor: flow ? palette.scaffoldBg : palette.surface,
+        // Only the name dialog accepts text. Keep the canvas behind it stable
+        // when the landscape keyboard takes up most of the screen.
+        resizeToAvoidBottomInset: !flow,
+        appBar: flow
+            ? null
+            : AppBar(
+                backgroundColor: palette.surface,
+                title: Text(
+                  _draftName ?? pattern.name,
+                  key: const Key('melodyEditorName'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                actions: [
+                  IconButton(
+                    key: const Key('renameWriterMelodyPattern'),
+                    onPressed: _saving ? null : () => _rename(pattern),
+                    tooltip: 'Rename melody',
+                    icon: const Icon(Icons.edit_outlined, size: 20),
+                    color: palette.textSecondary,
+                  ),
+                  TextButton.icon(
+                    key: const Key('saveWriterMelodyPattern'),
+                    onPressed: _saving ? null : () => _save(pattern),
+                    icon: const Icon(Icons.save_outlined, size: 18),
+                    label: Text(canSaveCopy ? 'Update' : 'Save'),
+                    style: TextButton.styleFrom(foregroundColor: palette.sky),
+                  ),
+                  const SizedBox(width: 4),
+                ],
+              ),
+        body: AbsorbPointer(
+          absorbing: _saving,
+          child: UncontrolledProviderScope(
+            container: _isolatedContainer!,
+            child: SafeArea(
+              top: flow,
+              bottom: flow,
+              left: flow,
+              right: flow,
+              maintainBottomViewPadding: flow,
+              child: Column(
+                children: [
+                  if (flow)
+                    _flowHeader(
+                      palette,
+                      pattern,
+                      _barsHeader(palette, bars, minimumBars),
+                      canSaveCopy,
+                    )
+                  else
+                    Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      alignment: WrapAlignment.spaceBetween,
+                      children: [
+                        _barsHeader(palette, bars, minimumBars),
+                        TextButton.icon(
+                          key: const Key('exploreWriterPhrase'),
+                          onPressed: () => _explore(pattern),
+                          style: TextButton.styleFrom(
+                            minimumSize: const Size(44, 44),
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                          ),
+                          icon: const Icon(Icons.travel_explore, size: 18),
+                          label: const Text('Explore'),
+                        ),
+                        if (canSaveCopy)
+                          Tooltip(
+                            message: 'Save as variation',
+                            child: TextButton(
+                              key: const Key('saveWriterVariation'),
+                              onPressed: () => _saveVariation(pattern),
+                              style: TextButton.styleFrom(
+                                minimumSize: const Size(44, 44),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                ),
+                              ),
+                              child: const Text('Save copy'),
+                            ),
+                          ),
+                      ],
+                    ),
+                  if (_saving) const LinearProgressIndicator(),
+                  const Expanded(
+                    child: PianoRollScreenV2(
+                      showScale: false,
+                      showSavePanels: false,
+                      showBackground: false,
+                      lockTiming: true,
+                      showSound: false,
+                    ),
+                  ),
+                ],
               ),
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -330,9 +616,10 @@ class _SongwriterMelodyPatternEditorState
 }
 
 class _MelodyNameDialog extends StatefulWidget {
-  const _MelodyNameDialog({required this.initialName});
+  const _MelodyNameDialog({required this.initialName, this.variation = false});
 
   final String initialName;
+  final bool variation;
 
   @override
   State<_MelodyNameDialog> createState() => _MelodyNameDialogState();
@@ -364,6 +651,10 @@ class _MelodyNameDialogState extends State<_MelodyNameDialog> {
       setState(() => _error = 'Enter a melody name.');
       return;
     }
+    if (widget.variation && !isValidSaveName(name)) {
+      setState(() => _error = 'Use at most 80 characters.');
+      return;
+    }
     Navigator.pop(context, name);
   }
 
@@ -371,7 +662,7 @@ class _MelodyNameDialogState extends State<_MelodyNameDialog> {
   Widget build(BuildContext context) {
     final palette = StudioPalette.of(context);
     return MuzicianDialog(
-      title: 'Rename melody',
+      title: widget.variation ? 'Save as variation' : 'Rename melody',
       content: TextField(
         key: const Key('melodyNameField'),
         controller: _controller,
@@ -381,6 +672,10 @@ class _MelodyNameDialogState extends State<_MelodyNameDialog> {
         style: TextStyle(color: palette.textPrimary),
         decoration: InputDecoration(
           hintText: 'Melody name',
+          helperText: widget.variation
+              ? 'Save the entire edited phrase on a new muted lane. The original and linked copies stay unchanged.'
+              : null,
+          helperMaxLines: 6,
           hintStyle: TextStyle(color: palette.textMuted),
           errorText: _error,
         ),
@@ -396,7 +691,7 @@ class _MelodyNameDialogState extends State<_MelodyNameDialog> {
           onPressed: () => Navigator.pop(context),
         ),
         MuzicianDialogButton(
-          'Save',
+          widget.variation ? 'Save copy' : 'Save',
           emphasis: MuzicianDialogEmphasis.primary,
           buttonKey: const Key('melodyNameApply'),
           onPressed: _submit,

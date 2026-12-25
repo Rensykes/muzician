@@ -153,16 +153,14 @@ void main() {
     await tester.tap(find.byKey(const Key('writerMenuTile_play_along')));
     await tester.pumpAndSettle();
 
-    // Below 600 wide the opening lands directly in the in-app full screen,
-    // with the device forced to landscape (2 orientations requested).
+    // The full-screen route must not force rotation of a phone on a stand.
     expect(find.byKey(const Key('playAlongFullScreenView')), findsOneWidget);
     expect(
       orientationCalls.where(
         (c) => c.method == 'SystemChrome.setPreferredOrientations',
       ),
-      hasLength(1),
+      isEmpty,
     );
-    expect((orientationCalls.last.arguments as List).length, 2);
     expect(container.read(songwriterPracticeProvider).open, isTrue);
     final fullScreen = find.byKey(const Key('playAlongFullScreenView'));
     String scoped(String key) => tester
@@ -179,12 +177,11 @@ void main() {
     );
     expect(tester.takeException(), isNull);
 
-    // The top button closes play along entirely: orientations restored
-    // (all 4), playback stopped, panel gone — no invisible audio.
+    // Stop playback but leave Writer at the bar the musician was practising.
     transport.put(
       const SongwriterPlaybackState(
         status: SongwriterPlaybackStatus.playing,
-        currentTick: 4,
+        currentTick: 20,
         totalTicks: 32,
         measureTicks: 16,
       ),
@@ -199,11 +196,13 @@ void main() {
       container.read(songwriterPlaybackProvider).status,
       SongwriterPlaybackStatus.idle,
     );
+    expect(container.read(songwriterStartTickProvider), 16);
     expect(
-      orientationCalls.last.method,
-      'SystemChrome.setPreferredOrientations',
+      orientationCalls.where(
+        (c) => c.method == 'SystemChrome.setPreferredOrientations',
+      ),
+      isEmpty,
     );
-    expect((orientationCalls.last.arguments as List).length, 4);
     expect(tester.takeException(), isNull);
   });
 

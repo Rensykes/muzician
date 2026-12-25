@@ -8,8 +8,10 @@ import '../../theme/muzician_theme.dart';
 import '../../theme/studio_theme.dart';
 import '../../models/fretboard.dart';
 import '../../models/save_system.dart';
+import '../../schema/rules/piano_rules.dart' show pianoRanges;
 import '../../schema/rules/songwriter_rules.dart'
     show isWriterEligibleNativeSelection;
+import '../../store/piano_store.dart' show pianoBinding, pianoProvider;
 import '../../store/settings_store.dart';
 import '../../utils/note_utils.dart';
 import '../../models/harmonic_analysis.dart';
@@ -62,6 +64,10 @@ class InstrumentScreen extends ConsumerWidget {
   final Widget board;
   final double boardHeight;
 
+  /// Extra height a board needs in Studio Flow, where the Piano adds its
+  /// octave overview below the keys.
+  final double flowBoardExtraHeight;
+
   final String emptyTitle;
   final String emptySubtitle;
 
@@ -94,6 +100,7 @@ class InstrumentScreen extends ConsumerWidget {
     required this.appBarActions,
     required this.board,
     required this.boardHeight,
+    this.flowBoardExtraHeight = 0,
     required this.emptyTitle,
     required this.emptySubtitle,
     required this.onChordPanelRequested,
@@ -373,28 +380,18 @@ class _StudioInstrumentWorkspaceState
     _expanded = true;
   });
 
+  void _showSetup() => setState(() {
+    _tab = 2;
+    _expanded = true;
+  });
+
   @override
   Widget build(BuildContext context) {
     final s = widget.screen;
     final p = StudioPalette.of(context);
     final notes = ref.watch(s.binding.selectedNotes);
-    final header = WorkspaceHeader(
-      title: s.title,
-      chipLabel: s.appBarChipLabel,
-      actions: [
-        if (s.projectContext != null) s.projectContext!,
-        ...s.appBarActions,
-      ],
-    );
-    final compactHeader = CompactAppBar(
-      title: s.title,
-      chipLabel: s.appBarChipLabel,
-      actions: [
-        if (s.projectContext != null) s.projectContext!,
-        ...s.appBarActions,
-      ],
-    );
-    final baseCanvasHeight = s.modeSegment == null ? 226.0 : 212.0;
+    final baseCanvasHeight =
+        (s.modeSegment == null ? 226.0 : 212.0) + s.flowBoardExtraHeight;
     Widget buildCanvas(double scale) => KeyedSubtree(
       key: _canvasStateKey,
       child: SizedBox(
@@ -407,7 +404,6 @@ class _StudioInstrumentWorkspaceState
         ),
       ),
     );
-    final controls = s.studioControls ?? s.modeSegment;
     final selection = KeyedSubtree(
       key: _selectionStateKey,
       child: _StudioSelectionSummary(screen: s),
@@ -415,7 +411,7 @@ class _StudioInstrumentWorkspaceState
     Widget buildContent(Widget canvas) => Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
-      children: [?controls, canvas, ?s.auditionControls, selection],
+      children: [canvas, ?s.auditionControls, selection],
     );
 
     Widget buildPanel(int index, Widget child) => KeyedSubtree(
@@ -470,20 +466,68 @@ class _StudioInstrumentWorkspaceState
               ),
     };
 
-    Widget scaleButton() => TextButton.icon(
-      key: const Key('instrumentScale'),
-      onPressed: s.onScalePanelRequested,
-      icon: Icon(
+    final scaleColor = s.scaleOffKey
+        ? p.orange
+        : s.scaleHasValue
+        ? p.emerald
+        : p.textSecondary;
+    final scaleActive = s.scaleHasValue || s.scaleOffKey;
+    Widget scaleButton() {
+      final icon = Icon(
         s.scaleOffKey ? Icons.warning_amber_rounded : Icons.stacked_line_chart,
         size: 18,
-        color: s.scaleOffKey ? p.orange : p.emerald,
-      ),
-      label: Text(s.scaleLabel, maxLines: 1, overflow: TextOverflow.ellipsis),
-    );
+        color: s.scaleOffKey ? p.orange : scaleColor,
+      );
+      final label = Text(
+        'Scale',
+        semanticsLabel: s.scaleHasValue ? 'Scale: ${s.scaleLabel}' : null,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      );
+      if (!scaleActive) {
+        return TextButton.icon(
+          key: const Key('instrumentScale'),
+          onPressed: s.onScalePanelRequested,
+          style: TextButton.styleFrom(foregroundColor: p.textSecondary),
+          icon: icon,
+          label: label,
+        );
+      }
+      // An applied scale becomes a filled, outlined pill in the colour of the
+      // chosen scale chips, so the state is not colour alone.
+      return TextButton(
+        key: const Key('instrumentScale'),
+        onPressed: s.onScalePanelRequested,
+        style: TextButton.styleFrom(
+          foregroundColor: scaleColor,
+          padding: EdgeInsets.zero,
+        ),
+        child: DecoratedBox(
+          key: const Key('instrumentScaleActive'),
+          decoration: BoxDecoration(
+            color: scaleColor.withValues(alpha: .16),
+            border: Border.all(color: scaleColor),
+            borderRadius: BorderRadius.circular(22),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                icon,
+                const SizedBox(width: 8),
+                Flexible(child: label),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
 
     Widget libraryButton() => TextButton.icon(
       key: const Key('instrumentLibrary'),
       onPressed: s.onSaveRequested,
+      style: TextButton.styleFrom(foregroundColor: p.textSecondary),
       icon: const Icon(Icons.bookmarks_outlined, size: 18),
       label: const Text(
         'Library',
@@ -502,19 +546,11 @@ class _StudioInstrumentWorkspaceState
       final expanded = _expanded || !collapsible;
       return Container(
         key: const Key('instrumentInspector'),
-        margin: tightHeight
-            ? const EdgeInsets.symmetric(horizontal: 16)
-            : const EdgeInsets.fromLTRB(16, 8, 16, 16),
-        decoration: BoxDecoration(
-          color: p.dialogBg,
-          border: Border.all(color: p.glassBorder),
-          borderRadius: BorderRadius.circular(10),
-        ),
+        margin: const EdgeInsets.symmetric(horizontal: 16),
         child: Column(
           mainAxisSize: MainAxisSize.max,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (shortLandscape && controls != null) controls,
             Row(
               children: [
                 for (final (index, label) in const [
@@ -530,7 +566,7 @@ class _StudioInstrumentWorkspaceState
                             color: expanded && _tab == index
                                 ? p.sky
                                 : p.glassBorder,
-                            width: expanded && _tab == index ? 2 : 1,
+                            width: expanded && _tab == index ? 3 : 1,
                           ),
                         ),
                       ),
@@ -582,7 +618,7 @@ class _StudioInstrumentWorkspaceState
               ),
             ),
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              padding: EdgeInsets.zero,
               child: Row(
                 children: [
                   Expanded(child: scaleButton()),
@@ -590,10 +626,7 @@ class _StudioInstrumentWorkspaceState
                   IconButton(
                     key: const Key('instrumentSetupShortcut'),
                     tooltip: s.instrumentContext ?? 'Instrument setup',
-                    onPressed: () => setState(() {
-                      _tab = 2;
-                      _expanded = true;
-                    }),
+                    onPressed: _showSetup,
                     icon: const Icon(Icons.tune_rounded, size: 18),
                   ),
                 ],
@@ -605,74 +638,75 @@ class _StudioInstrumentWorkspaceState
     }
 
     Widget buildDock() {
+      final tools = Row(
+        children: [
+          Flexible(child: scaleButton()),
+          const SizedBox(width: 8),
+          Flexible(child: libraryButton()),
+        ],
+      );
+      final toggle = IconButton(
+        key: const Key('instrumentInspectorToggle'),
+        tooltip: _expanded ? 'Collapse inspector' : 'Expand inspector',
+        onPressed: () => setState(() => _expanded = !_expanded),
+        icon: Icon(_expanded ? Icons.expand_more : Icons.expand_less, size: 18),
+      );
+      final inlineTools = _expanded;
       Widget column(int index, String title) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-            child: Text(
-              title,
-              style: TextStyle(
-                color: p.textSecondary,
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
+          Row(
+            children: [
+              Expanded(
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(index == 1 ? 0 : 16, 12, 0, 8),
+                  child: Text(
+                    title,
+                    style: TextStyle(
+                      color: index == 1 ? p.sky : p.textPrimary,
+                      fontSize: 19,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
               ),
-            ),
+              if (inlineTools && index == 2) toggle,
+            ],
           ),
+          if (inlineTools && index == 0) tools,
           Expanded(child: buildPanel(index, panelBody(index))),
         ],
       );
-      final divider = VerticalDivider(width: 1, color: p.glassBorder);
+      final divider = const SizedBox(width: 20);
       final columns = Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Expanded(flex: 3, child: column(0, 'Notes')),
           divider,
-          Expanded(flex: 4, child: column(1, 'Voicings')),
+          Expanded(flex: 5, child: column(1, 'Voicings')),
           divider,
           Expanded(flex: 3, child: column(2, 'Setup')),
         ],
       );
       return Container(
         key: const Key('instrumentDock'),
-        margin: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-        decoration: BoxDecoration(
-          color: p.dialogBg,
-          border: Border.all(color: p.glassBorder),
-          borderRadius: BorderRadius.circular(10),
-        ),
+        margin: const EdgeInsets.symmetric(horizontal: 16),
         child: Column(
           mainAxisSize: _expanded ? MainAxisSize.max : MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Row(
-                      children: [
-                        Flexible(child: scaleButton()),
-                        const SizedBox(width: 8),
-                        Flexible(child: libraryButton()),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    key: const Key('instrumentInspectorToggle'),
-                    tooltip: _expanded
-                        ? 'Collapse inspector'
-                        : 'Expand inspector',
-                    onPressed: () => setState(() => _expanded = !_expanded),
-                    icon: Icon(
-                      _expanded ? Icons.expand_more : Icons.expand_less,
-                      size: 18,
-                    ),
-                  ),
-                ],
+            if (!inlineTools) ...[
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                child: Row(
+                  children: [
+                    Expanded(child: tools),
+                    toggle,
+                  ],
+                ),
               ),
-            ),
-            Divider(height: 1, color: p.glassBorder),
+              Divider(height: 1, color: p.glassBorder),
+            ],
             // Collapsed panels stay mounted but take no space.
             if (_expanded)
               Expanded(child: columns)
@@ -702,14 +736,19 @@ class _StudioInstrumentWorkspaceState
                 constraints.maxHeight < 500;
             final wide = tier != InstrumentLayoutTier.compact;
             final textScale = MediaQuery.textScalerOf(context).scale(14);
+            final threeColumns =
+                tier == InstrumentLayoutTier.dock &&
+                constraints.maxWidth >= 1100;
+            final topBar = _FlowHeader(
+              screen: s,
+              onSetup: threeColumns ? null : _showSetup,
+            );
             final inspector = KeyedSubtree(
               key: _inspectorStateKey,
               child: LayoutBuilder(
                 builder: (context, panelConstraints) {
                   final collapsedHeight =
-                      140.0 +
-                      (textScale - 14).clamp(0, 28) * 4 +
-                      (shortLandscape && controls != null ? 52 : 0);
+                      140.0 + (textScale - 14).clamp(0, 28) * 4;
                   return Align(
                     alignment: Alignment.topCenter,
                     child: SizedBox(
@@ -733,13 +772,11 @@ class _StudioInstrumentWorkspaceState
             );
             if (tier == InstrumentLayoutTier.dock) {
               final scale = dockCanvasScale(constraints.maxHeight);
-              final threeColumns = constraints.maxWidth >= 1100;
               return Column(
                 key: const Key('studioInstrumentDockLayout'),
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  header,
-                  ?controls,
+                  topBar,
                   buildCanvas(scale),
                   ?s.auditionControls,
                   selection,
@@ -762,44 +799,37 @@ class _StudioInstrumentWorkspaceState
               // mounted (Offstage) while closed so its tab, scroll positions
               // and picker state survive, as do the canvas/selection keys.
               final panelWidth = constraints.maxWidth >= 1000 ? 360.0 : 316.0;
+              final toggle = Tooltip(
+                message: _sideOpen ? 'Hide inspector' : 'Show inspector',
+                child: TextButton.icon(
+                  key: const Key('instrumentLandscapeInspectorToggle'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: _sideOpen ? p.sky : p.textSecondary,
+                    minimumSize: const Size(44, 44),
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                  ),
+                  onPressed: () => setState(() {
+                    _sideOpen = !_sideOpen;
+                    if (_sideOpen) _expanded = true;
+                  }),
+                  icon: const Icon(Icons.view_sidebar_outlined, size: 22),
+                  label: const Text(
+                    'Inspector',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              );
               return Column(
                 key: const Key('studioInstrumentLandscapeLayout'),
                 children: [
-                  CompactAppBar(
-                    title: s.title,
-                    chipLabel: s.appBarChipLabel,
-                    actions: [
-                      if (s.projectContext != null) s.projectContext!,
-                      ...s.appBarActions,
-                      Tooltip(
-                        message: _sideOpen
-                            ? 'Hide inspector'
-                            : 'Show inspector',
-                        child: TextButton.icon(
-                          key: const Key('instrumentLandscapeInspectorToggle'),
-                          style: TextButton.styleFrom(
-                            foregroundColor: _sideOpen
-                                ? p.sky
-                                : p.textSecondary,
-                            minimumSize: const Size(44, 44),
-                            padding: const EdgeInsets.symmetric(horizontal: 8),
-                          ),
-                          onPressed: () => setState(() {
-                            _sideOpen = !_sideOpen;
-                            if (_sideOpen) _expanded = true;
-                          }),
-                          icon: const Icon(
-                            Icons.view_sidebar_outlined,
-                            size: 22,
-                          ),
-                          label: const Text(
-                            'Inspector',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ),
-                    ],
+                  _FlowHeader(
+                    screen: s,
+                    inspector: toggle,
+                    onSetup: () {
+                      _sideOpen = true;
+                      _showSetup();
+                    },
                   ),
                   Expanded(
                     child: Row(
@@ -830,7 +860,7 @@ class _StudioInstrumentWorkspaceState
             if (wide) {
               return Column(
                 children: [
-                  shortLandscape ? compactHeader : header,
+                  topBar,
                   Expanded(
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -863,22 +893,29 @@ class _StudioInstrumentWorkspaceState
                 ],
               );
             }
-            final shortAuditionLayout =
-                s.auditionControls != null && constraints.maxHeight < 600;
+            // A short, narrow window can have less than one touch target
+            // left below the header and full-size board (e.g. 568 × 320
+            // with bottom navigation). Only then scroll the board as well.
+            final scrollBoard =
+                constraints.maxHeight < baseCanvasHeight + 100 + 44;
+            final scrollLower =
+                constraints.maxHeight < 640 ||
+                textScale > 17 ||
+                constraints.maxWidth < 340;
+            final top = [topBar, buildCanvas(1)];
             return Column(
               key: const Key('studioInstrumentCompactLayout'),
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                constraints.maxHeight < 600 ? compactHeader : header,
-                ?controls,
-                buildCanvas(1),
-                if (shortAuditionLayout)
+                if (!scrollBoard) ...top,
+                if (scrollLower)
                   Expanded(
                     child: SingleChildScrollView(
                       key: const Key('studioInstrumentLowerScroll'),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
+                          if (scrollBoard) ...top,
                           ?s.auditionControls,
                           selection,
                           // Preserve a useful bounded inspector below the
@@ -898,6 +935,159 @@ class _StudioInstrumentWorkspaceState
           },
         ),
       ),
+    );
+  }
+}
+
+/// The project stays separate from the instrument controls except in the
+/// board-first layout, where the single row leaves room for the selection.
+class _FlowHeader extends ConsumerWidget {
+  const _FlowHeader({
+    required this.screen,
+    required this.onSetup,
+    this.inspector,
+  });
+
+  final InstrumentScreen screen;
+  final VoidCallback? onSetup;
+  final Widget? inspector;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final p = StudioPalette.of(context);
+    final compact = inspector != null;
+    final showRange =
+        screen.binding == pianoBinding &&
+        onSetup != null &&
+        screen.setupBuilder != null;
+    final range = showRange
+        ? pianoRanges[ref.watch(
+            pianoProvider.select((state) => state.currentRange),
+          )]
+        : null;
+    final project = screen.projectContext;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final wide = !compact && constraints.maxWidth >= 1100;
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (!compact)
+              Container(
+                margin: const EdgeInsets.symmetric(horizontal: 16),
+                decoration: BoxDecoration(
+                  border: Border(bottom: BorderSide(color: p.glassBorder)),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: project,
+                      ),
+                    ),
+                    if (screen.appBarChipLabel != null)
+                      Flexible(
+                        child: StatusChip(label: screen.appBarChipLabel!),
+                      ),
+                    if (screen.scaleHasValue)
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.centerRight,
+                          child: Text(
+                            screen.scaleLabel,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: screen.scaleOffKey
+                                  ? p.orange
+                                  : p.textSecondary,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ...screen.appBarActions,
+                  ],
+                ),
+              ),
+            Container(
+              constraints: BoxConstraints(
+                minHeight: compact
+                    ? 50
+                    : wide
+                    ? 68
+                    : 54,
+              ),
+              padding: const EdgeInsets.only(left: 16),
+              child: Row(
+                children: [
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: constraints.maxWidth * (compact ? 0.3 : 0.46),
+                    ),
+                    child: Text(
+                      screen.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: p.textPrimary,
+                        fontSize: compact
+                            ? 23
+                            : wide
+                            ? 34
+                            : 27,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -1,
+                      ),
+                    ),
+                  ),
+                  if (compact && project != null) ...[
+                    const SizedBox(width: 12),
+                    Flexible(child: project),
+                  ],
+                  // Let enlarged controls scroll rather than reducing hit areas.
+                  Expanded(
+                    flex: 3,
+                    child: SingleChildScrollView(
+                      primary: false,
+                      scrollDirection: Axis.horizontal,
+                      reverse: true,
+                      child: Row(
+                        children: [
+                          if (range != null)
+                            TextButton.icon(
+                              key: const Key('instrumentRange'),
+                              onPressed: onSetup,
+                              style: TextButton.styleFrom(
+                                foregroundColor: p.textSecondary,
+                                padding: EdgeInsets.zero,
+                              ),
+                              label: Text(
+                                '${range.endMidi - range.startMidi + 1} keys',
+                              ),
+                              iconAlignment: IconAlignment.end,
+                              icon: const Icon(
+                                Icons.expand_more_rounded,
+                                size: 18,
+                              ),
+                            ),
+                          ?screen.studioControls,
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (compact) ...[
+                    ...screen.appBarActions,
+                    inspector!,
+                    const SizedBox(width: 8),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }
@@ -966,7 +1156,9 @@ class InstrumentModeMenu<T> extends StatelessWidget {
           style: TextButton.styleFrom(
             foregroundColor: palette.textSecondary,
             minimumSize: const Size(44, 44),
-            padding: const EdgeInsets.symmetric(horizontal: 10),
+            padding: EdgeInsets.symmetric(
+              horizontal: palette.isStudio ? 4 : 10,
+            ),
           ),
           onPressed: () =>
               controller.isOpen ? controller.close() : controller.open(),
@@ -976,7 +1168,10 @@ class InstrumentModeMenu<T> extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(selected.$2),
+                if (palette.isStudio)
+                  Flexible(child: Text(selected.$2))
+                else
+                  Text(selected.$2),
                 const SizedBox(width: 4),
                 const Icon(Icons.expand_more_rounded, size: 18),
               ],
@@ -988,11 +1183,33 @@ class InstrumentModeMenu<T> extends StatelessWidget {
   }
 }
 
-enum _SelectionAction { save, writer }
-
 class _StudioSelectionSummary extends ConsumerWidget {
   const _StudioSelectionSummary({required this.screen});
   final InstrumentScreen screen;
+
+  Future<void> _addToWriter(BuildContext context, WidgetRef ref) async {
+    final onComplete = screen.onHandoffCompleted;
+    if (onComplete == null) return;
+    await startWriterHandoff(
+      context: context,
+      ref: ref,
+      binding: screen.binding,
+      chordResults: detectChordResultsFromExactNotes(
+        ref.read(screen.binding.exactNotes),
+      ),
+      onTransferComplete: onComplete,
+    );
+  }
+
+  Future<void> _showSelection(BuildContext context) =>
+      showStudioModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.85,
+        ),
+        builder: (_) => _StudioSelectionActions(screen: screen),
+      );
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1004,6 +1221,40 @@ class _StudioSelectionSummary extends ConsumerWidget {
         ? detectChordResultsFromExactNotes(exact)
         : <ChordDetectionResult>[];
     final count = '${exact.length} ${exact.length == 1 ? 'note' : 'notes'}';
+    if (notes.isNotEmpty) {
+      final eligibility = screen.binding.eligibilityState;
+      if (eligibility != null) ref.watch(eligibility);
+      final snapshot = screen.binding.captureSnapshot(ref);
+      final eligible =
+          exact.isNotEmpty && isWriterEligibleNativeSelection(snapshot);
+      final ordered = [...exact]
+        ..sort((a, b) => a.midiNote.compareTo(b.midiNote));
+      final pitches = snapshot is FretboardSnapshot
+          ? ordered
+                .map(
+                  (n) =>
+                      formatRootChoiceLabel(n.pitchClass, spelling: spelling),
+                )
+                .toSet()
+          : ordered.map(
+              (n) => formatMidiNoteLabel(n.midiNote, spelling: spelling),
+            );
+      return _FlowSelection(
+        symbol: chords.isEmpty
+            ? null
+            : formatChordSymbol(chords.first, spelling: spelling),
+        pitches: pitches.join(' · '),
+        count: count,
+        onDetails: () => _showSelection(context),
+        onSave: screen.onSaveRequested,
+        onWriter: eligible && screen.onHandoffCompleted != null
+            ? () => _addToWriter(context, ref)
+            : null,
+        unavailable: !eligible && snapshot is FretboardSnapshot
+            ? _handoffReason(snapshot)
+            : null,
+      );
+    }
     final title = notes.isEmpty
         ? screen.emptyTitle
         : chords.isEmpty
@@ -1019,37 +1270,7 @@ class _StudioSelectionSummary extends ConsumerWidget {
           minimumSize: const Size(44, 44),
           padding: const EdgeInsets.symmetric(horizontal: 8),
         ),
-        onPressed: notes.isEmpty
-            ? null
-            : () async {
-                final action =
-                    await showStudioModalBottomSheet<_SelectionAction>(
-                      context: context,
-                      isScrollControlled: true,
-                      constraints: BoxConstraints(
-                        maxHeight: MediaQuery.sizeOf(context).height * 0.85,
-                      ),
-                      builder: (_) => _StudioSelectionActions(screen: screen),
-                    );
-                if (!context.mounted) return;
-                switch (action) {
-                  case _SelectionAction.save:
-                    screen.onSaveRequested?.call();
-                  case _SelectionAction.writer:
-                    if (screen.onHandoffCompleted == null) return;
-                    await startWriterHandoff(
-                      context: context,
-                      ref: ref,
-                      binding: screen.binding,
-                      chordResults: detectChordResultsFromExactNotes(
-                        ref.read(screen.binding.exactNotes),
-                      ),
-                      onTransferComplete: screen.onHandoffCompleted!,
-                    );
-                  case null:
-                    break;
-                }
-              },
+        onPressed: notes.isEmpty ? null : () => _showSelection(context),
         child: Row(
           children: [
             Expanded(
@@ -1077,6 +1298,174 @@ class _StudioSelectionSummary extends ConsumerWidget {
   }
 }
 
+String _handoffReason(FretboardSnapshot snapshot) =>
+    snapshot.inputMode == FretboardInputMode.free
+    ? 'Switch to Chord mode and keep one note per string to add this selection to Writer.'
+    : 'Chord mode requires one valid note per string. Remove extra or invalid positions to add this selection to Writer.';
+
+/// Only the pitch readout opens details. Save and transfer are direct actions.
+class _FlowSelection extends StatelessWidget {
+  const _FlowSelection({
+    required this.symbol,
+    required this.pitches,
+    required this.count,
+    required this.onDetails,
+    required this.onSave,
+    required this.onWriter,
+    required this.unavailable,
+  });
+
+  final String? symbol;
+  final String pitches;
+  final String count;
+  final VoidCallback onDetails;
+  final VoidCallback? onSave;
+  final VoidCallback? onWriter;
+  final String? unavailable;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = StudioPalette.of(context);
+    final short = MediaQuery.sizeOf(context).height < 500;
+    final rule = BorderSide(color: p.glassBorder);
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 16),
+      decoration: BoxDecoration(
+        border: short ? null : Border(top: rule, bottom: rule),
+      ),
+      constraints: BoxConstraints(minHeight: short ? 62 : 82),
+      alignment: Alignment.center,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final width = constraints.maxWidth;
+          final stacked =
+              width < 300 ||
+              width < MediaQuery.textScalerOf(context).scale(280);
+          final details = Tooltip(
+            message: 'Selection details',
+            child: TextButton(
+              key: const Key('instrumentSelectionActions'),
+              style: TextButton.styleFrom(
+                foregroundColor: p.textPrimary,
+                padding: EdgeInsets.zero,
+                alignment: Alignment.centerLeft,
+              ),
+              onPressed: onDetails,
+              child: Row(
+                children: [
+                  if (symbol != null) ...[
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: width * (stacked ? 0.42 : 0.22),
+                      ),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          symbol!,
+                          key: const Key('instrumentSelectionTitle'),
+                          style: const TextStyle(
+                            fontSize: 44,
+                            height: 1.03,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: -1.5,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                  ],
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          pitches,
+                          key: symbol == null
+                              ? const Key('instrumentSelectionTitle')
+                              : null,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                count,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: p.textSecondary,
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ),
+                            Icon(
+                              Icons.expand_more_rounded,
+                              size: 16,
+                              color: p.textSecondary,
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (stacked) details,
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  if (!stacked) Expanded(child: details),
+                  IconButton(
+                    key: const Key('instrumentSaveIdea'),
+                    tooltip: 'Save idea',
+                    onPressed: onSave,
+                    icon: const Icon(Icons.bookmark_border_rounded, size: 22),
+                  ),
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: stacked ? width - 48 : width * 0.46,
+                    ),
+                    child: FilledButton.icon(
+                      key: const Key('addInstrumentSelectionToWriter'),
+                      onPressed: onWriter,
+                      iconAlignment: IconAlignment.end,
+                      icon: const Icon(Icons.arrow_forward_rounded, size: 18),
+                      label: const Text(
+                        'Add to Writer',
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (unavailable != null)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Text(
+                    unavailable!,
+                    key: const Key('writerHandoffUnavailableReason'),
+                    style: TextStyle(color: p.textSecondary, fontSize: 13),
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
 class _StudioSelectionActions extends ConsumerWidget {
   const _StudioSelectionActions({required this.screen});
   final InstrumentScreen screen;
@@ -1087,11 +1476,6 @@ class _StudioSelectionActions extends ConsumerWidget {
     final notes = ref.watch(screen.binding.selectedNotes);
     final exact = ref.watch(screen.binding.exactNotes);
     final spelling = ref.watch(settingsProvider.select((s) => s.noteSpelling));
-    final eligibility = screen.binding.eligibilityState;
-    if (eligibility != null) ref.watch(eligibility);
-    final snapshot = screen.binding.captureSnapshot(ref);
-    final eligible =
-        exact.isNotEmpty && isWriterEligibleNativeSelection(snapshot);
     final chords = notes.length >= 2
         ? detectChordResultsFromExactNotes(exact)
         : <ChordDetectionResult>[];
@@ -1111,7 +1495,7 @@ class _StudioSelectionActions extends ConsumerWidget {
               children: [
                 Expanded(
                   child: Text(
-                    'Selection actions',
+                    'Selection details',
                     style: TextStyle(
                       color: p.textSecondary,
                       fontSize: 14,
@@ -1120,7 +1504,7 @@ class _StudioSelectionActions extends ConsumerWidget {
                   ),
                 ),
                 IconButton(
-                  tooltip: 'Close selection actions',
+                  tooltip: 'Close selection details',
                   onPressed: () => Navigator.of(context).pop(),
                   icon: const Icon(Icons.close_rounded),
                 ),
@@ -1144,44 +1528,6 @@ class _StudioSelectionActions extends ConsumerWidget {
                   .join(' · '),
               style: TextStyle(color: p.textSecondary, height: 1.5),
             ),
-            const SizedBox(height: 20),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                OutlinedButton.icon(
-                  key: const Key('instrumentSaveIdea'),
-                  onPressed: notes.isEmpty || screen.onSaveRequested == null
-                      ? null
-                      : () => Navigator.of(context).pop(_SelectionAction.save),
-                  icon: const Icon(Icons.bookmark_add_outlined, size: 18),
-                  label: const Text('Save idea'),
-                ),
-                FilledButton.icon(
-                  key: const Key('addInstrumentSelectionToWriter'),
-                  onPressed: eligible && screen.onHandoffCompleted != null
-                      ? () => Navigator.of(context).pop(_SelectionAction.writer)
-                      : null,
-                  icon: const Icon(Icons.add_rounded, size: 18),
-                  label: const Text('Add to Writer'),
-                ),
-              ],
-            ),
-            if (notes.isNotEmpty && !eligible && snapshot is FretboardSnapshot)
-              Padding(
-                padding: const EdgeInsets.only(top: 12),
-                child: Text(
-                  snapshot.inputMode == FretboardInputMode.free
-                      ? 'Switch to Chord mode and keep one note per string to add this selection to Writer.'
-                      : 'Chord mode requires one valid note per string. Remove extra or invalid positions to add this selection to Writer.',
-                  key: const Key('writerHandoffUnavailableReason'),
-                  style: TextStyle(
-                    color: p.textSecondary,
-                    fontSize: 13,
-                    height: 1.4,
-                  ),
-                ),
-              ),
           ],
         ),
       ),

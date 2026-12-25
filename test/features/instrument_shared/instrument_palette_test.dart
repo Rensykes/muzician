@@ -21,7 +21,7 @@ void main() {
       addTearDown(container.dispose);
       container.read(pianoProvider.notifier).loadExactMidis([60, 64, 67]);
       final notes = container.read(pianoProvider);
-      final variant = ValueNotifier(AppThemeVariant.studio);
+      final variant = ValueNotifier(AppThemeVariant.flowMint);
       addTearDown(variant.dispose);
       final body = Column(
         children: [
@@ -97,14 +97,24 @@ void main() {
         return (key.decoration! as BoxDecoration).color!;
       }
 
-      expect(keyColor(), StudioPalette.studio.sky);
-      variant.value = AppThemeVariant.studioMuzician;
+      expect(keyColor(), StudioPalette.flowMint.sky);
+      variant.value = AppThemeVariant.flowLime;
       await tester.pumpAndSettle();
       for (final name in names) {
         final next = tester.widget<CustomPaint>(painter(name)).painter!;
         expect(next.shouldRepaint(old[name]!), isTrue, reason: name);
       }
-      expect(keyColor(), StudioPalette.studioMuzician.sky);
+      expect(keyColor(), StudioPalette.flowLime.sky);
+      variant.value = AppThemeVariant.flowMint;
+      await tester.pumpAndSettle();
+      expect(keyColor(), StudioPalette.flowMint.sky);
+      expect(
+        find.descendant(of: c4, matching: find.byIcon(Icons.circle)),
+        findsOneWidget,
+        reason:
+            'The selected key needs a marker independent of the accent color.',
+      );
+      expect(find.byIcon(Icons.circle), findsNWidgets(3));
       expect(container.read(pianoProvider), same(notes));
       expect(tester.takeException(), isNull);
     },

@@ -10,8 +10,8 @@
 ///   by a summary of what the Writer model could not keep;
 /// * `.gp` / `.gpx` / `.gp3` / `.gp4` / `.gp5` — a Guitar Pro 3 to 8 score,
 ///   converted by [importGuitarProFile] with the string and fret of its
-///   guitar notes, and the same kind of summary. A version it does not read
-///   is refused with an explanation naming it.
+///   guitar notes. A preview offers Writer or practice before creation.
+///   A version it does not read is refused with an explanation naming it.
 ///
 /// Refusals (wrong format, wrong version, schema violations, corrupt or
 /// unreadable files) are shown in a dialog and leave the current project
@@ -22,21 +22,26 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../models/harmony_lane_instrument.dart';
 import '../../models/project_config.dart';
-import '../../schema/rules/fretboard_rules.dart' show tunings;
 import '../../schema/rules/guitar_pro_import_rules.dart';
 import '../../schema/rules/midi_import_rules.dart';
 import '../../schema/rules/muzician_exchange_import_rules.dart';
 import '../../store/fretboard_store.dart' show fretboardProvider;
+import '../../store/songwriter_playback_store.dart'
+    show songwriterStartTickProvider;
+import '../../store/songwriter_practice_store.dart'
+    show songwriterPracticeProvider;
 import '../../store/songwriter_store.dart' show WriterProjectLibrarySeed;
 import '../../theme/studio_theme.dart';
 import '../../ui/core/muzician_dialog.dart';
 import '../../ui/project_picker_sheet.dart';
+import 'songwriter_guitar_pro_preview.dart';
+import 'songwriter_play_along.dart' show togglePlayAlongOpen;
 
 /// File extensions the import accepts.
 const writerImportExtensions = [
@@ -282,7 +287,9 @@ Future<void> _importGuitarPro(
   try {
     imported = importGuitarProFile(bytes, name: name);
   } on GuitarProImportException catch (error) {
-    if (context.mounted) await _showImportError(context, error.message);
+    if (context.mounted) {
+      await _showImportError(context, error.message);
+    }
     return;
   } catch (_) {
     if (context.mounted) {
@@ -294,7 +301,18 @@ Future<void> _importGuitarPro(
     return;
   }
 
-  if (!context.mounted) return;
+  if (!context.mounted) {
+    return;
+  }
+  final choice = await showStudioDialog<GuitarProPreviewChoice>(
+    context: context,
+    builder: (_) =>
+        GuitarProImportPreview(fileName: fileName, imported: imported),
+  );
+  if (!context.mounted || choice == null) {
+    return;
+  }
+
   final project = imported.project;
   final result = await createWriterProjectWithPrompts(
     context,
@@ -313,66 +331,36 @@ Future<void> _importGuitarPro(
     // A file is a whole song: it needs no project to start from.
     requireSelectedProject: false,
   );
-  if (!context.mounted || result?.succeeded != true) return;
+  if (!context.mounted || result?.succeeded != true) {
+    return;
+  }
 
-  // Fretboard positions are valid for the tuning the Fretboard is set to, so
-  // it follows the file's guitar tuning. That is a global setting: the dialog
-  // says so and offers to put the previous tuning back.
-  final tuning = imported.fretboardTuning;
-  final previous = ref.read(fretboardProvider).currentTuning;
-  final switched = tuning != null && tuning != previous;
-  if (tuning != null) {
+  // Nothing in the preview or the outgoing-draft prompt changes the session.
+  // Follow the full imported score, without filtering its tracks or sections.
+  if (choice.tuning case final tuning?) {
     ref.read(fretboardProvider.notifier).setTuning(tuning);
   }
-  await showStudioDialog<void>(
-    context: context,
-    builder: (_) => WriterImportSummaryDialog(
-      name: name,
-      headline: imported.report.headline,
-      carried: [
-        if (switched)
-          'The Fretboard tuning was changed from '
-              '${tunings[previous]!.displayName} to '
-              '${tunings[tuning]!.displayName}, the tuning of most guitar '
-              'notes in the file, so they show their original string and '
-              'fret. “Restore ${tunings[previous]!.displayName}” puts it '
-              'back; the strings and frets stay in the project and show '
-              'whenever the Fretboard is on that tuning.',
-        ...imported.report.carried,
-      ],
-      lines: imported.report.losses,
-      restoreLabel: switched
-          ? 'Restore ${tunings[previous]!.displayName}'
-          : null,
-      onRestore: switched
-          ? () => ref.read(fretboardProvider.notifier).setTuning(previous)
-          : null,
-    ),
-  );
+  ref.read(songwriterStartTickProvider.notifier).setTick(choice.startTick);
+  ref.read(songwriterPracticeProvider.notifier)
+    ..setFollowedLane(choice.lane.kind, choice.lane.index)
+    ..setFollowedView(choice.view);
+  if (choice.practice != ref.read(songwriterPracticeProvider).open) {
+    togglePlayAlongOpen(context, ref);
+  }
 }
 
-/// The dialog shown after a note-file import: the outcome in one line
-/// ([headline]), what came across with a difference worth knowing ([carried],
-/// under "How it came across": not losses), then what the Writer could not keep
-/// ([lines], under "Not carried over"). [restoreLabel] / [onRestore] add a
-/// button that undoes a side effect of the import (the Fretboard tuning).
+/// The MIDI import outcome and what Writer could not keep.
 class WriterImportSummaryDialog extends StatefulWidget {
   const WriterImportSummaryDialog({
     super.key,
     required this.name,
     required this.headline,
     required this.lines,
-    this.carried = const [],
-    this.restoreLabel,
-    this.onRestore,
   });
 
   final String name;
   final String headline;
   final List<String> lines;
-  final List<String> carried;
-  final String? restoreLabel;
-  final VoidCallback? onRestore;
 
   @override
   State<WriterImportSummaryDialog> createState() =>
@@ -405,15 +393,6 @@ class _WriterImportSummaryDialogState extends State<WriterImportSummaryDialog> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(widget.headline),
-              if (widget.carried.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                const Text('How it came across:'),
-                for (final line in widget.carried)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: Text('• $line'),
-                  ),
-              ],
               const SizedBox(height: 12),
               const Text('Not carried over:'),
               for (final line in widget.lines)
@@ -427,15 +406,6 @@ class _WriterImportSummaryDialogState extends State<WriterImportSummaryDialog> {
       ),
     ),
     actions: [
-      if (widget.restoreLabel != null && widget.onRestore != null)
-        MuzicianDialogButton(
-          widget.restoreLabel!,
-          buttonKey: const Key('writerImportRestoreTuning'),
-          onPressed: () {
-            widget.onRestore!();
-            Navigator.pop(context);
-          },
-        ),
       MuzicianDialogButton(
         'OK',
         buttonKey: const Key('writerImportSummaryOk'),

@@ -8,7 +8,7 @@ import '../../models/project_config.dart';
 import '../../models/save_system.dart';
 import '../../store/piano_roll_store.dart';
 import '../../store/save_system_store.dart';
-import '../../ui/project_required_placeholder.dart';
+import '../../ui/library_sheet.dart';
 import '../../ui/save_browser_panel.dart';
 
 /// A panel that lets the user save and load piano roll snapshots.
@@ -24,7 +24,7 @@ class PianoRollSavePanel extends ConsumerWidget {
       saveSystemProvider.select((s) => s.selectedProjectId),
     );
     if (selectedId == null) {
-      return const ProjectRequiredPlaceholder(
+      return const LibraryProjectRequired(
         message:
             'Pick a project (or Dump)\nto save and load piano-roll snapshots.',
       );

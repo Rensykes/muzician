@@ -16,7 +16,7 @@ void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
   testWidgets(
-    'native save toolbar stays compact with a linked banner at compact and wide sizes',
+    'the Library fits with a linked banner at compact and wide sizes',
     (tester) async {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
@@ -77,19 +77,17 @@ void main() {
               container: container,
               child: MaterialApp(
                 builder: (context, child) => MediaQuery(
-                  data: MediaQuery.of(
-                    context,
-                  ).copyWith(textScaler: TextScaler.linear(viewport.scale)),
+                  data: MediaQuery.of(context)
+                      .copyWith(textScaler: TextScaler.linear(viewport.scale)),
                   child: child!,
                 ),
-                home: Scaffold(body: SingleChildScrollView(child: panel)),
+                home: Scaffold(body: panel),
               ),
             ),
           );
           await tester.pumpAndSettle();
 
-          expect(find.text('Toolbar project'), findsOneWidget);
-          expect(find.text('SAVES'), findsOneWidget);
+          expect(find.text('Verse'), findsWidgets);
           final linkedUpdate = find.byKey(const Key('updateLinkedSaveButton'));
           expect(linkedUpdate, findsOneWidget);
           final bannerRect = tester.getRect(linkedUpdate);
@@ -103,36 +101,23 @@ void main() {
           expect(bannerRect.left, greaterThanOrEqualTo(0));
           expect(bannerRect.right, lessThanOrEqualTo(viewport.size.width));
 
-          for (final key in [
-            'saveBrowserGridToggle',
-            'saveBrowserSaveHere',
-            'saveBrowserNewFolder',
-            'saveBrowserEditToggle',
-          ]) {
-            final control = find.byKey(Key(key));
-            await tester.ensureVisible(control);
-            final rect = tester.getRect(control);
-            expect(rect.width, greaterThanOrEqualTo(44), reason: key);
-            expect(rect.height, greaterThanOrEqualTo(44), reason: key);
-            expect(
-              rect.width,
-              lessThan(220),
-              reason: '$key should wrap at its compact content width',
-            );
-            expect(rect.left, greaterThanOrEqualTo(0), reason: key);
-            expect(
-              rect.right,
-              lessThanOrEqualTo(viewport.size.width),
-              reason: key,
-            );
+          for (final key in ['libraryOrganise', 'saveBrowserSaveHere']) {
+            _expectOnScreenTarget(tester, key, viewport.size);
           }
-
-          await tester.tap(find.byKey(const Key('saveBrowserEditToggle')));
+          await tester.tap(find.byKey(const Key('libraryOrganise')));
           await tester.pumpAndSettle();
-          expect(find.text('Done'), findsOneWidget);
-          await tester.tap(find.byKey(const Key('saveBrowserEditToggle')));
+          for (final key in [
+            'libraryOrganiseDone',
+            'saveBrowserNewFolder',
+            'libraryOrganise-Move',
+            'libraryOrganise-Rename',
+            'libraryOrganise-Delete',
+          ]) {
+            _expectOnScreenTarget(tester, key, viewport.size);
+          }
+          await tester.tap(find.byKey(const Key('libraryOrganiseDone')));
           await tester.pumpAndSettle();
-          expect(find.text('Edit'), findsOneWidget);
+          expect(find.byKey(const Key('libraryOrganise')), findsOneWidget);
           expect(tester.takeException(), isNull);
         }
         await tester.pumpWidget(const SizedBox.shrink());
@@ -140,6 +125,15 @@ void main() {
       }
     },
   );
+}
+
+void _expectOnScreenTarget(WidgetTester tester, String key, Size screen) {
+  final rect = tester.getRect(find.byKey(Key(key)));
+  expect(rect.width, greaterThanOrEqualTo(44), reason: key);
+  expect(rect.height, greaterThanOrEqualTo(44), reason: key);
+  expect(rect.left, greaterThanOrEqualTo(0), reason: key);
+  expect(rect.right, lessThanOrEqualTo(screen.width), reason: key);
+  expect(rect.bottom, lessThanOrEqualTo(screen.height), reason: key);
 }
 
 FretboardSnapshot _cMajorFretboard() => FretboardSnapshot(

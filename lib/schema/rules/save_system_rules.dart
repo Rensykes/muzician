@@ -3,7 +3,9 @@
 library;
 
 import 'dart:convert';
+
 import 'package:uuid/uuid.dart';
+
 import '../../models/project_config.dart';
 import '../../models/save_system.dart';
 import '../../models/songwriter.dart';
@@ -156,44 +158,6 @@ List<String> getDescendantFolderIds(List<SaveFolder> folders, String folderId) {
     }
   }
   return result;
-}
-
-List<({String id, String name})> buildFolderBreadcrumb(
-  List<SaveFolder> folders,
-  String folderId,
-) {
-  final crumbs = <({String id, String name})>[];
-  SaveFolder? current;
-  try {
-    current = folders.firstWhere((f) => f.id == folderId);
-  } catch (_) {
-    return crumbs;
-  }
-  while (current != null) {
-    crumbs.insert(0, (id: current.id, name: current.name));
-    final parentId = current.parentId;
-    if (parentId == null) break;
-    try {
-      current = folders.firstWhere((f) => f.id == parentId);
-    } catch (_) {
-      break;
-    }
-  }
-  return crumbs;
-}
-
-({String? prev, String? next}) getAdjacentSaves(
-  List<SaveEntry> saves,
-  ActiveSession? session,
-) {
-  if (session == null) return (prev: null, next: null);
-  final siblings = getSavesInFolder(saves, session.folderId);
-  final idx = siblings.indexWhere((s) => s.id == session.saveId);
-  if (idx < 0) return (prev: null, next: null);
-  return (
-    prev: idx > 0 ? siblings[idx - 1].id : null,
-    next: idx < siblings.length - 1 ? siblings[idx + 1].id : null,
-  );
 }
 
 // ─── Serialisation ───────────────────────────────────────────────────────────

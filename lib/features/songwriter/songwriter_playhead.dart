@@ -1,8 +1,26 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../schema/rules/songwriter_playback_rules.dart';
 import '../../store/songwriter_playback_store.dart';
 import '../../theme/studio_theme.dart';
+
+/// The bar [position] plays when it falls inside `[startBar, endBar)` of this
+/// section pass, else null.
+int? songwriterBarInRow(
+  SongwriterActivePosition? position, {
+  required String sectionId,
+  required int instanceIndex,
+  required int startBar,
+  required int endBar,
+}) =>
+    position != null &&
+        position.sectionId == sectionId &&
+        position.instanceIndex == instanceIndex &&
+        position.localBar >= startBar &&
+        position.localBar < endBar
+    ? position.localBar
+    : null;
 
 /// Vertical playhead line over one horizontal bar-row during playback.
 ///
@@ -36,16 +54,22 @@ class SongwriterRowPlayhead extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final active = ref.watch(songwriterActivePositionProvider);
-    if (active == null ||
-        active.sectionId != sectionId ||
-        active.instanceIndex != instanceIndex ||
-        active.localBar < rowStartBar ||
-        active.localBar >= rowStartBar + barsInRow) {
-      return const SizedBox.shrink();
-    }
+    // Select this row's bar only: the other rows of a long import must not
+    // rebuild while the playhead is elsewhere.
+    final localBar = ref.watch(
+      songwriterActivePositionProvider.select(
+        (p) => songwriterBarInRow(
+          p,
+          sectionId: sectionId,
+          instanceIndex: instanceIndex,
+          startBar: rowStartBar,
+          endBar: rowStartBar + barsInRow,
+        ),
+      ),
+    );
+    if (localBar == null) return const SizedBox.shrink();
     final frac = ref.watch(songwriterPlayheadFracProvider);
-    final col = (active.localBar - rowStartBar) + frac;
+    final col = (localBar - rowStartBar) + frac;
     return IgnorePointer(
       child: RepaintBoundary(
         child: CustomPaint(
@@ -56,6 +80,88 @@ class SongwriterRowPlayhead extends ConsumerWidget {
             highlightActiveBar: highlightActiveBar,
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// One wrapped row of lane cells with the playhead sweeping over it.
+class SongwriterPlayheadRow extends StatelessWidget {
+  const SongwriterPlayheadRow({
+    super.key,
+    required this.sectionId,
+    required this.instanceIndex,
+    required this.rowStartBar,
+    required this.barsInRow,
+    required this.child,
+  });
+  final String sectionId;
+  final int instanceIndex;
+  final int rowStartBar;
+  final int barsInRow;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    children: [
+      child,
+      Positioned.fill(
+        child: SongwriterRowPlayhead(
+          sectionId: sectionId,
+          instanceIndex: instanceIndex,
+          rowStartBar: rowStartBar,
+          barsInRow: barsInRow,
+        ),
+      ),
+    ],
+  );
+}
+
+/// Builds [builder] with the playing tick, counted from [originBar], while the
+/// playhead is inside `[startBar, endBar)`; builds nothing otherwise.
+///
+/// Only the segment holding the playhead listens to the tick, so a long import
+/// repaints one overlay per lane.
+class SongwriterPlayingTick extends ConsumerWidget {
+  const SongwriterPlayingTick({
+    super.key,
+    required this.sectionId,
+    required this.instanceIndex,
+    required this.startBar,
+    required this.endBar,
+    required this.originBar,
+    required this.measureTicks,
+    required this.builder,
+  });
+  final String sectionId;
+  final int instanceIndex;
+  final int startBar;
+  final int endBar;
+
+  /// First bar of the placement the tick is relative to.
+  final int originBar;
+  final int measureTicks;
+  final Widget Function(BuildContext context, int tick) builder;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final localBar = ref.watch(
+      songwriterActivePositionProvider.select(
+        (p) => songwriterBarInRow(
+          p,
+          sectionId: sectionId,
+          instanceIndex: instanceIndex,
+          startBar: startBar,
+          endBar: endBar,
+        ),
+      ),
+    );
+    if (localBar == null) return const SizedBox.shrink();
+    final tickInBar = ref.watch(songwriterTickInBarProvider);
+    final tick = (localBar - originBar) * measureTicks + tickInBar;
+    return IgnorePointer(
+      child: ExcludeSemantics(
+        child: RepaintBoundary(child: builder(context, tick)),
       ),
     );
   }

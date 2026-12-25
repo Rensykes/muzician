@@ -116,24 +116,23 @@ void main() {
       );
     }
 
-    await show(pattern, StudioPalette.studio);
+    await show(pattern, StudioPalette.flowMint);
     final finder = find.descendant(
       of: find.byType(SongwriterMelodyPreview),
       matching: find.byType(CustomPaint),
     );
     final original = tester.widget<CustomPaint>(finder).painter!;
-    await show(pattern, StudioPalette.studioMuzician);
+    await show(pattern, StudioPalette.flowLime);
     await tester.pumpAndSettle();
     final themed = tester.widget<CustomPaint>(finder).painter!;
     expect(themed.shouldRepaint(original), isTrue);
     expect(
       finder,
-      paints
-        ..rrect(color: StudioPalette.studioMuzician.teal.withValues(alpha: .8)),
+      paints..rrect(color: StudioPalette.flowLime.teal.withValues(alpha: .8)),
     );
     await show(
       pattern.copyWith(notes: [pattern.notes.first.copyWith(midiNote: 70)]),
-      StudioPalette.studioMuzician,
+      StudioPalette.flowLime,
     );
     expect(
       tester.widget<CustomPaint>(finder).painter!.shouldRepaint(themed),
@@ -147,7 +146,7 @@ void main() {
     Future<void> show(int start, int end) async {
       await tester.pumpWidget(
         MaterialApp(
-          theme: ThemeData(extensions: const [StudioPalette.studio]),
+          theme: ThemeData(extensions: const [StudioPalette.flowMint]),
           home: Center(
             child: SizedBox(
               width: 240,

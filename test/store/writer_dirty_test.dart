@@ -63,7 +63,7 @@ void main() {
         .read(saveSystemProvider.notifier)
         .saveSnapshot('s1', pid(c), c.read(songwriterProvider))!;
     c.read(writerSaveBindingProvider.notifier).bind(pid(c), saveId);
-    c.read(saveSystemProvider.notifier).deleteSave(saveId);
+    c.read(saveSystemProvider.notifier).deleteSaves([saveId]);
     expect(c.read(writerDirtyProvider), true);
   });
 }

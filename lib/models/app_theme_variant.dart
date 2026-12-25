@@ -1,2 +1,2 @@
 /// Device-local visual theme options for the app.
-enum AppThemeVariant { studio, studioMuzician }
+enum AppThemeVariant { flowMint, flowLime }

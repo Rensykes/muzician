@@ -96,7 +96,7 @@ Future<void> _pump(
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
-  final theme = variant ?? ValueNotifier(AppThemeVariant.studio);
+  final theme = variant ?? ValueNotifier(AppThemeVariant.flowMint);
   if (variant == null) addTearDown(theme.dispose);
   final screen = _screen(guitar: guitar, onSave: onSave, onScale: onScale);
   await tester.pumpWidget(
@@ -717,7 +717,9 @@ void main() {
             await tester.pumpAndSettle();
             expect(tester.getRect(canvas), before);
             expect(find.text('INSPECTOR'), findsNothing);
-            await _tap(tester, const Key('voicingsByChord'));
+            await _tap(tester, const Key('voicingModeMenu'));
+            await tester.tap(find.text('By chord').last);
+            await tester.pumpAndSettle();
             expect(find.byType(StudioChordSelectors), findsOneWidget);
           }
           await _tap(tester, const Key('instrumentInspectorNotes'));
@@ -768,7 +770,7 @@ void main() {
   testWidgets(
     'instrument name dialog stays live and preserves input through theme change',
     (tester) async {
-      final variant = ValueNotifier(AppThemeVariant.studio);
+      final variant = ValueNotifier(AppThemeVariant.flowMint);
       addTearDown(variant.dispose);
       await tester.pumpWidget(
         ValueListenableBuilder<AppThemeVariant>(
@@ -797,14 +799,14 @@ void main() {
       final input = find.byKey(const Key('standaloneHarmonySaveNameField'));
       await tester.enterText(input, 'My exact notes');
       final element = input.evaluate().single;
-      variant.value = AppThemeVariant.studioMuzician;
+      variant.value = AppThemeVariant.flowLime;
       await tester.pumpAndSettle();
       expect(input.evaluate().single, same(element));
       expect(
         tester.widget<TextField>(input).controller!.text,
         'My exact notes',
       );
-      expect(StudioPalette.of(element), StudioPalette.studioMuzician);
+      expect(StudioPalette.of(element), StudioPalette.flowLime);
       expect(tester.takeException(), isNull);
     },
   );
@@ -828,7 +830,6 @@ void main() {
         onSave: () => saves++,
         onScale: () => scales++,
       );
-      await _tap(tester, const Key('instrumentSelectionActions'));
       expect(
         find.byKey(const Key('writerHandoffUnavailableReason')),
         findsOneWidget,
@@ -851,7 +852,6 @@ void main() {
           .setInputMode(FretboardInputMode.chord);
       await tester.pumpAndSettle();
       expect(container.read(fretboardProvider).selectedCells, same(cells));
-      await _tap(tester, const Key('instrumentSelectionActions'));
       expect(
         tester
             .widget<FilledButton>(
@@ -952,7 +952,7 @@ void main() {
     expect(
       (tester.widget<Container>(keyBody).decoration! as BoxDecoration).color!
           .toARGB32(),
-      0xFF0F172A,
+      0xFF13191E,
     );
     expect(tester.takeException(), isNull);
   });
@@ -962,7 +962,7 @@ void main() {
     (tester) async {
       final container = ProviderContainer();
       addTearDown(container.dispose);
-      final theme = ValueNotifier(AppThemeVariant.studio);
+      final theme = ValueNotifier(AppThemeVariant.flowMint);
       addTearDown(theme.dispose);
       final notifier = container.read(fretboardProvider.notifier);
       notifier.setInputMode(FretboardInputMode.chord);
@@ -983,7 +983,7 @@ void main() {
             w.painter.runtimeType.toString() == '_FretboardPainter',
       );
       final oldPainter = tester.widget<CustomPaint>(paintFinder).painter!;
-      theme.value = AppThemeVariant.studioMuzician;
+      theme.value = AppThemeVariant.flowLime;
       await tester.pumpAndSettle();
       final newPainter = tester.widget<CustomPaint>(paintFinder).painter!;
       expect(newPainter.shouldRepaint(oldPainter), isTrue);

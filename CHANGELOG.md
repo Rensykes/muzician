@@ -8,6 +8,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- Library: tap a save to hear it before loading; search by name, chord or notes (`F A` finds every shape containing both); filter by chords, free ideas and saves used in Writer; choose a folder while saving; and use **Organise** to select several saves, move them, drag them into order and manage folders.
+- Writer: while playing, every lane shows what is sounding: the playhead crosses melody, drum and strum rows, and the notes, hits and strokes of the moment light up. Pausing Play along keeps them in place.
+- Fretboard: 16 more tunings, now grouped as **Standard**, **Drop**, **Open** and **Alternate** in Setup: C#, C and B standard, Drop C#, A#, A and Double Drop D, Open Dm, E, Gm, A and C, DAEAC#E, CGDGBD, all fourths and New Standard. Guitar Pro tracks in these tunings now keep their string and fret.
+- Writer: preview Guitar Pro tracks before opening or practising, explore draft phrases on Piano or Fretboard, audition harmony ideas and save independent muted variations. Play along supports either phone orientation.
+- Appearance: **Studio Flow · Mint** and **Studio Flow · Lime**, two themes with a new layout and typeface for Writer, Fretboard, Piano, Piano Roll and Play along: one clear main action per screen, lanes drawn as note and drum previews, chord actions beside the chord, and a strip under the Piano keys that shows and moves the visible octaves. They replace Studio and Studio Muzician; Mint is the default.
 - Writer: a section menu now also offers **Reorder lanes…** (move lanes up/down within their kind group, saved with the project), **Move lane to section…** (one whole lane to another section, refused when a block would fall past its end or its Harmony anchor would be left behind), and **Merge with next section…** (the next section's bars append to this one with matching lanes fused and the rest passed over; refused when a repeat or an out-of-section block would be lost). **Move bars to new section…** no longer clones lanes that have nothing in the moved interval (a Harmony lane a moved Save/Guitar Strum lane anchors to is still cloned, empty, so the anchor keeps working). All safe with Undo.
 - Writer: sections can be **folded** with the chevron at the start of their row (or **Collapse all** / **Expand all** above them) — a folded section shows only its heading and a summary line, nothing is saved or lost, and playback reopens the section it enters; and **Move bars to new section…** moves a chosen interval of bars, with every lane's chords, notes, patterns and lyrics, into a new section right after the original (blocks crossing a boundary are split there, an interval that would cut an audio clip or a repeating pattern lane is refused with the reason shown), so a long import without section marks can be broken into manageable sections. Both are safe with Undo.
 - Writer: **Play along** can follow any lane: pick a Melody lane to view it on Piano, Fretboard (a window of frets right of the nut around the sounding notes, with folded notes named) or Piano roll, or a Drum lane as a read-only step sequencer that keeps the current column on screen; Harmony and Guitar Strum keep the current/next chords.
@@ -29,6 +34,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- Library: redesigned for Fretboard, Piano, Piano Roll, drum loops and Writer saves. All the project's saves are listed at once under their folders, as cards with a chord box, keyboard, melody or drum preview; wide screens show folders, saves and details side by side, and going back to a narrow one shows every folder again. **Load** closes the Library. The list/grid switch and the previous/next arrows are gone.
+- Library: **Add to Writer** (previously **Use in Writer**) also works for saves inside project folders, not only at the project root.
+- Fretboard, Piano and Piano Roll: the **Scale** button is outlined and tinted while a scale is applied, and names it for screen readers.
+- Scale drawer: consistent margins and spacing, centred labels and full-size touch targets.
 - Writer: **Play along** practice tempo is now a −/+ stepper over the 50–100 % presets, bordered like the other practice toggles and clamped at both ends; it still applies live while playing (#70).
 - Writer: **Play along** dropdown triggers (tempo, Lane, View, loop zone) are now plain text rows — small accent icon, current value, chevron, no box around them; menus and their checked choices are unchanged (#68).
 - Writer: **Play along** on a phone now opens landscape-only full screen (rotating the phone if needed) and its ✕ closes play along and stops playback; the loop repeats a selectable section zone (with bar ranges, for every lane and source, whole song as fallback), the menu triggers are filled surfaces with icon + current value, and a **Pause** button freezes/resumes the transport (#63, #64, #65, #66).
@@ -48,6 +57,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- Dialogs: titles and text use the app's typeface.
+- Library: the result of updating a linked save or adding a block to Writer is now visible instead of hidden behind the sheet.
+- Writer: **Undo** stays in the title row after the last section is removed.
+- Piano Roll: the notes on **Add stack** wrap instead of overflowing with large text.
 - Web: **Import audio file** in a Writer audio lane now imports and plays WAV, MP3 and M4A clips instead of failing; imported clips last for the browser session and are silent after a reload.
 - Menus and sheets opened from the Writer (a bar's menu, the chord sheet, audio, projects, feedback) show the press highlight on their items again; the sheet's colour hid it.
 - Writer: playback on iPhone no longer lags behind the music or falls silent after a while: synthesised chords, strums, notes, drums, the click and previews play on a low-latency engine with their sounds in memory, instead of one native media player per note.

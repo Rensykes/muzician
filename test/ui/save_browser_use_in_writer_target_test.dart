@@ -12,7 +12,7 @@ void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
   testWidgets(
-    'grid Use in Writer action has a 44px target and works on compact and wide layouts',
+    'Add to Writer has a 44px target and works on compact and wide layouts',
     (tester) async {
       tester.view.physicalSize = const Size(320, 800);
       tester.view.devicePixelRatio = 1;
@@ -28,7 +28,6 @@ void main() {
       );
       addTearDown(container.dispose);
       await container.read(settingsProvider.notifier).hydrate();
-      await container.read(settingsProvider.notifier).setSaveBrowserGrid(true);
 
       final usedSaveIds = <String>[];
       for (final viewport in [const Size(320, 800), const Size(1024, 768)]) {
@@ -51,7 +50,7 @@ void main() {
         await tester.tap(find.text('Writer idea'));
         await tester.pumpAndSettle();
 
-        final action = find.byKey(const Key('useWriterSaveAction'));
+        final action = find.byKey(const Key('useWriterSaveButton'));
         expect(action, findsOneWidget);
         final actionRect = tester.getRect(action);
         expect(actionRect.width, greaterThanOrEqualTo(44));

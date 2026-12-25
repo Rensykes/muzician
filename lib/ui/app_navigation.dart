@@ -45,16 +45,22 @@ class StudioBottomNavBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = StudioPalette.of(context);
     return Container(
       decoration: BoxDecoration(
-        color: StudioPalette.of(context).surface.withValues(alpha: 0.96),
-        border: const Border(
-          top: BorderSide(color: Color(0x4094A3B8), width: 0.5),
+        color: palette.surface.withValues(alpha: palette.isStudio ? 1 : .96),
+        border: Border(
+          top: BorderSide(
+            color: palette.isStudio
+                ? palette.glassBorder
+                : const Color(0x4094A3B8),
+            width: 0.5,
+          ),
         ),
       ),
       child: SafeArea(
         child: SizedBox(
-          height: 56,
+          height: palette.isStudio ? 64 : 56,
           child: Row(
             children: [
               for (final destination in destinations)
@@ -86,20 +92,30 @@ class StudioNavigationRail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = StudioPalette.of(context);
+    final tall = palette.isStudio && MediaQuery.sizeOf(context).height >= 600;
     Widget item(AppNavDestination destination) => SizedBox(
-      height: _itemHeight,
+      height: tall ? 76 : _itemHeight,
       width: double.infinity,
       child: _NavItem(
         destination: destination,
         active: destination.tabIndex == selectedIndex,
+        rail: true,
       ),
     );
 
     return Container(
       decoration: BoxDecoration(color: StudioPalette.of(context).surface),
       // Painted over the content so the divider does not widen the rail.
-      foregroundDecoration: const BoxDecoration(
-        border: Border(right: BorderSide(color: Color(0x4094A3B8), width: 0.5)),
+      foregroundDecoration: BoxDecoration(
+        border: Border(
+          right: BorderSide(
+            color: palette.isStudio
+                ? palette.glassBorder
+                : const Color(0x4094A3B8),
+            width: 0.5,
+          ),
+        ),
       ),
       child: SafeArea(
         right: false,
@@ -112,7 +128,7 @@ class StudioNavigationRail extends StatelessWidget {
                 child: IntrinsicHeight(
                   child: Column(
                     children: [
-                      const SizedBox(height: 8),
+                      SizedBox(height: tall ? 20 : 8),
                       for (final d in destinations)
                         if (!d.pinnedToBottom) item(d),
                       const Spacer(),
@@ -132,16 +148,30 @@ class StudioNavigationRail extends StatelessWidget {
 }
 
 class _NavItem extends StatelessWidget {
-  const _NavItem({required this.destination, required this.active});
+  const _NavItem({
+    required this.destination,
+    required this.active,
+    this.rail = false,
+  });
 
   final AppNavDestination destination;
   final bool active;
+  final bool rail;
 
   @override
   Widget build(BuildContext context) {
     final palette = StudioPalette.of(context);
     final onTap = destination.onTap;
     final hint = destination.semanticHint;
+    final icon = palette.isStudio
+        ? switch (destination.tabIndex) {
+            0 => Icons.grid_on_rounded,
+            1 => Icons.piano_outlined,
+            2 => Icons.view_timeline_outlined,
+            4 => Icons.tune_rounded,
+            _ => destination.icon,
+          }
+        : destination.icon;
     final tab = Semantics(
       key: ValueKey('nav_${destination.label}'),
       button: true,
@@ -175,19 +205,23 @@ class _NavItem extends StatelessWidget {
                 )
               else
                 Icon(
-                  destination.icon,
-                  size: 24,
+                  icon,
+                  size: palette.isStudio ? 22 : 24,
                   color: active ? palette.sky : palette.textMuted,
                 ),
-              const SizedBox(height: 2),
+              SizedBox(height: palette.isStudio ? 5 : 2),
               Text(
                 destination.label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   color: active ? palette.sky : palette.textMuted,
-                  fontSize: 11,
-                  fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+                  fontSize: palette.isStudio ? 12 : 11,
+                  fontWeight: palette.isStudio
+                      ? (active ? FontWeight.w800 : FontWeight.w600)
+                      : active
+                      ? FontWeight.w600
+                      : FontWeight.w400,
                 ),
               ),
             ],
@@ -195,8 +229,28 @@ class _NavItem extends StatelessWidget {
         ),
       ),
     );
-    return hint == null
+    final child = hint == null
         ? tab
         : Tooltip(message: hint, excludeFromSemantics: true, child: tab);
+    if (!palette.isStudio || !active) return child;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        child,
+        IgnorePointer(
+          child: Align(
+            alignment: rail ? Alignment.centerLeft : Alignment.topCenter,
+            child: Container(
+              width: rail ? 3 : 30,
+              height: rail ? 32 : 3,
+              decoration: BoxDecoration(
+                color: palette.sky,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
   }
 }

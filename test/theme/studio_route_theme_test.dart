@@ -149,11 +149,11 @@ void main() {
       await tester.pumpAndSettle();
       await container
           .read(settingsProvider.notifier)
-          .setThemeVariant(AppThemeVariant.studioMuzician);
+          .setThemeVariant(AppThemeVariant.flowLime);
       await tester.pumpAndSettle();
       expect(
         tester.widget<ColoredBox>(find.byKey(const Key('sheet-palette'))).color,
-        StudioPalette.studioMuzician.dialogBg,
+        StudioPalette.flowLime.dialogBg,
       );
       expect(tester.state(find.byType(_SheetProbe)), same(state));
       expect(state.input.text, 'Unfinished phrase');
@@ -167,13 +167,13 @@ void main() {
       final nestedInput = tester.state(find.byType(EditableText).last);
       await container
           .read(settingsProvider.notifier)
-          .setThemeVariant(AppThemeVariant.studio);
+          .setThemeVariant(AppThemeVariant.flowMint);
       await tester.pumpAndSettle();
       expect(
         tester
             .widget<ColoredBox>(find.byKey(const Key('nested-palette')))
             .color,
-        StudioPalette.studio.dialogBg,
+        StudioPalette.flowMint.dialogBg,
       );
       expect(tester.state(find.byType(EditableText).last), same(nestedInput));
       expect(find.text('Nested draft'), findsOneWidget);
@@ -233,11 +233,11 @@ void main() {
     await tester.pumpAndSettle();
     await container
         .read(settingsProvider.notifier)
-        .setThemeVariant(AppThemeVariant.studioMuzician);
+        .setThemeVariant(AppThemeVariant.flowLime);
     await tester.pumpAndSettle();
     expect(
       tester.widget<Text>(find.text('Idea saved')).style!.color,
-      StudioPalette.studioMuzician.textPrimary,
+      StudioPalette.flowLime.textPrimary,
     );
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
@@ -271,19 +271,34 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('nav_Settings')));
         await tester.pumpAndSettle();
         final shellElement = tester.element(find.byType(IndexedStack).first);
-        final choice = find.byKey(
-          const ValueKey('settings_theme_studioMuzician'),
-        );
+        for (final name in ['Mint', 'Lime']) {
+          final option = find.text('Studio Flow · $name');
+          await tester.ensureVisible(option);
+          await tester.pumpAndSettle();
+          await tester.tap(option);
+          await tester.pumpAndSettle();
+          final palette = StudioPalette.of(tester.element(option));
+          expect(
+            palette.sky,
+            name == 'Mint' ? const Color(0xFF81EAC7) : const Color(0xFFE4FA67),
+          );
+          expect(
+            tester.element(find.byType(IndexedStack).first),
+            same(shellElement),
+          );
+        }
+        final choice = find.byKey(const ValueKey('settings_theme_flowLime'));
         await tester.ensureVisible(choice);
+        await tester.pumpAndSettle();
         await tester.tap(choice);
         await tester.pumpAndSettle();
         expect(
           container.read(settingsProvider).themeVariant,
-          AppThemeVariant.studioMuzician,
+          AppThemeVariant.flowLime,
         );
         expect(
           StudioPalette.of(tester.element(choice)),
-          StudioPalette.studioMuzician,
+          StudioPalette.flowLime,
         );
         expect(
           tester.element(find.byType(IndexedStack).first),
@@ -300,7 +315,7 @@ void main() {
           UncontrolledProviderScope(
             container: container,
             child: MaterialApp(
-              theme: StudioTheme.data(AppThemeVariant.studioMuzician),
+              theme: StudioTheme.data(AppThemeVariant.flowLime),
               builder: (context, child) => MediaQuery(
                 data: MediaQuery.of(context)
                     .copyWith(textScaler: const TextScaler.linear(1.5)),

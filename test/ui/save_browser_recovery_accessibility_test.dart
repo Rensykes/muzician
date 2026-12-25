@@ -1,5 +1,8 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:muzician/models/save_system.dart';
@@ -12,7 +15,15 @@ import 'package:shared_preferences/shared_preferences.dart';
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  testWidgets('recovery labels identify both saves in list and grid views', (
+  // Line breaks are only meaningful with the app's own font.
+  setUpAll(() async {
+    final font = File('assets/fonts/Outfit.ttf').readAsBytesSync();
+    await (FontLoader(
+      'Outfit',
+    )..addFont(Future.value(ByteData.sublistView(font)))).load();
+  });
+
+  testWidgets('recovery labels identify both saves in cards and results', (
     tester,
   ) async {
     addTearDown(tester.view.resetPhysicalSize);
@@ -20,63 +31,55 @@ void main() {
     for (final viewport in [const Size(390, 844), const Size(1180, 820)]) {
       tester.view.physicalSize = viewport;
       tester.view.devicePixelRatio = 1;
-      for (final gridMode in [false, true]) {
-        final container = ProviderContainer(
-          overrides: [
-            saveSystemProvider.overrideWith(
-              () => _SeededSaveSystemNotifier(_stateWithRecoveryPair()),
-            ),
-          ],
-        );
-        await container.read(settingsProvider.notifier).hydrate();
-        if (gridMode) {
-          await container
-              .read(settingsProvider.notifier)
-              .setSaveBrowserGrid(true);
-        }
-
-        await tester.pumpWidget(
-          UncontrolledProviderScope(
-            container: container,
-            child: const MaterialApp(
-              home: Scaffold(body: SaveBrowserPanel(rootFolderId: 'project')),
+      final container = ProviderContainer(
+        overrides: [
+          saveSystemProvider.overrideWith(
+            () => _SeededSaveSystemNotifier(_stateWithRecoveryPair()),
+          ),
+        ],
+      );
+      await container.read(settingsProvider.notifier).hydrate();
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: ThemeData(fontFamily: 'Outfit'),
+            home: const Scaffold(
+              body: SaveBrowserPanel(rootFolderId: 'project'),
             ),
           ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      for (final label in [
+        'Original · “Recovered harmony”',
+        'Recovered · “Original harmony”',
+      ]) {
+        expect(find.text(label), findsOneWidget);
+        expect(
+          tester
+              .renderObject<RenderParagraph>(find.text(label))
+              .didExceedMaxLines,
+          isFalse,
+          reason: '$label at $viewport',
         );
-        await tester.pumpAndSettle();
-
-        expect(find.text('Original · “Recovered harmony”'), findsOneWidget);
-        if (gridMode) {
-          expect(
-            tester
-                .renderObject<RenderParagraph>(
-                  find.text('Original · “Recovered harmony”'),
-                )
-                .didExceedMaxLines,
-            isFalse,
-            reason:
-                'Grid label width ${tester.getSize(find.text('Original · “Recovered harmony”'))} at $viewport',
-          );
-        }
-        expect(find.text('original-save-id'), findsNothing);
-        await tester.tap(find.text('Verse'));
-        await tester.pumpAndSettle();
-        expect(find.text('Recovered · “Original harmony”'), findsOneWidget);
-        if (gridMode) {
-          expect(
-            tester
-                .renderObject<RenderParagraph>(
-                  find.text('Recovered · “Original harmony”'),
-                )
-                .didExceedMaxLines,
-            isFalse,
-          );
-        }
-        expect(find.text('original-save-id'), findsNothing);
-
-        await tester.pumpWidget(const SizedBox.shrink());
-        container.dispose();
       }
+      expect(find.text('original-save-id'), findsNothing);
+
+      await tester.enterText(find.byKey(const Key('librarySearch')), 'harmony');
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining(RegExp('^Original · “Recovered harmony”')),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining(RegExp('^Recovered · “Original harmony”')),
+        findsOneWidget,
+      );
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      container.dispose();
     }
   });
 
@@ -118,12 +121,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      for (final key in [
-        'saveBrowserGridToggle',
-        'saveBrowserSaveHere',
-        'saveBrowserNewFolder',
-        'saveBrowserEditToggle',
-      ]) {
+      void expectButton(String key, String label) {
         final control = find.byKey(Key(key));
         expect(control, findsOneWidget);
         final rect = tester.getRect(control);
@@ -135,29 +133,19 @@ void main() {
         final data = tester.getSemantics(control).getSemanticsData();
         expect(data.flagsCollection.isButton, isTrue, reason: key);
         expect(data.hasAction(SemanticsAction.tap), isTrue, reason: key);
+        expect(
+          data.label.isEmpty ? data.tooltip : data.label,
+          label,
+          reason: key,
+        );
       }
-      expect(
-        tester.getSemantics(find.byKey(const Key('saveBrowserSaveHere'))).label,
-        'Save here',
-      );
-      expect(
-        tester
-            .getSemantics(find.byKey(const Key('saveBrowserNewFolder')))
-            .label,
-        '+ Folder',
-      );
-      expect(
-        tester
-            .getSemantics(find.byKey(const Key('saveBrowserEditToggle')))
-            .label,
-        'Edit',
-      );
-      expect(
-        tester
-            .getSemantics(find.byKey(const Key('saveBrowserGridToggle')))
-            .label,
-        'Grid view',
-      );
+
+      expectButton('libraryOrganise', 'Organise');
+      expectButton('saveBrowserSaveHere', 'Save this idea');
+      await tester.tap(find.byKey(const Key('libraryOrganise')));
+      await tester.pumpAndSettle();
+      expectButton('libraryOrganiseDone', 'Done');
+      expectButton('saveBrowserNewFolder', 'New folder');
 
       await tester.pumpWidget(const SizedBox.shrink());
       container.dispose();

@@ -80,11 +80,6 @@ class SettingsNotifier extends Notifier<AppSettings> {
     await _persist();
   }
 
-  Future<void> setSaveBrowserGrid(bool grid) async {
-    state = state.copyWith(saveBrowserGrid: grid);
-    await _persist();
-  }
-
   Future<void> setRecordMonitorBacking(bool on) async {
     state = state.copyWith(recordMonitorBacking: on);
     await _persist();

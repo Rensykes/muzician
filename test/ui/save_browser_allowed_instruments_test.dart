@@ -19,7 +19,6 @@ void main() {
     addTearDown(container.dispose);
     final settings = container.read(settingsProvider.notifier);
     await settings.hydrate();
-    await settings.setSaveBrowserGrid(false);
 
     final ss = container.read(saveSystemProvider.notifier);
     final folderId = ss.createSaveFolder('Mixed', null)!;
@@ -72,9 +71,6 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.text('Mixed'));
     await tester.pumpAndSettle();
 
     expect(find.text('FretSave'), findsOneWidget);

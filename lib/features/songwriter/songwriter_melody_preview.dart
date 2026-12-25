@@ -1,8 +1,10 @@
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
+
 import '../../models/arrangement_content.dart';
 import '../../theme/studio_theme.dart';
+import 'songwriter_flow_preview.dart';
 
 typedef MelodyPreviewNote = ({int startTick, int endTick, int midiNote});
 
@@ -12,10 +14,19 @@ class SongwriterMelodyPreview extends StatelessWidget {
     required this.pattern,
     required this.segmentStartTick,
     required this.segmentEndTick,
+    this.barCount,
+    this.followed = false,
+    this.soundingTick,
   });
   final NotePattern pattern;
   final int segmentStartTick;
   final int segmentEndTick;
+  final int? barCount;
+  final bool followed;
+
+  /// When set, draws only the notes sounding at this pattern tick, emphasised,
+  /// to lay over the full preview while the melody plays.
+  final int? soundingTick;
   @override
   Widget build(BuildContext context) => CustomPaint(
     painter: _MelodyPreviewPainter(
@@ -23,6 +34,9 @@ class SongwriterMelodyPreview extends StatelessWidget {
       segmentStartTick: segmentStartTick,
       segmentEndTick: segmentEndTick,
       palette: StudioPalette.of(context),
+      barCount: barCount,
+      followed: followed,
+      soundingTick: soundingTick,
     ),
     child: const SizedBox.expand(),
   );
@@ -34,12 +48,18 @@ class _MelodyPreviewPainter extends CustomPainter {
     required this.segmentStartTick,
     required this.segmentEndTick,
     required this.palette,
+    required this.barCount,
+    required this.followed,
+    required this.soundingTick,
   });
 
   final NotePattern pattern;
   final int segmentStartTick;
   final int segmentEndTick;
   final StudioPalette palette;
+  final int? barCount;
+  final bool followed;
+  final int? soundingTick;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -62,10 +82,27 @@ class _MelodyPreviewPainter extends CustomPainter {
     // centers and allow adjacent bars to overlap rather than becoming invisible.
     final height = math.min(
       size.height,
-      math.max(2.0, math.min(5.0, rowHeight * .75)),
+      math.max(barCount == null ? 2.0 : 3.5, math.min(5.0, rowHeight * .75)),
     );
-    final paint = Paint()..color = palette.teal.withValues(alpha: .8);
+    final sounding = soundingTick;
+    if (barCount case final count? when sounding == null) {
+      paintFlowBarLines(canvas, size, count, palette.glassBorder);
+    }
+    final paint = Paint()
+      ..color = sounding != null
+          ? palette.orange
+          : barCount == null
+          ? palette.teal.withValues(alpha: .8)
+          : followed
+          ? palette.sky
+          : palette.textPrimary;
+    // Bigger as well as brighter, so the cue is not colour alone.
+    final grow = sounding == null ? 0.0 : 1.5;
     for (final note in notes) {
+      if (sounding != null &&
+          (note.startTick > sounding || note.endTick <= sounding)) {
+        continue;
+      }
       final x =
           size.width *
           (note.startTick - segmentStartTick) /
@@ -77,7 +114,12 @@ class _MelodyPreviewPainter extends CustomPainter {
       final y = 3 + (high - note.midiNote + .5) * rowHeight - height / 2;
       canvas.drawRRect(
         RRect.fromRectAndRadius(
-          Rect.fromLTRB(x, y, right, y + height),
+          Rect.fromLTRB(
+            x,
+            y - grow,
+            barCount == null ? right : math.max(x + 1, right - 2),
+            y + height + grow,
+          ),
           const Radius.circular(1),
         ),
         paint,
@@ -90,6 +132,9 @@ class _MelodyPreviewPainter extends CustomPainter {
       oldDelegate.pattern != pattern ||
       oldDelegate.segmentStartTick != segmentStartTick ||
       oldDelegate.segmentEndTick != segmentEndTick ||
+      oldDelegate.barCount != barCount ||
+      oldDelegate.followed != followed ||
+      oldDelegate.soundingTick != soundingTick ||
       oldDelegate.palette != palette;
 }
 

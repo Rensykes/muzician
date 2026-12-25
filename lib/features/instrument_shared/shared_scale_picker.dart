@@ -6,6 +6,7 @@ library;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../models/harmonic_analysis.dart';
 import '../../models/project_config.dart';
 import '../../models/save_system.dart';
@@ -18,17 +19,30 @@ import '../../ui/core/update_project_key_dialog.dart';
 import '../../utils/note_utils.dart';
 import 'instrument_binding.dart';
 
-Color _categoryColor(BuildContext context, ScaleCategory category) =>
-    switch (category) {
-      ScaleCategory.common => StudioPalette.of(context).sky,
-      ScaleCategory.modes => StudioPalette.of(context).violet,
-      ScaleCategory.extended => StudioPalette.of(context).emerald,
-    };
+/// Visible height of every pill; the tap target around it stays 44px.
+const _pillHeight = 36.0;
+const _pillGap = 8.0;
 
+Color _categoryColor(BuildContext context, ScaleCategory category) {
+  final palette = StudioPalette.of(context);
+  // Flow keeps one accent for tabs: its warm colour marks the chosen scale.
+  if (palette.isStudio) return palette.sky;
+  return switch (category) {
+    ScaleCategory.common => palette.sky,
+    ScaleCategory.modes => palette.violet,
+    ScaleCategory.extended => palette.emerald,
+  };
+}
+
+/// The host supplies the title; the picker owns its side margin, so its
+/// scrolling rows run to the edge while everything starts on one line.
 class SharedScalePicker extends ConsumerStatefulWidget {
   final ScalePickerBinding binding;
 
-  const SharedScalePicker({super.key, required this.binding});
+  /// Side margin. Hosts that are already padded pass 0.
+  final double margin;
+
+  const SharedScalePicker({super.key, required this.binding, this.margin = 16});
 
   @override
   ConsumerState<SharedScalePicker> createState() => _SharedScalePickerState();
@@ -190,6 +204,7 @@ class _SharedScalePickerState extends ConsumerState<SharedScalePicker> {
       }
     });
 
+    final palette = StudioPalette.of(context);
     final scalesForCategory = scaleGroups[_activeCategory] ?? [];
     final isActive =
         highlightedNotes.isNotEmpty &&
@@ -199,343 +214,136 @@ class _SharedScalePickerState extends ConsumerState<SharedScalePicker> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Header
+        // Current scale
         Padding(
-          padding: const EdgeInsets.fromLTRB(20, 14, 20, 8),
-          child: Row(
-            children: [
-              Text(
-                'SCALE',
-                style: TextStyle(
-                  color: StudioPalette.of(context).textSecondary,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 0.8,
-                ),
-              ),
-              const SizedBox(width: 8),
-              if (isActive)
-                Flexible(
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: chipColor.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(
-                        color: chipColor.withValues(alpha: 0.4),
-                        width: 0.5,
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Flexible(
-                          child: Text(
-                            formatScaleLabel(
-                              ScaleDetectionResult(
-                                root: _selectedRoot!,
-                                scaleName: _selectedScale!,
-                              ),
-                              spelling: spelling,
-                            ),
-                            style: TextStyle(
-                              color: chipColor,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
+          padding: EdgeInsets.symmetric(horizontal: widget.margin),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 44),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: isActive
+                  ? _CurrentScaleChip(
+                      label: formatScaleLabel(
+                        ScaleDetectionResult(
+                          root: _selectedRoot!,
+                          scaleName: _selectedScale!,
                         ),
-                        if (isProjectLocked) ...[
-                          const SizedBox(width: 6),
-                          Icon(
-                            chordOffKey
-                                ? Icons.warning_amber_rounded
-                                : Icons.lock_outline_rounded,
-                            size: 12,
-                            color: chipColor,
-                          ),
-                          const SizedBox(width: 2),
-                          IconButton(
-                            key: const Key('sharedScaleClearProjectKey'),
-                            tooltip: 'Clear project key',
-                            constraints: const BoxConstraints(
-                              minWidth: 44,
-                              minHeight: 44,
-                            ),
-                            padding: EdgeInsets.zero,
-                            onPressed: _clearProjectKey,
-                            icon: const Icon(Icons.close_rounded, size: 16),
-                          ),
-                        ] else ...[
-                          const SizedBox(width: 6),
-                          Semantics(
-                            key: const Key('sharedScaleLocalClear'),
-                            button: true,
-                            label: 'Clear scale selection',
-                            onTap: _clearLocalScale,
-                            child: ExcludeSemantics(
-                              child: GestureDetector(
-                                behavior: HitTestBehavior.opaque,
-                                onTap: _clearLocalScale,
-                                child: SizedBox(
-                                  width: 44,
-                                  height: 44,
-                                  child: Center(
-                                    child: Container(
-                                      width: 16,
-                                      height: 16,
-                                      decoration: BoxDecoration(
-                                        shape: BoxShape.circle,
-                                        color: chipColor.withValues(alpha: 0.2),
-                                      ),
-                                      child: Center(
-                                        child: Text(
-                                          '✕',
-                                          style: TextStyle(
-                                            color: chipColor,
-                                            fontSize: 9,
-                                            fontWeight: FontWeight.w800,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ],
+                        spelling: spelling,
+                      ),
+                      color: chipColor,
+                      icon: !isProjectLocked
+                          ? null
+                          : chordOffKey
+                          ? Icons.warning_amber_rounded
+                          : Icons.lock_outline_rounded,
+                      clearKey: Key(
+                        isProjectLocked
+                            ? 'sharedScaleClearProjectKey'
+                            : 'sharedScaleLocalClear',
+                      ),
+                      clearLabel: isProjectLocked
+                          ? 'Clear project key'
+                          : 'Clear scale selection',
+                      onClear: isProjectLocked
+                          ? _clearProjectKey
+                          : _clearLocalScale,
+                    )
+                  : Text(
+                      'Pick a root and a scale to highlight',
+                      style: TextStyle(color: palette.textMuted, fontSize: 13),
                     ),
-                  ),
-                )
-              else
-                Expanded(
-                  child: Align(
-                    alignment: Alignment.centerRight,
-                    child: Text(
-                      'Pick root + scale to highlight',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.right,
-                      style: TextStyle(
-                        color: StudioPalette.of(context).textMuted,
-                        fontSize: 11,
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
-        // Root pills
-        SizedBox(
-          height: 44,
-          child: ListView.separated(
-            key: const Key('sharedScaleRootList'),
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            itemCount: chromaticNotes.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 6),
-            itemBuilder: (_, i) {
-              final note = chromaticNotes[i];
-              final active = note == _selectedRoot;
-              return ConstrainedBox(
-                key: ValueKey('sharedScaleRoot_$note'),
-                constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () {
-                    HapticFeedback.lightImpact();
-                    final newRoot = note == _selectedRoot ? null : note;
-                    if (newRoot == null) {
-                      if (isProject && projectKey != null) {
-                        setState(() => _selectedRoot = projectKey.root);
-                      } else {
-                        setState(() => _selectedRoot = null);
-                        widget.binding.actions(ref).setHighlightedNotes([]);
-                      }
-                    } else if (_selectedScale != null) {
-                      _tryApplyScale(newRoot, _selectedScale!, spelling);
-                    } else {
-                      setState(() => _selectedRoot = newRoot);
-                    }
-                  },
-                  child: Center(
-                    child: Container(
-                      key: ValueKey('sharedScaleRootArtwork_$note'),
-                      constraints: const BoxConstraints(minWidth: 42),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 7,
-                      ),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(20),
-                        color: active
-                            ? StudioPalette.of(
-                                context,
-                              ).emerald.withValues(alpha: 0.14)
-                            : Colors.white.withValues(alpha: 0.04),
-                        border: Border.all(
-                          color: active
-                              ? StudioPalette.of(context).emerald
-                              : Colors.white.withValues(alpha: 0.08),
-                          width: 0.5,
-                        ),
-                      ),
-                      child: Text(
-                        formatRootChoiceLabel(note, spelling: spelling),
-                        style: TextStyle(
-                          color: active
-                              ? StudioPalette.of(context).emerald
-                              : StudioPalette.of(context).textMuted,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              );
-            },
-          ),
-        ),
-        const SizedBox(height: 10),
-        // Category tabs
-        Container(
-          decoration: BoxDecoration(
-            border: Border(
-              bottom: BorderSide(
-                color: Colors.white.withValues(alpha: 0.07),
-                width: 0.5,
-              ),
             ),
           ),
-          child: Row(
-            children: ScaleCategory.values.map((cat) {
-              final isTab = cat == _activeCategory;
-              final c = _categoryColor(context, cat);
-              void selectCategory() => setState(() => _activeCategory = cat);
-
-              return Expanded(
-                child: Semantics(
-                  key: ValueKey('sharedScaleCategory_${cat.name}'),
-                  button: true,
-                  selected: isTab,
-                  label: scaleCategoryLabels[cat]!,
-                  onTap: selectCategory,
-                  child: ExcludeSemantics(
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: selectCategory,
-                      child: SizedBox(
-                        height: 44,
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            border: Border(
-                              bottom: BorderSide(
-                                color: isTab ? c : Colors.transparent,
-                                width: 2,
-                              ),
-                            ),
-                          ),
-                          child: Center(
-                            child: Text(
-                              scaleCategoryLabels[cat]!,
-                              style: TextStyle(
-                                color: isTab
-                                    ? c
-                                    : StudioPalette.of(context).textMuted,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
+        ),
+        const SizedBox(height: 12),
+        // Root pills
+        _PillRow(
+          key: const Key('sharedScaleRootList'),
+          margin: widget.margin,
+          itemCount: chromaticNotes.length,
+          itemBuilder: (i) {
+            final note = chromaticNotes[i];
+            return _Pill(
+              key: ValueKey('sharedScaleRoot_$note'),
+              artworkKey: ValueKey('sharedScaleRootArtwork_$note'),
+              label: formatRootChoiceLabel(note, spelling: spelling),
+              selected: note == _selectedRoot,
+              onTap: () {
+                HapticFeedback.lightImpact();
+                final newRoot = note == _selectedRoot ? null : note;
+                if (newRoot == null) {
+                  if (isProject && projectKey != null) {
+                    setState(() => _selectedRoot = projectKey.root);
+                  } else {
+                    setState(() => _selectedRoot = null);
+                    widget.binding.actions(ref).setHighlightedNotes([]);
+                  }
+                } else if (_selectedScale != null) {
+                  _tryApplyScale(newRoot, _selectedScale!, spelling);
+                } else {
+                  setState(() => _selectedRoot = newRoot);
+                }
+              },
+            );
+          },
+        ),
+        const SizedBox(height: 12),
+        // Category tabs
+        Padding(
+          padding: EdgeInsets.symmetric(horizontal: widget.margin),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              border: Border(bottom: BorderSide(color: palette.glassBorder)),
+            ),
+            child: Row(
+              children: [
+                for (final cat in ScaleCategory.values)
+                  Expanded(
+                    child: _CategoryTab(
+                      key: ValueKey('sharedScaleCategory_${cat.name}'),
+                      label: scaleCategoryLabels[cat]!,
+                      color: _categoryColor(context, cat),
+                      selected: cat == _activeCategory,
+                      onTap: () => setState(() => _activeCategory = cat),
                     ),
                   ),
-                ),
-              );
-            }).toList(),
+              ],
+            ),
           ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 12),
         // Scale pills
-        SizedBox(
-          height: 44,
-          child: ListView.separated(
-            key: const Key('sharedScaleTypeList'),
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            itemCount: scalesForCategory.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 6),
-            itemBuilder: (_, i) {
-              final (name, label) = scalesForCategory[i];
-              final active = name == _selectedScale;
-              return ConstrainedBox(
-                key: ValueKey('sharedScaleType_$name'),
-                constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () {
-                    HapticFeedback.lightImpact();
-                    final newScale = name == _selectedScale ? null : name;
-                    if (newScale == null) {
-                      if (isProject && projectKey != null) {
-                        setState(() => _selectedScale = projectKey.scaleName);
-                      } else {
-                        setState(() => _selectedScale = null);
-                        widget.binding.actions(ref).setHighlightedNotes([]);
-                      }
-                    } else if (_selectedRoot != null) {
-                      _tryApplyScale(_selectedRoot!, newScale, spelling);
-                    } else {
-                      setState(() => _selectedScale = newScale);
-                    }
-                  },
-                  child: Center(
-                    child: Container(
-                      key: ValueKey('sharedScaleTypeArtwork_$name'),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 7,
-                      ),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(20),
-                        color: active
-                            ? StudioPalette.of(
-                                context,
-                              ).emerald.withValues(alpha: 0.12)
-                            : Colors.white.withValues(alpha: 0.04),
-                        border: Border.all(
-                          color: active
-                              ? StudioPalette.of(context).emerald
-                              : Colors.white.withValues(alpha: 0.08),
-                          width: 0.5,
-                        ),
-                      ),
-                      child: Text(
-                        label,
-                        style: TextStyle(
-                          color: active
-                              ? StudioPalette.of(context).emerald
-                              : StudioPalette.of(context).textMuted,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              );
-            },
-          ),
+        _PillRow(
+          key: const Key('sharedScaleTypeList'),
+          margin: widget.margin,
+          itemCount: scalesForCategory.length,
+          itemBuilder: (i) {
+            final (name, label) = scalesForCategory[i];
+            return _Pill(
+              key: ValueKey('sharedScaleType_$name'),
+              artworkKey: ValueKey('sharedScaleTypeArtwork_$name'),
+              label: label,
+              selected: name == _selectedScale,
+              onTap: () {
+                HapticFeedback.lightImpact();
+                final newScale = name == _selectedScale ? null : name;
+                if (newScale == null) {
+                  if (isProject && projectKey != null) {
+                    setState(() => _selectedScale = projectKey.scaleName);
+                  } else {
+                    setState(() => _selectedScale = null);
+                    widget.binding.actions(ref).setHighlightedNotes([]);
+                  }
+                } else if (_selectedRoot != null) {
+                  _tryApplyScale(_selectedRoot!, newScale, spelling);
+                } else {
+                  setState(() => _selectedScale = newScale);
+                }
+              },
+            );
+          },
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 16),
       ],
     );
   }
@@ -644,4 +452,207 @@ class _SharedScalePickerState extends ConsumerState<SharedScalePicker> {
       expectedConfig: config,
     );
   }
+}
+
+class _PillRow extends StatelessWidget {
+  const _PillRow({
+    super.key,
+    required this.margin,
+    required this.itemCount,
+    required this.itemBuilder,
+  });
+  final double margin;
+  final int itemCount;
+  final Widget Function(int index) itemBuilder;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: 44,
+    child: ListView.separated(
+      scrollDirection: Axis.horizontal,
+      padding: EdgeInsets.symmetric(horizontal: margin),
+      itemCount: itemCount,
+      separatorBuilder: (_, _) => const SizedBox(width: _pillGap),
+      itemBuilder: (_, i) => itemBuilder(i),
+    ),
+  );
+}
+
+class _Pill extends StatelessWidget {
+  const _Pill({
+    super.key,
+    required this.artworkKey,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+  final Key artworkKey;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = StudioPalette.of(context);
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Center(
+          child: Container(
+            key: artworkKey,
+            constraints: const BoxConstraints(
+              minWidth: 44,
+              minHeight: _pillHeight,
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(22),
+              color: selected
+                  ? palette.emerald.withValues(alpha: 0.16)
+                  : Colors.white.withValues(alpha: 0.05),
+              border: Border.all(
+                color: selected
+                    ? palette.emerald
+                    : Colors.white.withValues(alpha: 0.1),
+              ),
+            ),
+            // Short names such as C sit in the middle of the minimum width.
+            child: Center(
+              widthFactor: 1,
+              heightFactor: 1,
+              child: Text(
+                label,
+                style: TextStyle(
+                  color: selected ? palette.emerald : palette.textSecondary,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The applied scale with its clear action. The 44px clear target sits flush in
+/// the chip's end, so both ends have the same visible padding.
+class _CurrentScaleChip extends StatelessWidget {
+  const _CurrentScaleChip({
+    required this.label,
+    required this.color,
+    required this.icon,
+    required this.clearKey,
+    required this.clearLabel,
+    required this.onClear,
+  });
+  final String label;
+  final Color color;
+  final IconData? icon;
+  final Key clearKey;
+  final String clearLabel;
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.only(left: 14),
+    decoration: BoxDecoration(
+      color: color.withValues(alpha: 0.12),
+      borderRadius: BorderRadius.circular(22),
+      border: Border.all(color: color.withValues(alpha: 0.5)),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (icon != null) ...[
+          Icon(icon, size: 16, color: color),
+          const SizedBox(width: 8),
+        ],
+        Flexible(
+          child: Text(
+            label,
+            style: TextStyle(
+              color: color,
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+        Semantics(
+          key: clearKey,
+          button: true,
+          label: clearLabel,
+          onTap: onClear,
+          child: ExcludeSemantics(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onClear,
+              child: SizedBox(
+                width: 44,
+                height: 44,
+                child: Icon(Icons.close_rounded, size: 16, color: color),
+              ),
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class _CategoryTab extends StatelessWidget {
+  const _CategoryTab({
+    super.key,
+    required this.label,
+    required this.color,
+    required this.selected,
+    required this.onTap,
+  });
+  final String label;
+  final Color color;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    selected: selected,
+    label: label,
+    onTap: onTap,
+    child: ExcludeSemantics(
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: SizedBox(
+          height: 44,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              border: Border(
+                bottom: BorderSide(
+                  color: selected ? color : Colors.transparent,
+                  width: 2,
+                ),
+              ),
+            ),
+            child: Center(
+              child: Text(
+                label,
+                style: TextStyle(
+                  color: selected
+                      ? color
+                      : StudioPalette.of(context).textSecondary,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 }

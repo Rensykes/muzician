@@ -5,6 +5,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:muzician/features/piano/piano_keyboard.dart';
 import 'package:muzician/features/songwriter/songwriter_screen_sheet.dart';
+import 'package:muzician/models/app_theme_variant.dart';
+import 'package:muzician/theme/studio_theme.dart';
 import 'package:muzician/models/arrangement_content.dart';
 import 'package:muzician/models/fretboard.dart';
 import 'package:muzician/models/harmony_lane_instrument.dart';
@@ -192,6 +194,160 @@ Future<void> _chooseView(WidgetTester tester, String view) async {
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  testWidgets('Flow keeps the transport and three imported parts in view', (
+    tester,
+  ) async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final song = _melodyProject([60, 64, 67, 71]);
+    final drums = _drumProject();
+    final section = song.sections.single;
+    final guitar = section.lanes.single.copyWith(
+      label: 'Lead',
+      melodySound: MelodyLaneSound.cleanGuitar,
+    );
+    final keys = guitar.copyWith(
+      id: 'keys',
+      label: 'Piano',
+      melodySound: MelodyLaneSound.piano,
+      blocks: [guitar.blocks.single.copyWith(id: 'keys1', patternId: 'piano')],
+    );
+    await container
+        .read(songwriterProvider.notifier)
+        .loadProject(
+          song.copyWith(
+            sections: [
+              section.copyWith(
+                lanes: [guitar, keys, drums.sections.single.lanes.single],
+              ),
+            ],
+            melodyPatterns: [
+              ...song.melodyPatterns,
+              song.melodyPatterns.single.copyWith(id: 'piano', name: 'Piano'),
+            ],
+            drumPatterns: drums.drumPatterns,
+          ),
+        );
+    for (final variant in [
+      AppThemeVariant.flowMint,
+      AppThemeVariant.flowLime,
+    ]) {
+      for (final size in [
+        const Size(390, 760),
+        const Size(764, 370),
+        const Size(1200, 800),
+      ]) {
+        tester.view.physicalSize = size;
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              theme: StudioTheme.data(variant),
+              home: const Scaffold(body: SongwriterScreenSheet()),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Play along').hitTestable(), findsOneWidget);
+        for (final key in [
+          'sheetMelodyTile_lead_0_0',
+          'sheetMelodyTile_piano_0_0',
+          'sheetDrumTile_beat',
+        ]) {
+          final tile = find.byKey(Key(key));
+          expect(
+            tester.getBottomRight(tile).dy,
+            lessThanOrEqualTo(size.height),
+            reason: '$key at $size',
+          );
+          expect(
+            tester.getSize(tile).height,
+            greaterThanOrEqualTo(44),
+            reason: '$key at $size',
+          );
+        }
+        expect(tester.takeException(), isNull);
+      }
+    }
+    await tester.tap(find.text('Add lane'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add melody lane'));
+    await tester.pumpAndSettle();
+    expect(
+      container.read(songwriterProvider).sections.single.lanes,
+      hasLength(4),
+    );
+    await tester.tap(find.byKey(const Key('melodyBlockActions_mb_0')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sound & repeats'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('melodySound_lead_0')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Distorted guitar').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Sound: Distorted guitar').hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Writer can follow a guitar phrase without editing its target', (
+    tester,
+  ) async {
+    final (container, _) = await _pump(
+      tester,
+      _melodyProject(
+        [60, 64],
+        performances: const {
+          'lead': WriterMelodyPerformance(
+            instrument: HarmonyLaneInstrument.fretboard,
+            fretboardPositionsByNoteId: {
+              'n0': FretboardNotePosition(stringIndex: 2, fret: 5),
+            },
+          ),
+        },
+      ),
+    );
+    container.read(songwriterPracticeProvider.notifier).setOpen(false);
+    await tester.pumpAndSettle();
+    final before = container.read(songwriterProvider);
+    final follow = find.byKey(const Key('followLane_lead_0'));
+    await tester.ensureVisible(follow);
+    await tester.tap(follow);
+    await tester.pumpAndSettle();
+    final practice = container.read(songwriterPracticeProvider);
+    expect(practice.followedView, PlayAlongView.fretboard);
+    expect(practice.followedLaneKind, SongLaneKind.melody);
+    expect(container.read(songwriterProvider), same(before));
+  });
+
+  testWidgets('a note-only section offers Harmony after its actual phrases', (
+    tester,
+  ) async {
+    final (container, _) = await _pump(tester, _melodyProject([60, 64, 67]));
+    container.read(songwriterPracticeProvider.notifier).setOpen(false);
+    await tester.pumpAndSettle();
+    final add = find.text('Add Harmony');
+    expect(
+      tester.getTopLeft(add).dy,
+      greaterThan(tester.getTopLeft(find.text('Piano Roll')).dy),
+    );
+    await tester.ensureVisible(add);
+    await tester.tap(add);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('harmonyInstrumentOption_piano')));
+    await tester.pumpAndSettle();
+    final lanes = container.read(songwriterProvider).sections.single.lanes;
+    expect(
+      lanes
+          .singleWhere((l) => l.kind == SongLaneKind.harmony)
+          .harmonyInstrument,
+      HarmonyLaneInstrument.piano,
+    );
+    expect(find.text('Add Harmony'), findsNothing);
+  });
 
   testWidgets(
     'a MIDI-style project without Harmony follows its Melody lane on Piano',
@@ -596,6 +752,17 @@ void main() {
     final first = range();
     // Verse notes 60..71 padded ±2 (58..73) widened to white keys.
     expect(first, (57, 74));
+    final keyboardScroll = tester.widget<SingleChildScrollView>(
+      find.descendant(
+        of: find.byType(PianoKeyboard),
+        matching: find.byType(SingleChildScrollView),
+      ),
+    );
+    expect(
+      keyboardScroll.controller!.position.maxScrollExtent,
+      0,
+      reason: 'The last keys must be visible without panning in Play along.',
+    );
 
     _play(tester, transport, 24);
     await tester.pump();

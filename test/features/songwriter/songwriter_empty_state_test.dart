@@ -16,6 +16,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('songwriterEmptyHint')), findsOneWidget);
+    expect(find.text('Import a song'), findsOneWidget);
   });
 
   testWidgets('empty Writer action creates its default eight-bar section', (

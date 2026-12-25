@@ -71,22 +71,18 @@ void main() {
 
   test('palette copy and interpolation leave canonical constants intact', () {
     final colors = <Color>[Colors.red, Colors.red, Colors.red, Colors.red];
-    final copy = StudioPalette.studio.copyWith(gradientColors: colors);
+    final copy = StudioPalette.flowMint.copyWith(gradientColors: colors);
     colors[0] = Colors.blue;
     expect(copy.gradientColors.first, Colors.red);
     expect(() => copy.gradientColors.add(Colors.blue), throwsUnsupportedError);
-    expect(StudioPalette.studio.gradientColors.first, const Color(0xFF171C1B));
-    final halfway = StudioPalette.studio.lerp(
-      StudioPalette.studioMuzician,
-      0.5,
+    expect(
+      StudioPalette.flowMint.gradientColors.first,
+      const Color(0xFF10191C),
     );
+    final halfway = StudioPalette.flowMint.lerp(StudioPalette.flowLime, 0.5);
     expect(
       halfway.sky,
-      Color.lerp(
-        StudioPalette.studio.sky,
-        StudioPalette.studioMuzician.sky,
-        0.5,
-      ),
+      Color.lerp(StudioPalette.flowMint.sky, StudioPalette.flowLime.sky, 0.5),
     );
   });
 
@@ -96,7 +92,7 @@ void main() {
       late StudioPalette actual;
       await tester.pumpWidget(
         StudioThemeSource(
-          variant: AppThemeVariant.studio,
+          variant: AppThemeVariant.flowMint,
           child: MaterialApp(
             home: StudioRouteTheme(
               isStudio: false,

@@ -34,11 +34,10 @@ void main() {
           UncontrolledProviderScope(
             container: container,
             child: MaterialApp(
-              theme: StudioTheme.data(AppThemeVariant.studio),
+              theme: StudioTheme.data(AppThemeVariant.flowMint),
               builder: (context, child) => MediaQuery(
-                data: MediaQuery.of(
-                  context,
-                ).copyWith(textScaler: const TextScaler.linear(1.5)),
+                data: MediaQuery.of(context)
+                    .copyWith(textScaler: const TextScaler.linear(1.5)),
                 child: child!,
               ),
               home: Scaffold(
@@ -94,8 +93,7 @@ void main() {
         expect(
           container.read(songwriterProvider).guitarStrumPatterns.single,
           same(original),
-          reason:
-              'Grouping must not rewrite events, tick positions, or pattern length.',
+          reason: 'Grouping must not rewrite events, tick positions, or pattern length.',
         );
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox.shrink());

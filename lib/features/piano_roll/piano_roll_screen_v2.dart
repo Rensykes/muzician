@@ -18,12 +18,14 @@ import '../../store/piano_roll_stack_builder_store.dart';
 import '../../store/piano_roll_store.dart';
 import '../../store/settings_store.dart';
 import '../../theme/studio_theme.dart';
+import '../../ui/library_sheet.dart';
 import '../../ui/project_chip.dart';
 import '../../ui/transport_strip.dart' as transport;
 import '../../ui/core/app_info_panel.dart';
 import '../../utils/note_utils.dart';
 import '../../utils/note_player.dart';
 import '../_mockup_shell.dart';
+import '../instrument_shared/scale_dock_state.dart';
 import '../instrument_shared/shared_scale_picker.dart';
 import 'piano_roll_detection_panel.dart';
 import 'piano_roll_grid.dart';
@@ -92,7 +94,7 @@ class PianoRollScreenV2 extends ConsumerStatefulWidget {
 
 class _PianoRollScreenV2State extends ConsumerState<PianoRollScreenV2> {
   int _inspectorTab = 0;
-  bool _inspectorExpanded = true;
+  bool? _inspectorExpanded;
 
   @override
   Widget build(BuildContext context) {
@@ -123,11 +125,21 @@ class _PianoRollScreenV2State extends ConsumerState<PianoRollScreenV2> {
     final palette = StudioPalette.of(context);
     final wide = constraints.maxWidth >= 700;
     final short = constraints.maxHeight < 500;
+    final writerFlow = widget.lockTiming && !widget.showBackground;
+    final compactUtilities =
+        writerFlow &&
+        constraints.maxWidth <
+            (wide ? 760 : 380) *
+                MediaQuery.textScalerOf(context).scale(14) /
+                14;
+    final expanded = _inspectorExpanded ?? (!writerFlow || wide);
+    final side = wide && (!writerFlow || expanded);
+    final inset = writerFlow && wide ? 24.0 : 16.0;
     final inspectorHeight = (constraints.maxHeight * .33).clamp(80.0, 220.0);
     final grid = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Expanded(child: PianoRollGrid()),
+        Expanded(child: PianoRollGrid(revealFirstNote: widget.lockTiming)),
         if (!short &&
             constraints.maxHeight >= 650 &&
             _inspectorTab != 1 &&
@@ -165,124 +177,151 @@ class _PianoRollScreenV2State extends ConsumerState<PianoRollScreenV2> {
     final inspector = _StudioInspector(
       state: state,
       tab: _inspectorTab,
-      expanded: _inspectorExpanded,
-      onTab: (index) => setState(() {
-        _inspectorTab = index;
-        _inspectorExpanded = true;
-      }),
-      onToggle: () => setState(() => _inspectorExpanded = !_inspectorExpanded),
+      expanded: expanded,
+      writerFlow: writerFlow,
+      onTab: (index) {
+        if (!mounted) return;
+        setState(() {
+          _inspectorTab = index;
+          _inspectorExpanded = true;
+        });
+      },
+      onToggle: () {
+        if (mounted) setState(() => _inspectorExpanded = !expanded);
+      },
     );
+    final strip = _TransportStrip(
+      bpm: state.config.tempo,
+      barBeat: transport.tickToBarBeatDisplay(
+        state.selectedColumnTick,
+        state.config.timeSignature,
+      ),
+      timeSig: state.config.timeSignature,
+      framed: false,
+      lockTiming: widget.lockTiming,
+    );
+    final panelActions = [
+      IconButton(
+        tooltip: 'Piano Roll help',
+        icon: const Icon(Icons.help_outline_rounded),
+        onPressed: () => _openPanel('help'),
+      ),
+      IconButton(
+        tooltip: 'Roll Settings',
+        icon: const Icon(Icons.settings_outlined),
+        onPressed: () => _openPanel('settings'),
+      ),
+    ];
+    final canonical =
+        side &&
+        _inspectorTab == 0 &&
+        ref.watch(pianoRollStackBuilderProvider).activeView ==
+            PianoRollStackBuilderView.canonical;
     return Column(
       key: const ValueKey('studio-piano-roll'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (short)
+        if (writerFlow)
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
+            padding: EdgeInsets.symmetric(horizontal: inset - 4),
             child: Row(
               children: [
-                Expanded(
-                  child: Text(
-                    'Piano Roll',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: palette.textPrimary,
-                      fontSize: 24,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-                ...[
-                  const ProjectChip(),
-                  IconButton(
-                    tooltip: 'Piano Roll help',
-                    icon: const Icon(Icons.help_outline_rounded),
-                    onPressed: () => _openPanel('help'),
-                  ),
-                  IconButton(
-                    tooltip: 'Roll Settings',
-                    icon: const Icon(Icons.settings_outlined),
-                    onPressed: () => _openPanel('settings'),
-                  ),
+                Expanded(child: strip),
+                if (wide) ...[
+                  ..._studioUtilityActions(compact: compactUtilities),
+                  ...panelActions,
                 ],
               ],
             ),
           )
-        else
-          WorkspaceHeader(
-            title: 'Piano Roll',
-            actions: [
-              const ProjectChip(),
-              IconButton(
-                tooltip: 'Piano Roll help',
-                icon: const Icon(Icons.help_outline_rounded),
-                onPressed: () => _openPanel('help'),
-              ),
-              IconButton(
-                tooltip: 'Roll Settings',
-                icon: const Icon(Icons.settings_outlined),
-                onPressed: () => _openPanel('settings'),
-              ),
-            ],
-          ),
-        _TransportStrip(
-          bpm: state.config.tempo,
-          barBeat: transport.tickToBarBeatDisplay(
-            state.selectedColumnTick,
-            state.config.timeSignature,
-          ),
-          timeSig: state.config.timeSignature,
-          framed: false,
-          lockTiming: widget.lockTiming,
-        ),
-        _StudioToolRow(trailing: short ? _studioUtilityActions() : const []),
-        Expanded(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-            child: wide
-                ? Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Expanded(child: grid),
-                      const SizedBox(width: 12),
-                      SizedBox(
-                        width: _inspectorExpanded ? 320 : 56,
-                        child: Align(
-                          alignment: Alignment.topCenter,
-                          child: ConstrainedBox(
-                            constraints: BoxConstraints(
-                              maxHeight:
-                                  _inspectorTab == 0 &&
-                                      ref
-                                              .watch(
-                                                pianoRollStackBuilderProvider,
-                                              )
-                                              .activeView ==
-                                          PianoRollStackBuilderView.canonical
-                                  ? 260
-                                  : double.infinity,
-                            ),
-                            child: inspector,
-                          ),
-                        ),
+        else ...[
+          if (short || widget.lockTiming)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Piano Roll',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: palette.textPrimary,
+                        fontSize: 24,
+                        fontWeight: FontWeight.w700,
                       ),
-                    ],
-                  )
-                : Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Expanded(child: grid),
-                      const SizedBox(height: 8),
-                      SizedBox(
-                        height: _inspectorExpanded ? inspectorHeight : 48,
-                        child: inspector,
-                      ),
-                    ],
+                    ),
                   ),
+                  if (!widget.lockTiming) const ProjectChip(),
+                  ...panelActions,
+                ],
+              ),
+            )
+          else
+            WorkspaceHeader(
+              title: 'Piano Roll',
+              actions: [const ProjectChip(), ...panelActions],
+            ),
+          strip,
+        ],
+        _StudioToolRow(
+          writerFlow: writerFlow,
+          trailing: short && !writerFlow ? _studioUtilityActions() : const [],
+        ),
+        Expanded(
+          key: const ValueKey('studio-roll-workspace'),
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+              inset,
+              writerFlow ? 8 : 4,
+              inset,
+              writerFlow ? 8 : 4,
+            ),
+            // Keep the grid (including zoom and scroll) and both tabs mounted
+            // as the inspector moves between the side and the bottom.
+            child: Flex(
+              direction: side ? Axis.horizontal : Axis.vertical,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: side ? (writerFlow ? 16 : 12) : 8,
+              children: [
+                Expanded(child: grid),
+                SizedBox(
+                  width: side ? (expanded ? 320 : 56) : null,
+                  height: side ? null : (expanded ? inspectorHeight : 48),
+                  child: Align(
+                    alignment: Alignment.topCenter,
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxHeight: canonical
+                            ? (writerFlow ? 224 : 260)
+                            : double.infinity,
+                      ),
+                      child: inspector,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
-        if (!short)
+        if (writerFlow && !wide)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            decoration: BoxDecoration(
+              color: palette.surface,
+              border: Border(top: BorderSide(color: palette.glassBorder)),
+            ),
+            child: Row(
+              children: [
+                for (final (i, action) in _studioUtilityActions(
+                  compact: compactUtilities,
+                ).indexed)
+                  Expanded(flex: i == 0 ? 2 : 3, child: action),
+                ...panelActions,
+              ],
+            ),
+          )
+        else if (!writerFlow && !short)
           Container(
             decoration: BoxDecoration(
               color: palette.surface,
@@ -317,6 +356,15 @@ class _PianoRollScreenV2State extends ConsumerState<PianoRollScreenV2> {
     );
   }
 
+  /// Name of the applied scale, or null.
+  String? get _activeScaleLabel {
+    final scale = resolveScaleDockState(
+      ref,
+      ref.watch(pianoRollActiveScaleProvider),
+    );
+    return scale.hasValue ? scale.label : null;
+  }
+
   List<Widget> _studioUtilityActions({bool compact = false}) => [
     _StudioAction(
       label: 'Quick',
@@ -329,6 +377,7 @@ class _PianoRollScreenV2State extends ConsumerState<PianoRollScreenV2> {
     if (widget.showScale)
       _StudioAction(
         label: 'Scale',
+        activeValue: _activeScaleLabel,
         compact: compact,
         stacked: compact,
         icon: Icons.piano_rounded,
@@ -382,7 +431,13 @@ class _PianoRollScreenV2State extends ConsumerState<PianoRollScreenV2> {
         _showPanel('Hum Recorder', const PianoRollHumRecorderPanel());
       case 'save':
         if (!widget.showSavePanels) return;
-        _showPanel('Save / Load', const PianoRollSavePanel());
+        showLibrarySheet(
+          context: context,
+          child: UncontrolledProviderScope(
+            container: ProviderScope.containerOf(context),
+            child: const PianoRollSavePanel(),
+          ),
+        );
       case 'import':
         if (!widget.showSavePanels) return;
         _showPanel('Import from Saves', const PianoRollSaveStackLoader());
@@ -475,7 +530,10 @@ class _PianoRollScreenV2State extends ConsumerState<PianoRollScreenV2> {
                       if (widget.showScale) ...[
                         const _PanelSectionHeader('Scale'),
                         Divider(color: StudioPalette.of(context).glassBorder),
-                        SharedScalePicker(binding: pianoRollScaleBinding),
+                        SharedScalePicker(
+                          binding: pianoRollScaleBinding,
+                          margin: 0,
+                        ),
                       ],
                       if (state.selectedColumnTick != null) ...[
                         const SizedBox(height: 12),
@@ -1621,8 +1679,9 @@ const _studioTools = <(PianoRollTool, IconData, String)>[
 ];
 
 class _StudioToolRow extends ConsumerWidget {
-  const _StudioToolRow({this.trailing = const []});
+  const _StudioToolRow({this.trailing = const [], required this.writerFlow});
   final List<Widget> trailing;
+  final bool writerFlow;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1693,7 +1752,7 @@ class _StudioToolRow extends ConsumerWidget {
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 padding: const EdgeInsets.symmetric(horizontal: 6),
                 foregroundColor: p.textPrimary,
-                textStyle: const TextStyle(fontSize: 12),
+                textStyle: TextStyle(fontFamily: p.fontFamily, fontSize: 12),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -1716,10 +1775,15 @@ class _StudioToolRow extends ConsumerWidget {
         ];
         return Padding(
           key: const ValueKey('studio-roll-tools'),
-          padding: const EdgeInsets.symmetric(horizontal: 12),
+          padding: EdgeInsets.symmetric(
+            horizontal: writerFlow ? (compact ? 16 : 24) : 12,
+          ),
           child: SingleChildScrollView(
             scrollDirection: Axis.horizontal,
-            child: Row(spacing: 4, children: children),
+            child: Row(
+              spacing: compact && writerFlow ? 2 : 4,
+              children: children,
+            ),
           ),
         );
       },
@@ -1867,11 +1931,16 @@ class _StudioAction extends StatelessWidget {
     this.compact = false,
     this.stacked = false,
     this.compactLabel,
+    this.activeValue,
   });
   final String label;
   final IconData icon;
   final VoidCallback? onTap;
   final bool selected;
+
+  /// What this action currently applies, e.g. a scale name. Shown as a filled,
+  /// outlined button, like the Scale button on Fretboard and Piano.
+  final String? activeValue;
   final bool showLabel;
   final bool compact;
   final bool stacked;
@@ -1880,19 +1949,32 @@ class _StudioAction extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = StudioPalette.of(context);
+    final active = activeValue != null;
     final style = TextButton.styleFrom(
       minimumSize: const Size(44, 44),
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      foregroundColor: selected ? p.onAccent : p.textSecondary,
-      backgroundColor: selected ? p.sky : Colors.transparent,
+      foregroundColor: selected
+          ? p.onAccent
+          : active
+          ? p.emerald
+          : p.textSecondary,
+      backgroundColor: selected
+          ? p.sky
+          : active
+          ? p.emerald.withValues(alpha: .16)
+          : Colors.transparent,
+      side: active ? BorderSide(color: p.emerald) : null,
       padding: EdgeInsets.symmetric(horizontal: compact ? 4 : 10),
-      textStyle: TextStyle(fontSize: compact ? 12 : 14),
+      textStyle: TextStyle(
+        fontFamily: p.fontFamily,
+        fontSize: compact ? 12 : 14,
+      ),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
     );
     return Padding(
       padding: EdgeInsets.only(right: compact ? 0 : 4),
       child: Tooltip(
-        message: label,
+        message: active ? '$label: $activeValue' : label,
         child: Semantics(
           label: showLabel ? null : label,
           selected: selected,
@@ -1941,12 +2023,14 @@ class _StudioInspector extends ConsumerWidget {
     required this.state,
     required this.tab,
     required this.expanded,
+    required this.writerFlow,
     required this.onTab,
     required this.onToggle,
   });
   final PianoRollState state;
   final int tab;
   final bool expanded;
+  final bool writerFlow;
   final ValueChanged<int> onTab;
   final VoidCallback onToggle;
 
@@ -1956,7 +2040,7 @@ class _StudioInspector extends ConsumerWidget {
     return DecoratedBox(
       key: const ValueKey('studio-roll-inspector'),
       decoration: BoxDecoration(
-        color: p.dialogBg,
+        color: writerFlow ? p.surface : p.dialogBg,
         border: Border.all(color: p.glassBorder),
         borderRadius: BorderRadius.circular(10),
       ),
@@ -2000,6 +2084,7 @@ class _StudioInspector extends ConsumerWidget {
                                   ),
                                   shape: const RoundedRectangleBorder(),
                                   textStyle: TextStyle(
+                                    fontFamily: p.fontFamily,
                                     fontSize: 12,
                                     fontWeight: tab == i
                                         ? FontWeight.w700
@@ -2040,71 +2125,75 @@ class _StudioInspector extends ConsumerWidget {
                   ],
                 ),
               ),
-              if (expanded) ...[
+              if (expanded || writerFlow) ...[
                 Divider(height: 1, color: p.glassBorder),
                 Expanded(
-                  child: IndexedStack(
-                    index: tab.clamp(0, 1),
-                    children: [
-                      const PianoRollStackBuilder(),
-                      SingleChildScrollView(
-                        key: const ValueKey('studio-roll-selection'),
-                        padding: const EdgeInsets.all(12),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            _SelectionStatus(state: state),
-                            Text(
-                              state.selectedColumnTick == null
-                                  ? 'Tap the ruler to choose a time column. Use Select to choose notes.'
-                                  : 'Column ${transport.tickToBarBeatDisplay(state.selectedColumnTick, state.config.timeSignature)}',
-                              style: TextStyle(
-                                color: p.textSecondary,
-                                fontSize: 12,
+                  child: Visibility(
+                    visible: expanded,
+                    maintainState: true,
+                    child: IndexedStack(
+                      index: tab.clamp(0, 1),
+                      children: [
+                        const PianoRollStackBuilder(),
+                        SingleChildScrollView(
+                          key: const ValueKey('studio-roll-selection'),
+                          padding: const EdgeInsets.all(12),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              _SelectionStatus(state: state),
+                              Text(
+                                state.selectedColumnTick == null
+                                    ? 'Tap the ruler to choose a time column. Use Select to choose notes.'
+                                    : 'Column ${transport.tickToBarBeatDisplay(state.selectedColumnTick, state.config.timeSignature)}',
+                                style: TextStyle(
+                                  color: p.textSecondary,
+                                  fontSize: 12,
+                                ),
                               ),
-                            ),
-                            const SizedBox(height: 8),
-                            Wrap(
-                              spacing: 4,
-                              runSpacing: 4,
-                              children: [
-                                _StudioAction(
-                                  label: 'Select column',
-                                  icon: Icons.select_all_rounded,
-                                  onTap: state.selectedColumnTick == null
-                                      ? null
-                                      : () => ref
-                                            .read(pianoRollProvider.notifier)
-                                            .selectNotesAtTick(
-                                              state.selectedColumnTick!,
-                                            ),
-                                ),
-                                _StudioAction(
-                                  label: 'Clear selection',
-                                  icon: Icons.deselect_rounded,
-                                  onTap: state.selectedNoteIds.isEmpty
-                                      ? null
-                                      : ref
-                                            .read(pianoRollProvider.notifier)
-                                            .clearSelection,
-                                ),
-                                _StudioAction(
-                                  label: 'Delete selection',
-                                  icon: Icons.delete_outline_rounded,
-                                  onTap: state.selectedNoteIds.isEmpty
-                                      ? null
-                                      : ref
-                                            .read(pianoRollProvider.notifier)
-                                            .deleteSelectedNotes,
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 8),
-                            const PianoRollDetectionPanel(),
-                          ],
+                              const SizedBox(height: 8),
+                              Wrap(
+                                spacing: 4,
+                                runSpacing: 4,
+                                children: [
+                                  _StudioAction(
+                                    label: 'Select column',
+                                    icon: Icons.select_all_rounded,
+                                    onTap: state.selectedColumnTick == null
+                                        ? null
+                                        : () => ref
+                                              .read(pianoRollProvider.notifier)
+                                              .selectNotesAtTick(
+                                                state.selectedColumnTick!,
+                                              ),
+                                  ),
+                                  _StudioAction(
+                                    label: 'Clear selection',
+                                    icon: Icons.deselect_rounded,
+                                    onTap: state.selectedNoteIds.isEmpty
+                                        ? null
+                                        : ref
+                                              .read(pianoRollProvider.notifier)
+                                              .clearSelection,
+                                  ),
+                                  _StudioAction(
+                                    label: 'Delete selection',
+                                    icon: Icons.delete_outline_rounded,
+                                    onTap: state.selectedNoteIds.isEmpty
+                                        ? null
+                                        : ref
+                                              .read(pianoRollProvider.notifier)
+                                              .deleteSelectedNotes,
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              const PianoRollDetectionPanel(),
+                            ],
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ],

@@ -270,19 +270,28 @@ error dialogs).
 ### Import a Guitar Pro file
 
 **Import** also opens a Guitar Pro file: `.gpx` (Guitar Pro 6), `.gp` (Guitar Pro 7
-and 8) or the older binary `.gp3`, `.gp4` and `.gp5` (Guitar Pro 3, 4 and 5). It creates a new project like the MIDI import above, with
-the same sections, limits and a dialog that lists what the Writer could not keep,
-and adds what a tab has and MIDI does not: **the string and fret of each note**.
+and 8) or the older binary `.gp3`, `.gp4` and `.gp5` (Guitar Pro 3, 4 and 5).
+From an empty Writer choose **Import a song**, or use **Import** in the Writer menu.
+Review the sections, tracks, tuning and conversion limits before creating a project.
+Pick a starting section and a part to follow. **Create & open Writer** and
+**Create & practice** both import all tracks into one new project. Cancel
+leaves the current project, tuning and practice choices alone.
+
+The circle beside a Melody or Drum lane selects the part for Play along.
+When stopped, this also cues that section occurrence. A track with saved
+guitar positions starts on Fretboard, other melodies on Piano and drums on
+the sequencer. **View** changes how a melody looks, not how it sounds.
+Use **Add Harmony** below the tracks if you want to write chords.
 
 - **Lanes.** Every track with notes becomes a Melody lane named after it (guitar
   tracks get the clean or distorted guitar sound, the rest the piano); drum tracks
   become one Drum lane. The tempo (averaged when it changes), the first time
   signature and key, and the rehearsal marks (they name sections) are carried over.
-- **String and fret.** On a guitar track in one of the six-string Fretboard
-  tunings, each note keeps its string and fret and the lane plays on the
+- **String and fret.** On a guitar track in one of the 26 Fretboard tunings
+  (Setup → Standard, Drop, Open, Alternate), each note keeps its string and fret and the lane plays on the
   **Fretboard** with them. Fret positions are valid for the tuning the Fretboard is
-  set to, so the import **sets the Fretboard to the file's guitar tuning** and says
-  so in the dialog (**Restore** puts the previous tuning back); if two guitars use different tunings, the dialog names each
+  set to, so the preview offers the file's guitar tuning or **Keep** to leave
+  the current global tuning unchanged. If two guitars use different tunings, the preview names each
   one and you switch the Fretboard tuning to see the other. A capo is added to the
   frets.
 - **Notes without a position.** A note that has no string and fret in the file
@@ -305,9 +314,8 @@ and adds what a tab has and MIDI does not: **the string and fret of each note**.
   (for example “Verse” plays 2 times), so check it against the tab.
 - **The dialog** lists what came across with a difference (the Fretboard tuning
   change, notes kept by pitch only, ties, repeats) apart from **Not carried over**
-  (the losses). The Fretboard tuning is a global setting: the import sets it to
-  the file's guitar tuning and the dialog offers **Restore** to put the previous
-  one back. The import runs on the main thread, which is instant for real scores
+  (the losses). Tuning changes only after project creation succeeds.
+  The import runs on the main thread, which is instant for real scores
   but could briefly freeze the app on a very large file (the limit is 32 MB).
 - **What is lost** is counted in the dialog: tempo, time-signature and key
   changes (a bar in another meter keeps its place; notes past the project's bar
@@ -386,8 +394,12 @@ not tick duration.
 
 **Playhead**
 
-While playing, the active bar cell is highlighted and the sheet auto-scrolls to
-keep the current section in view. Press play/stop from the Writer header.
+While playing, the active bar cell is highlighted, a line crosses every lane of
+the section, and what sounds now stands out: the notes of each melody and the
+strum strokes in the playback colour, the drum hits larger and white. A muted melody lane shows the
+line only. **Pause** in Play along keeps the line and the notes where they
+stopped; Stop clears them. The sheet scrolls to each section as playback enters
+it. Press play/stop from the Writer header.
 
 **How to try it**
 
@@ -457,14 +469,13 @@ landscape phone has only the menu entry.
   taken from the playhead tick itself, so it also reads in a silent bar or
   in a project without a Harmony lane.
 - **Full screen** shows the same chords as large as the screen allows — side by
-  side in landscape (stacked in portrait only in a narrow desktop window) —
+  side when wide and stacked when tall —
   under the section name and the bar position, with large **Play/Stop** and
-  **Pause** buttons and the practice options. Leaving full screen does not
-  stop playback. On a phone (under 600 wide) opening play along goes straight
-  into full screen **in landscape** — the phone is rotated if needed, there
-  is no inline panel layout, and the top **✕** closes play along entirely
-  (playback stops, orientations are restored). On wide screens the top
-  button still just exits full screen back to the panel.
+  **Pause** buttons and the practice options. Below 600 px wide or 500 px
+  high, opening Play along goes straight to full screen without forcing
+  rotation. Close stops playback and cues the current bar in Writer. On
+  larger windows exiting manual full screen returns to the panel and
+  keeps playback running.
 - The **first time** play along opens, a short coach tour points at the
   practice controls and at leaving play along (on a phone, at the full-screen
   exit). It is shown once per device; the header's `?` tour still works and
@@ -569,7 +580,24 @@ strip. A diagonal hatch and summary mark the silent-tail bars of a longer
 placement. Linked previews update together; missing patterns or
 missing/incompatible canonical Saves show a warning instead of cached notes.
 The detail row marks unresolved content so it is distinguishable from an empty
-pattern. Use Piano Roll to edit notes.
+pattern. Use **Piano Roll** to edit notes.
+
+**Try a different take.** Open a populated Melody block and change its notes
+in Piano Roll. **Explore** uses your unsaved selection, or the current bar
+if nothing is selected. Use the arrows to browse bars, including sustained
+notes, and tap pitch chips to narrow the search. Switch between **Piano**
+and **Fretboard** without changing the saved fingering or sound. Arrows in
+the fret position list indicate a pitch moved to fit the guitar display.
+**Harmony ideas** offers chords containing the included pitches, filtered
+by the project scale when set. Tap a suggestion to hear it, not to add it.
+
+**Save copy** saves the whole edited pattern, not just the explored notes.
+Name the variation and confirm. Writer adds an independent, muted Melody
+lane at the original start bar. In **Mixer**, mute the original and unmute
+the variation to compare. If the full variation would cross the section
+boundary the editor stays open. **Update** instead edits the existing
+pattern and its linked placements. **Save** still commits a new pattern.
+
 A block crossing rows has continuation segments and one final-edge handle;
 drag to resize in whole bars,
 or use **Adjust placement** to move or resize without dragging. Resizing stops
@@ -621,10 +649,10 @@ in either orientation.
 
 - **Piano/Fretboard detection** — the shared results panel scrolls vertically
   when it exceeds the available height.
-- **Writer** uses the selected Studio appearance, with project context first,
-  then the full Writer title, **Save version**, and labelled Undo/Redo and
-  **Writer versions** icons. A compact key/BPM/play/metronome strip follows;
-  controls wrap at larger text sizes and remain in the Writer menu too. Drafts persist
+- **Writer** follows the selected appearance: the title row has the project name,
+  the draft status, Undo and the Writer menu (**Save version**, **Writer
+  versions**, **Project key**, metronome). A strip with play, BPM, time signature
+  and **Play along** follows; controls wrap at larger text sizes. Drafts persist
   automatically; **Draft changed** describes a difference from a named Writer
   version. A single section fills the available width. Multiple sections use
   two columns at 1100 logical pixels or wider. Chord sheets put common actions

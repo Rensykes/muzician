@@ -84,6 +84,7 @@ class ChordWheel extends StatelessWidget {
               ? StudioPalette.of(context).scaffoldBg
               : Colors.grey.shade600,
           textColor: StudioPalette.of(context).textPrimary,
+          fontFamily: StudioPalette.of(context).fontFamily,
           spelling: spelling,
           textScaler: MediaQuery.textScalerOf(context),
           textDirection: Directionality.of(context),
@@ -104,6 +105,7 @@ class _ChordWheelPainter extends CustomPainter {
     required this.minorColor,
     required this.dimColor,
     required this.textColor,
+    required this.fontFamily,
     required this.spelling,
     required this.textScaler,
     required this.textDirection,
@@ -116,6 +118,7 @@ class _ChordWheelPainter extends CustomPainter {
   final Color minorColor;
   final Color dimColor;
   final Color textColor;
+  final String? fontFamily;
   final NoteSpelling spelling;
   final TextScaler textScaler;
   final TextDirection textDirection;
@@ -231,6 +234,7 @@ class _ChordWheelPainter extends CustomPainter {
             spelling: spelling,
           ),
           style: TextStyle(
+            fontFamily: fontFamily,
             color: textColor,
             fontSize: 13,
             fontWeight: FontWeight.bold,
@@ -248,6 +252,7 @@ class _ChordWheelPainter extends CustomPainter {
         text: TextSpan(
           text: triad.romanNumeral,
           style: TextStyle(
+            fontFamily: fontFamily,
             color: textColor.withValues(alpha: 0.7),
             fontSize: 11,
           ),
@@ -275,6 +280,7 @@ class _ChordWheelPainter extends CustomPainter {
       old.minorColor != minorColor ||
       old.dimColor != dimColor ||
       old.textColor != textColor ||
+      old.fontFamily != fontFamily ||
       old.spelling != spelling ||
       old.textScaler != textScaler;
 

@@ -126,9 +126,12 @@ void main() {
         container.read(saveSystemProvider).activeSession?.saveId,
         isNot(linkedSaveId),
       );
+      // Load closes the Library; the linked update is gone when it reopens.
+      await tester.tap(find.byKey(const Key('instrumentLibrary')));
+      await tester.pumpAndSettle();
       expect(find.byKey(const Key('updateLinkedSaveButton')), findsNothing);
 
-      await tester.tap(find.byIcon(Icons.close_rounded));
+      await tester.tap(find.byTooltip('Close'));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('nav_Writer')));
       await tester.pumpAndSettle();

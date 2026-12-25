@@ -107,7 +107,7 @@ void main() {
         isTrue,
       );
 
-      expect(saves.deleteSave(saveId), isFalse);
+      expect(saves.deleteSaves([saveId]), isFalse);
       expect(saves.lastMutationError, contains('Writer blocks'));
       expect(saves.updateSnapshot(saveId, _snapshot()), isFalse);
       expect(saves.lastMutationError, contains('Writer'));

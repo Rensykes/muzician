@@ -3,6 +3,7 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../models/fretboard.dart';
 import '../../models/harmonic_analysis.dart';
 import '../../schema/rules/fretboard_rules.dart' show tunings;
@@ -21,6 +22,7 @@ import '../fretboard/chord_diagram.dart';
 import '../piano/piano_chord_diagram.dart';
 import 'chord_picker_parts.dart';
 import 'instrument_binding.dart';
+import 'instrument_screen.dart' show InstrumentModeMenu;
 
 /// Voicing search modes. Shapes is guitar-only.
 enum _VoicingMode { fromNotes, byChord, shapes }
@@ -346,69 +348,49 @@ class _InstrumentVoicingSearchState
         ? const <DiatonicChord>[]
         : getDiatonicChords(activeKey.root, activeKey.scaleName);
     final textScale = MediaQuery.textScalerOf(context);
-    final cardWidth = 16 + textScale.scale(102);
+    final cardWidth = 16 + textScale.scale(97);
+    final pitches = _query
+        .map((n) => formatRootChoiceLabel(n, spelling: spelling))
+        .join(' · ');
+    final scaleLabel = activeScale == null
+        ? ''
+        : '  /  ${formatRootChoiceLabel(activeScale.root, spelling: spelling)} ${activeScale.scaleName}';
+    final query = Row(
+      children: [
+        Expanded(
+          child: Text(
+            _query.isEmpty
+                ? 'Select notes to find voicings.'
+                : '$pitches$scaleLabel',
+            key: const Key('voicingNoteQuery'),
+            textAlign: TextAlign.end,
+            style: TextStyle(color: p.textSecondary, fontSize: 13),
+          ),
+        ),
+        IconButton(
+          key: const Key('voicingsUseCurrentNotes'),
+          tooltip: 'Use current notes',
+          onPressed: () => _captureNotes(),
+          style: IconButton.styleFrom(
+            minimumSize: const Size(44, 44),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+          icon: Icon(Icons.refresh, size: 20, color: p.textSecondary),
+        ),
+      ],
+    );
+    final resultCount = Text(
+      '$count available voicings · tap to apply',
+      key: const Key('voicingResultCount'),
+      style: TextStyle(color: p.textSecondary, fontSize: 12),
+    );
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+      padding: const EdgeInsets.only(bottom: 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              for (final mode in [
-                _VoicingMode.fromNotes,
-                _VoicingMode.byChord,
-                if (widget.guitar) _VoicingMode.shapes,
-              ])
-                Expanded(
-                  child: TextButton(
-                    key: Key(switch (mode) {
-                      _VoicingMode.fromNotes => 'voicingsFromNotes',
-                      _VoicingMode.byChord => 'voicingsByChord',
-                      _VoicingMode.shapes => 'voicingsShapes',
-                    }),
-                    style: TextButton.styleFrom(
-                      minimumSize: const Size(44, 44),
-                      padding: const EdgeInsets.symmetric(horizontal: 4),
-                      foregroundColor: mode == _mode
-                          ? p.onAccent
-                          : p.textSecondary,
-                      backgroundColor: mode == _mode ? p.sky : p.surface,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                    ),
-                    onPressed: () => setState(() => _mode = mode),
-                    child: Text(switch (mode) {
-                      _VoicingMode.fromNotes => 'From notes',
-                      _VoicingMode.byChord => 'By chord',
-                      _VoicingMode.shapes => 'Shapes',
-                    }),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          if (fromNotes) ...[
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    _query.isEmpty
-                        ? 'Select notes to find voicings.'
-                        : 'Containing ${_query.map((n) => formatRootChoiceLabel(n, spelling: spelling)).join(' · ')}',
-                    key: const Key('voicingNoteQuery'),
-                    style: TextStyle(color: p.textPrimary, fontSize: 13),
-                  ),
-                ),
-                IconButton(
-                  key: const Key('voicingsUseCurrentNotes'),
-                  tooltip: 'Use current notes',
-                  onPressed: () => _captureNotes(),
-                  icon: const Icon(Icons.refresh, size: 20),
-                ),
-              ],
-            ),
-          ] else
+          _flowFilter(fromNotes ? query : null),
+          if (!fromNotes)
             StudioChordSelectors(
               root: _root,
               quality: _quality,
@@ -418,25 +400,17 @@ class _InstrumentVoicingSearchState
               onRootChanged: (root) => _chooseChord(root, _quality),
               onQualityChanged: (quality) => _chooseChord(_root, quality),
             ),
-          const SizedBox(height: 8),
+          if (!fromNotes) const SizedBox(height: 8),
           if (shapes)
             // Slide controls sit above the cards so a bounded inspector
             // never scrolls them out of reach; disabled until a shape is
             // placed, so the carousel does not jump.
-            _shapeSlider(appliedShape, count, p, spelling)
-          else ...[
-            Text(
-              '$count available voicings · tap to apply',
-              key: const Key('voicingResultCount'),
-              style: TextStyle(color: p.textSecondary, fontSize: 12),
-            ),
-            const SizedBox(height: 8),
-          ],
+            _shapeSlider(appliedShape, count, p, spelling),
           if (count > 0)
             SizedBox(
               height:
-                  (widget.guitar ? 102 : 76) +
-                  textScale.scale(widget.guitar ? 44 : 88),
+                  (widget.guitar ? 78 : 48) +
+                  textScale.scale(widget.guitar ? 40 : 66),
               child: ListView.separated(
                 key: const Key('voicingCarousel'),
                 controller: _carousel,
@@ -511,41 +485,21 @@ class _InstrumentVoicingSearchState
                     selected: applied,
                     label: '$symbol, $subtitle${applied ? ', Applied' : ''}',
                     onTap: () => _apply(index),
-                    child: ExcludeSemantics(
-                      child: SizedBox(
-                        width: cardWidth,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              applied ? '✓ Applied' : symbol,
-                              key: Key('voicingCard:$id'),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: applied ? p.sky : p.textPrimary,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            Text(
-                              subtitle,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: p.textSecondary,
-                                fontSize: 11,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            diagram,
-                          ],
-                        ),
-                      ),
+                    excludeSemantics: true,
+                    child: _FlowVoicingCard(
+                      key: Key('voicingCard:$id'),
+                      width: cardWidth,
+                      symbol: widget.guitar ? symbol : null,
+                      subtitle: subtitle,
+                      applied: applied,
+                      onPressed: () => _apply(index),
+                      diagram: diagram,
                     ),
                   );
                 },
               ),
             ),
+          if (!shapes) ...[const SizedBox(height: 8), resultCount],
           if (count == 0 && (!fromNotes || _query.isNotEmpty))
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 12),
@@ -575,6 +529,51 @@ class _InstrumentVoicingSearchState
           ],
         ],
       ),
+    );
+  }
+
+  Widget _flowFilter(Widget? query) {
+    final menu = InstrumentModeMenu<_VoicingMode>(
+      key: const Key('voicingModeMenu'),
+      label: 'Voicing mode',
+      current: _mode,
+      options: [
+        const (
+          _VoicingMode.fromNotes,
+          'From notes',
+          'Include all captured notes',
+        ),
+        const (
+          _VoicingMode.byChord,
+          'By chord',
+          'Choose a root and chord quality',
+        ),
+        if (widget.guitar)
+          const (
+            _VoicingMode.shapes,
+            'Shapes',
+            'Place and slide a moveable shape',
+          ),
+      ],
+      onSelect: (mode) => setState(() => _mode = mode),
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (query != null &&
+            constraints.maxWidth <
+                MediaQuery.textScalerOf(context).scale(280)) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [menu, query],
+          );
+        }
+        return Row(
+          children: [
+            menu,
+            if (query != null) Expanded(child: query),
+          ],
+        );
+      },
     );
   }
 
@@ -656,6 +655,84 @@ class _InstrumentVoicingSearchState
           icon: const Icon(Icons.chevron_right),
         ),
       ],
+    );
+  }
+}
+
+/// A single focus and tap target, including the text around the native diagram.
+class _FlowVoicingCard extends StatelessWidget {
+  const _FlowVoicingCard({
+    super.key,
+    required this.width,
+    required this.symbol,
+    required this.subtitle,
+    required this.applied,
+    required this.onPressed,
+    required this.diagram,
+  });
+
+  final double width;
+  // The piano diagram already includes the chord symbol.
+  final String? symbol;
+  final String subtitle;
+  final bool applied;
+  final VoidCallback onPressed;
+  final Widget diagram;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = StudioPalette.of(context);
+    return SizedBox(
+      width: width,
+      child: Material(
+        color: p.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(10),
+          side: applied
+              ? BorderSide(color: p.sky, width: 1.5)
+              : BorderSide.none,
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onPressed,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (symbol != null)
+                  Text(
+                    symbol!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: applied ? p.sky : p.textPrimary,
+                      fontWeight: FontWeight.w700,
+                      height: 1.2,
+                    ),
+                  ),
+                Expanded(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: IgnorePointer(child: diagram),
+                  ),
+                ),
+                Text(
+                  applied ? '✓ Applied' : subtitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: applied ? p.sky : p.textSecondary,
+                    fontSize: 12,
+                    height: 1.25,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

@@ -167,8 +167,13 @@ class _TabBar extends StatelessWidget {
       indicatorWeight: 2,
       labelColor: StudioPalette.of(context).sky,
       unselectedLabelColor: StudioPalette.of(context).textMuted,
-      labelStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-      unselectedLabelStyle: const TextStyle(
+      labelStyle: TextStyle(
+        fontFamily: StudioPalette.of(context).fontFamily,
+        fontSize: 13,
+        fontWeight: FontWeight.w700,
+      ),
+      unselectedLabelStyle: TextStyle(
+        fontFamily: StudioPalette.of(context).fontFamily,
         fontSize: 13,
         fontWeight: FontWeight.w500,
       ),
@@ -222,10 +227,10 @@ class _FretboardInfoTab extends StatelessWidget {
             ),
             _Entry(
               icon: Icons.bookmarks_outlined,
-              label: 'Save idea, Idea library & Add to Writer',
+              label: 'Save idea, Library & Add to Writer',
               desc:
                   'Save idea opens the save flow for the current selection. '
-                  'Idea library browses saved ideas. Add to Writer accepts a valid '
+                  'Library finds, plays and organises them. Add to Writer accepts a valid '
                   'Chord-mode selection with one note per string; Free-mode ideas '
                   'remain available for saving and exploration.',
               color: StudioPalette.of(context).emerald,
@@ -277,8 +282,7 @@ class _FretboardInfoTab extends StatelessWidget {
             _Entry(
               icon: Icons.visibility_outlined,
               label: 'Solo view',
-              desc:
-                  'Shows only selected note labels; the instrument stays playable.',
+              desc: 'Shows only selected note labels; the instrument stays playable.',
               color: StudioPalette.of(context).violet,
             ),
           ],
@@ -326,16 +330,16 @@ class _FretboardInfoTab extends StatelessWidget {
             _Entry(
               icon: Icons.search,
               label: 'Detection',
-              desc:
-                  'Detection now uses the exact selected notes, so inversions such as C/E and friendlier spellings such as Bb or Eb can appear on the result chips.',
+              desc: 'Detection now uses the exact selected notes, so inversions such as C/E and friendlier spellings such as Bb or Eb can appear on the result chips.',
               color: StudioPalette.of(context).orange,
             ),
             _Entry(
               icon: Icons.save_outlined,
-              label: 'Idea library',
+              label: 'Library',
               desc:
-                  'Browse and load saved ideas. Use Save idea beside the selection '
-                  'summary to add the current voicing to a named project folder.',
+                  'Tap a save to hear it, then Load it. Search by name, chord or '
+                  'note; the folder button moves, renames, reorders and deletes. '
+                  'Save this idea adds the current voicing.',
               color: StudioPalette.of(context).orange,
             ),
           ],
@@ -370,10 +374,10 @@ class _PianoInfoTab extends StatelessWidget {
             ),
             _Entry(
               icon: Icons.bookmarks_outlined,
-              label: 'Save idea, Idea library & Add to Writer',
+              label: 'Save idea, Library & Add to Writer',
               desc:
                   'Save idea opens the save flow for the current selection. '
-                  'Idea library browses saved ideas. Add to Writer carries valid '
+                  'Library finds, plays and organises them. Add to Writer carries valid '
                   'selected MIDI notes into Harmony, whether or not they form a '
                   'recognized chord.',
               color: StudioPalette.of(context).emerald,
@@ -437,16 +441,16 @@ class _PianoInfoTab extends StatelessWidget {
             _Entry(
               icon: Icons.search,
               label: 'Detection',
-              desc:
-                  'Detection now uses the exact selected notes, so inversions such as C/E and friendlier spellings such as Bb or Eb can appear on the result chips.',
+              desc: 'Detection now uses the exact selected notes, so inversions such as C/E and friendlier spellings such as Bb or Eb can appear on the result chips.',
               color: StudioPalette.of(context).violet,
             ),
             _Entry(
               icon: Icons.save_outlined,
-              label: 'Idea library',
+              label: 'Library',
               desc:
-                  'Browse and load saved ideas. Use Save idea beside the selection '
-                  'summary to add the current notes to a named project folder.',
+                  'Tap a save to hear it, then Load it. Search by name, chord or '
+                  'note; the folder button moves, renames, reorders and deletes. '
+                  'Save this idea adds the current voicing.',
               color: StudioPalette.of(context).violet,
             ),
           ],

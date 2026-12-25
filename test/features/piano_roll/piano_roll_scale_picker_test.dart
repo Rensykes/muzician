@@ -109,11 +109,11 @@ void main() {
     await tester.pump();
     await tester.pump();
 
-    expect(
-      container.read(pianoRollProvider).highlightedNotes,
-      ['A', 'C#', 'E'],
-      reason: 'Reopening the picker must not reapply a stale committed scale',
-    );
+    expect(container.read(pianoRollProvider).highlightedNotes, [
+      'A',
+      'C#',
+      'E',
+    ], reason: 'Reopening the picker must not reapply a stale committed scale');
   });
 
   testWidgets('clear resets active and removes selected scale pill', (
@@ -136,7 +136,7 @@ void main() {
     expect(find.text('C major'), findsOneWidget);
 
     // Tap the clear (✕) button on the pill
-    await tester.tap(find.text('✕'));
+    await tester.tap(find.byKey(const Key('sharedScaleLocalClear')));
     await tester.pump();
 
     // Pill should be gone (C major no longer visible)

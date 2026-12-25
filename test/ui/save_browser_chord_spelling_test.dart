@@ -18,7 +18,6 @@ void main() {
     final container = ProviderContainer();
     addTearDown(container.dispose);
     final settings = container.read(settingsProvider.notifier);
-    await settings.setSaveBrowserGrid(true);
 
     final saves = container.read(saveSystemProvider.notifier);
     final folderId = saves.createSaveFolder('Chord saves', null)!;
@@ -34,24 +33,26 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Chord saves'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('A#'), findsNWidgets(2));
+    const sharp = 'A# · A#·D·F', flat = 'Bb · Bb·D·F';
+    expect(find.text(sharp), findsNWidgets(2));
     await settings.setNoteSpelling(NoteSpelling.flats);
     await tester.pumpAndSettle();
-    expect(find.text('Bb'), findsNWidgets(2));
+    expect(find.text(flat), findsNWidgets(2));
 
-    await settings.setSaveBrowserGrid(false);
-    await tester.pumpAndSettle();
-    expect(find.text('Bb'), findsNWidgets(4));
+    // The selected save repeats it in its bar.
     await tester.tap(find.text('Flat voicing'));
     await tester.pumpAndSettle();
-    expect(find.text('Chord: Bb'), findsNWidgets(2));
+    expect(find.text(flat), findsNWidgets(3));
+
+    // Either spelling finds the note.
+    await tester.enterText(find.byKey(const Key('librarySearch')), 'A#');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Bb · Bb·D·F · Chord saves'), findsNWidgets(2));
 
     await settings.setNoteSpelling(NoteSpelling.sharps);
     await tester.pumpAndSettle();
-    expect(find.text('Chord: A#'), findsNWidgets(2));
+    expect(find.text(flat), findsNothing);
+    expect(find.text(sharp), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

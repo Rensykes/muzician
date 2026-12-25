@@ -49,9 +49,9 @@ List<CoachStep> playAlongCoachSteps(
     key: k.close,
     title: fullScreen ? 'Close play along' : 'Leave play along',
     body: fullScreen
-        ? 'On a phone, play along opens full screen in landscape '
-              '(rotating your phone if needed). This X closes play along '
-              'and stops playback. On wide screens play along stays a '
+        ? 'On a phone, play along opens full screen in either orientation. '
+              'This X stops playback and returns to the current bar in Writer. '
+              'On wide screens play along stays a '
               'panel under the header, and its close keeps playback running.'
         : 'Close returns to the Writer; playback keeps playing. The '
               'full-screen button shows the same lane as large as the '

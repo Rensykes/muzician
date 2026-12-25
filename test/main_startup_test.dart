@@ -181,11 +181,6 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Appearance'), findsOneWidget);
-    expect(find.text('Data Recovery'), findsOneWidget);
-    expect(
-      find.text('Default Harmony instrument for new projects'),
-      findsOneWidget,
-    );
     final settingsList = find
         .ancestor(of: find.text('Appearance'), matching: find.byType(ListView))
         .first;
@@ -201,6 +196,19 @@ void main() {
       ),
       findsNothing,
     );
+    for (final label in [
+      'Data Recovery',
+      'Default Harmony instrument for new projects',
+    ]) {
+      await tester.scrollUntilVisible(
+        find.text(label),
+        120,
+        scrollable: find
+            .descendant(of: settingsList, matching: find.byType(Scrollable))
+            .first,
+      );
+      expect(find.text(label), findsOneWidget);
+    }
     final switchFinder = find.byKey(const ValueKey('settings_note_spelling'));
     await tester.ensureVisible(switchFinder);
     expect(tester.widget<SwitchListTile>(switchFinder).value, isFalse);

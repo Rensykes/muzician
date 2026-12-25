@@ -367,14 +367,12 @@ class DetectionRibbon extends StatelessWidget {
               margin: const EdgeInsets.fromLTRB(12, 2, 12, 4),
               padding: const EdgeInsets.symmetric(horizontal: 12),
               decoration: BoxDecoration(
-                color: StudioPalette.of(
-                  context,
-                ).emerald.withValues(alpha: 0.10),
+                color: StudioPalette.of(context).emerald
+                    .withValues(alpha: 0.10),
                 borderRadius: BorderRadius.circular(8),
                 border: Border.all(
-                  color: StudioPalette.of(
-                    context,
-                  ).emerald.withValues(alpha: 0.40),
+                  color: StudioPalette.of(context).emerald
+                      .withValues(alpha: 0.40),
                 ),
               ),
               child: Row(
@@ -663,24 +661,25 @@ class GlassFrame extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = StudioPalette.of(context);
+    final radius = BorderRadius.circular(palette.isStudio ? 10 : 14);
     return Padding(
       padding: margin,
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(
-          StudioPalette.of(context).isStudio ? 6 : 14,
-        ),
+        borderRadius: radius,
         child: BackdropFilter(
-          enabled: !StudioPalette.of(context).isStudio,
+          enabled: !palette.isStudio,
           filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
           child: Container(
             decoration: BoxDecoration(
-              color: StudioPalette.of(context).isStudio
-                  ? StudioPalette.of(context).surface
-                  : StudioPalette.of(context).glassBg,
-              borderRadius: BorderRadius.circular(
-                StudioPalette.of(context).isStudio ? 6 : 14,
+              color: palette.isStudio ? palette.surface : palette.glassBg,
+              borderRadius: radius,
+              // Flow boards are plain cards; the clear border keeps the size.
+              border: Border.all(
+                color: palette.isStudio
+                    ? Colors.transparent
+                    : palette.glassBorder,
               ),
-              border: Border.all(color: StudioPalette.of(context).glassBorder),
             ),
             padding: padding,
             child: child,

@@ -50,7 +50,7 @@ ProviderContainer _buildContainer() => ProviderContainer(
 // Studio header layout, so the screen must be hosted under a Studio theme.
 Widget _host(
   ProviderContainer container, {
-  AppThemeVariant variant = AppThemeVariant.studio,
+  AppThemeVariant variant = AppThemeVariant.flowMint,
   bool showSound = true,
 }) {
   return UncontrolledProviderScope(
