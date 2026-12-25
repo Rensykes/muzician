@@ -1,6 +1,7 @@
-/// Per-section mixer: volume / pan / mute strip for every mix-owning lane in
-/// a section (save lanes follow the primary harmony lane — see
-/// [mixGoverningLane] — so they get no strip of their own).
+/// Per-section mixer: a volume / pan / mute strip for every track of a
+/// section, in the order of the sheet, and one for the rhythm of a chord track
+/// under it. Voicing lanes sound as part of their chord track (see
+/// [mixGoverningLane]), so they get a strip only when they lost it.
 ///
 /// Pure store UI — controls write through [SongwriterNotifier.setLaneVolume],
 /// [SongwriterNotifier.setLanePan] and [SongwriterNotifier.setLaneMuted]; the
@@ -19,6 +20,7 @@ import '../../store/songwriter_store.dart';
 import '../../theme/studio_theme.dart';
 import '../../ui/core/muzician_dialog.dart';
 import '../_mockup_shell.dart';
+import 'songwriter_track.dart';
 
 /// Pan values closer to center than this snap to exactly 0.0.
 const _panSnapThreshold = 0.08;
@@ -35,9 +37,9 @@ Future<void> showSongwriterMixerSheet(
   );
 }
 
-/// Rename dialog for a lane. Empty input clears the label back to the kind
-/// fallback ("Harmony", "Beat", …). Shared by the mixer strips and the
-/// harmony lane headers.
+/// Rename dialog for a track. Empty input clears the label back to the kind
+/// fallback ("Harmony", "Beat", …). Shared by the mixer strips and the track
+/// sheet.
 void showLaneRenameDialog(
   BuildContext context,
   WidgetRef ref, {
@@ -48,7 +50,7 @@ void showLaneRenameDialog(
   showStudioDialog<void>(
     context: context,
     builder: (context) => MuzicianDialog(
-      title: 'Lane name',
+      title: 'Track name',
       content: TextField(
         key: const Key('laneRenameField'),
         controller: controller,
@@ -93,9 +95,29 @@ class SongwriterMixerSheet extends ConsumerWidget {
     );
     if (section.id.isEmpty) return const SizedBox.shrink();
 
-    final mixLanes = [
+    final defaultInstrument = watchDefaultHarmonyInstrument(ref);
+    final tracks = sectionTracks(section, defaultInstrument);
+    _MixerStrip strip(SongLane lane, {bool rhythm = false}) => _MixerStrip(
+      key: ValueKey(lane.id),
+      track: SongTrack(
+        section: section,
+        lane: lane,
+        defaultInstrument: defaultInstrument,
+      ),
+      rhythm: rhythm,
+    );
+    final strips = [
+      for (final track in tracks)
+        if (track.kind == SongLaneKind.harmony) ...[
+          strip(track.lane),
+          for (final lane in track.rhythms) strip(lane, rhythm: true),
+        ],
       for (final lane in section.lanes)
-        if (mixGoverningLane(section, lane).id == lane.id) lane,
+        if (lane.kind == SongLaneKind.save &&
+            mixGoverningLane(section, lane).id == lane.id)
+          strip(lane),
+      for (final track in tracks)
+        if (track.kind != SongLaneKind.harmony) strip(track.lane),
     ];
 
     return SafeArea(
@@ -105,17 +127,16 @@ class SongwriterMixerSheet extends ConsumerWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (mixLanes.isEmpty)
+            if (strips.isEmpty)
               Padding(
                 padding: EdgeInsets.symmetric(vertical: 24),
                 child: Text(
-                  'No lanes in this section yet.',
+                  'No tracks in this section yet.',
                   style: TextStyle(color: StudioPalette.of(context).textMuted),
                 ),
               )
             else
-              for (final lane in mixLanes)
-                _MixerStrip(sectionId: sectionId, lane: lane),
+              ...strips,
           ],
         ),
       ),
@@ -124,9 +145,11 @@ class SongwriterMixerSheet extends ConsumerWidget {
 }
 
 class _MixerStrip extends ConsumerStatefulWidget {
-  const _MixerStrip({required this.sectionId, required this.lane});
-  final String sectionId;
-  final SongLane lane;
+  const _MixerStrip({super.key, required this.track, required this.rhythm});
+  final SongTrack track;
+
+  /// The rhythm of the chord track above it.
+  final bool rhythm;
 
   @override
   ConsumerState<_MixerStrip> createState() => _MixerStripState();
@@ -138,26 +161,20 @@ class _MixerStripState extends ConsumerState<_MixerStrip> {
   double? _dragVolume;
   double? _dragPan;
 
-  static IconData _kindIcon(SongLaneKind kind) => switch (kind) {
-    SongLaneKind.harmony => Icons.piano,
-    SongLaneKind.save => Icons.bookmark_outline,
-    SongLaneKind.drum => Icons.graphic_eq,
-    SongLaneKind.audio => Icons.mic,
-    SongLaneKind.melody => Icons.music_note,
-    SongLaneKind.guitarStrum => Icons.music_note_outlined,
-  };
-
   static double _snapPan(double v) => v.abs() < _panSnapThreshold ? 0.0 : v;
 
   @override
   Widget build(BuildContext context) {
-    final lane = widget.lane;
-    final sectionId = widget.sectionId;
+    final lane = widget.track.lane;
+    final sectionId = widget.track.section.id;
+    final name = widget.rhythm
+        ? ['Rhythm', ?rhythmCustomName(lane)].join(' · ')
+        : widget.track.name;
     final notifier = ref.read(songwriterProvider.notifier);
     final volume = _dragVolume ?? lane.volume;
     final pan = _dragPan ?? lane.pan;
     final strip = Container(
-      padding: const EdgeInsets.symmetric(vertical: 8),
+      padding: EdgeInsets.fromLTRB(widget.rhythm ? 24 : 0, 8, 0, 8),
       decoration: BoxDecoration(
         border: Border(
           bottom: BorderSide(color: StudioPalette.of(context).glassBorder),
@@ -169,7 +186,7 @@ class _MixerStripState extends ConsumerState<_MixerStrip> {
           Row(
             children: [
               Icon(
-                _kindIcon(lane.kind),
+                widget.track.icon,
                 size: 15,
                 color: StudioPalette.of(context).textSecondary,
               ),
@@ -190,7 +207,7 @@ class _MixerStripState extends ConsumerState<_MixerStrip> {
                       children: [
                         Flexible(
                           child: Text(
-                            lane.label ?? laneKindFallbackLabel(lane.kind),
+                            name,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               color: StudioPalette.of(context).textPrimary,
@@ -214,11 +231,13 @@ class _MixerStripState extends ConsumerState<_MixerStrip> {
                 key: Key('mixerMute_${lane.id}'),
                 constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
                 iconSize: 18,
-                tooltip: lane.muted ? 'Unmute' : 'Mute',
+                tooltip: '${lane.muted ? 'Unmute' : 'Mute'} $name',
                 icon: Icon(
-                  lane.muted ? Icons.volume_off : Icons.volume_up,
+                  lane.muted
+                      ? Icons.volume_off_outlined
+                      : Icons.volume_up_outlined,
                   color: lane.muted
-                      ? StudioPalette.of(context).sky
+                      ? StudioPalette.of(context).orange
                       : StudioPalette.of(context).textMuted,
                 ),
                 onPressed: () => notifier.setLaneMuted(

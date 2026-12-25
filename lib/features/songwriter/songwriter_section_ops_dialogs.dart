@@ -1,11 +1,11 @@
-/// Writer section operations reached from a section's actions menu:
+/// Dialogs that change the tracks of a section or the section itself:
 ///
-/// - **Reorder lanes…** — move lanes up/down inside their kind group (the
+/// - **Reorder tracks** — move tracks up/down inside their kind group (the
 ///   sheet renders fixed kind groups, so within-kind order is what the user
 ///   sees); every tap is one undo step and persists in the lane `order`.
-/// - **Move lane to section…** — move one whole lane, placements unchanged,
-///   to another existing section; refusals from `laneMoveProblem` print in
-///   place and disable the move.
+/// - **Move to section** — move one whole track, placements unchanged, to
+///   another existing section; refusals from `laneMoveProblem` print in place
+///   and disable the move.
 /// - **Merge with next section…** — append the next section's bars to this
 ///   one; refusals from `sectionMergeProblem` print in place and disable it.
 ///
@@ -18,38 +18,27 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/songwriter.dart';
-import '../../schema/rules/songwriter_rules.dart';
 import '../../schema/rules/songwriter_section_ops_rules.dart';
 import '../../store/songwriter_store.dart';
 import '../../theme/studio_theme.dart';
 import '../../ui/core/muzician_dialog.dart';
-import 'songwriter_undo.dart';
+import 'songwriter_track.dart';
 
-String _sectionName(SongSection section, int index) =>
-    (section.label?.trim().isNotEmpty ?? false)
-    ? section.label!.trim()
-    : 'Section ${index + 1}';
+/// Every kind, in the order the sheet shows them. A rhythm follows the chord
+/// track it plays, so its own order only counts among rhythms.
+const _groupOrder = [
+  SongLaneKind.harmony,
+  SongLaneKind.save,
+  SongLaneKind.guitarStrum,
+  SongLaneKind.melody,
+  SongLaneKind.drum,
+  SongLaneKind.audio,
+];
 
-String _laneName(SongSection section, SongLane lane) {
-  if (lane.label?.trim().isNotEmpty ?? false) return lane.label!.trim();
-  final sameKind = section.lanes.where((l) => l.kind == lane.kind).toList();
-  final index = sameKind.indexWhere((l) => l.id == lane.id);
-  return lane.kind == SongLaneKind.harmony
-      ? harmonyLaneFallbackLabel(index < 0 ? 0 : index)
-      : '${laneKindFallbackLabel(lane.kind)}${index <= 0 ? '' : ' ${index + 1}'}';
-}
-
-void _showDoneSnack(BuildContext context, WidgetRef ref, String message) {
-  final notifier = ref.read(songwriterProvider.notifier);
-  final revision = notifier.historyRevision;
-  showUndoSnack(
-    context,
-    message,
-    historyRevision: notifier.historyRevisionListenable,
-    expectedRevision: revision,
-    onUndo: () => notifier.undo(ifRevision: revision),
-  );
-}
+List<SongLane> _lanesInOrder(SongSection section) => [
+  for (final kind in _groupOrder)
+    ...section.lanes.where((lane) => lane.kind == kind),
+];
 
 // ── Reorder lanes ──
 
@@ -71,15 +60,6 @@ class _ReorderLanesDialog extends ConsumerWidget {
 
   final String sectionId;
 
-  static const _groupOrder = [
-    SongLaneKind.harmony,
-    SongLaneKind.save,
-    SongLaneKind.drum,
-    SongLaneKind.melody,
-    SongLaneKind.guitarStrum,
-    SongLaneKind.audio,
-  ];
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final section = ref
@@ -89,26 +69,23 @@ class _ReorderLanesDialog extends ConsumerWidget {
         .firstOrNull;
     final palette = StudioPalette.of(context);
     return MuzicianDialog(
-      title: 'Reorder lanes',
+      title: 'Reorder tracks',
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Lanes are grouped by kind on the sheet, so a lane moves '
+              'Tracks are grouped by kind on the sheet, so a track moves '
               'within its own kind. The order is saved with the project.',
               style: TextStyle(color: palette.textSecondary),
             ),
             const SizedBox(height: 8),
             if (section != null)
-              for (final kind in _groupOrder)
-                for (final lane in section.lanes.where(
-                  (l) => l.kind == kind,
-                )) ...[
-                  _ReorderLaneRow(section: section, lane: lane),
-                  const SizedBox(height: 4),
-                ],
+              for (final lane in _lanesInOrder(section)) ...[
+                _ReorderLaneRow(section: section, lane: lane),
+                const SizedBox(height: 4),
+              ],
           ],
         ),
       ),
@@ -161,7 +138,7 @@ class _ReorderLaneRow extends ConsumerWidget {
       children: [
         Expanded(
           child: Text(
-            _laneName(section, lane),
+            laneDisplayName(section, lane),
             style: TextStyle(color: palette.textPrimary),
             overflow: TextOverflow.ellipsis,
           ),
@@ -169,7 +146,7 @@ class _ReorderLaneRow extends ConsumerWidget {
         arrowButton(
           key: Key('reorderLaneUp_${lane.id}'),
           icon: Icons.arrow_upward_rounded,
-          tooltip: 'Move lane up',
+          tooltip: 'Move track up',
           enabled: index > 0,
           onPressed: () {
             HapticFeedback.lightImpact();
@@ -179,7 +156,7 @@ class _ReorderLaneRow extends ConsumerWidget {
         arrowButton(
           key: Key('reorderLaneDown_${lane.id}'),
           icon: Icons.arrow_downward_rounded,
-          tooltip: 'Move lane down',
+          tooltip: 'Move track down',
           enabled: index >= 0 && index < sameKind.length - 1,
           onPressed: () {
             HapticFeedback.lightImpact();
@@ -191,34 +168,39 @@ class _ReorderLaneRow extends ConsumerWidget {
   }
 }
 
-// ── Move lane to another section ──
+// ── Move a track to another section ──
 
-/// Shows the dialog for moving a lane of [sectionId] to another section;
-/// on Move, applies it through the store and shows the shared Undo snackbar.
+/// Shows the dialog for moving a track of [sectionId] to another section; on
+/// Move, applies it through the store and shows the shared Undo snackbar.
+/// With [laneId] it asks only for the destination.
 Future<void> showMoveLaneToSectionDialog(
   BuildContext context,
   WidgetRef ref, {
   required String sectionId,
+  String? laneId,
 }) async {
   final moved = await showStudioDialog<bool>(
     context: context,
-    builder: (_) => _MoveLaneDialog(sectionId: sectionId),
+    builder: (_) => _MoveLaneDialog(sectionId: sectionId, laneId: laneId),
   );
   if (moved != true || !context.mounted) return;
-  _showDoneSnack(context, ref, 'Lane moved to the other section');
+  showTrackUndoSnack(context, ref, 'Track moved to the other section');
 }
 
 class _MoveLaneDialog extends ConsumerStatefulWidget {
-  const _MoveLaneDialog({required this.sectionId});
+  const _MoveLaneDialog({required this.sectionId, this.laneId});
 
   final String sectionId;
+
+  /// The track to move, when the user already chose it.
+  final String? laneId;
 
   @override
   ConsumerState<_MoveLaneDialog> createState() => _MoveLaneDialogState();
 }
 
 class _MoveLaneDialogState extends ConsumerState<_MoveLaneDialog> {
-  String? _laneId;
+  late String? _laneId = widget.laneId;
   String? _targetSectionId;
 
   SongSection? get _section => ref
@@ -229,7 +211,7 @@ class _MoveLaneDialogState extends ConsumerState<_MoveLaneDialog> {
 
   String? _problem(SongwriterProjectSnapshot project) {
     if (_laneId == null || _targetSectionId == null) {
-      return 'Choose a lane and a destination section.';
+      return 'Choose a track and a destination section.';
     }
     return laneMoveProblem(
       project,
@@ -266,12 +248,13 @@ class _MoveLaneDialogState extends ConsumerState<_MoveLaneDialog> {
       for (var i = 0; i < sections.length; i++)
         if (sections[i].id != widget.sectionId) sections[i],
     ];
-    _laneId ??= section?.lanes.firstOrNull?.id;
+    final lanes = section == null ? const <SongLane>[] : _lanesInOrder(section);
+    _laneId ??= lanes.firstOrNull?.id;
     _targetSectionId ??= targets.firstOrNull?.id;
     if (_laneId != null &&
-        section != null &&
-        !section.lanes.any((l) => l.id == _laneId)) {
-      _laneId = section.lanes.firstOrNull?.id;
+        widget.laneId == null &&
+        !lanes.any((l) => l.id == _laneId)) {
+      _laneId = lanes.firstOrNull?.id;
     }
     if (_targetSectionId != null &&
         !targets.any((s) => s.id == _targetSectionId)) {
@@ -280,36 +263,40 @@ class _MoveLaneDialogState extends ConsumerState<_MoveLaneDialog> {
     final problem = _problem(project);
     final palette = StudioPalette.of(context);
     return MuzicianDialog(
-      title: 'Move lane to section',
+      title: switch (lanes.where((l) => l.id == widget.laneId).firstOrNull) {
+        final lane? => 'Move ${laneDisplayName(section!, lane)} to section',
+        null => 'Move track to section',
+      },
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'The whole lane moves, with its blocks at the same bars. '
+            'The whole track moves, with its blocks at the same bars. '
             'It is added at the end of the destination section.',
             style: TextStyle(color: palette.textSecondary),
           ),
           const SizedBox(height: 16),
-          if (section != null)
+          if (section != null && widget.laneId == null) ...[
             DropdownButtonFormField<String>(
               key: const Key('moveLaneLaneField'),
               initialValue: _laneId,
               isExpanded: true,
-              decoration: const InputDecoration(labelText: 'Lane'),
+              decoration: const InputDecoration(labelText: 'Track'),
               items: [
-                for (final lane in section.lanes)
+                for (final lane in lanes)
                   DropdownMenuItem(
                     value: lane.id,
                     child: Text(
-                      _laneName(section, lane),
+                      laneDisplayName(section, lane),
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
               ],
               onChanged: (value) => setState(() => _laneId = value),
             ),
-          const SizedBox(height: 12),
+            const SizedBox(height: 12),
+          ],
           DropdownButtonFormField<String>(
             key: const Key('moveLaneTargetField'),
             initialValue: _targetSectionId,
@@ -320,7 +307,7 @@ class _MoveLaneDialogState extends ConsumerState<_MoveLaneDialog> {
                 DropdownMenuItem(
                   value: target.id,
                   child: Text(
-                    _sectionName(
+                    sectionDisplayName(
                       target,
                       sections.indexWhere((s) => s.id == target.id),
                     ),
@@ -347,7 +334,7 @@ class _MoveLaneDialogState extends ConsumerState<_MoveLaneDialog> {
           onPressed: () => Navigator.of(context).pop(false),
         ),
         MuzicianDialogButton(
-          'Move lane',
+          'Move track',
           buttonKey: const Key('moveLaneConfirm'),
           emphasis: MuzicianDialogEmphasis.primary,
           onPressed: problem == null ? _move : null,
@@ -371,7 +358,7 @@ Future<void> showMergeSectionWithNextDialog(
     builder: (_) => _MergeSectionDialog(sectionId: sectionId),
   );
   if (merged != true || !context.mounted) return;
-  _showDoneSnack(context, ref, 'Sections merged');
+  showTrackUndoSnack(context, ref, 'Sections merged');
 }
 
 class _MergeSectionDialog extends ConsumerWidget {
@@ -401,11 +388,11 @@ class _MergeSectionDialog extends ConsumerWidget {
             first == null || second == null
                 ? 'The next section\u2019s bars are appended to this one '
                       'and it is removed. One Undo step restores both.'
-                : '"${_sectionName(second, index + 1)}" (${second.lengthBars} '
+                : '"${sectionDisplayName(second, index + 1)}" (${second.lengthBars} '
                       'bars) is appended to '
-                      '"${_sectionName(first, index)}" and removed. Lanes '
+                      '"${sectionDisplayName(first, index)}" and removed. Tracks '
                       'with the same kind, name and settings fuse into one; '
-                      'the others pass over as their own lanes. This '
+                      'the others pass over as their own tracks. This '
                       'section keeps its repeat count and its section '
                       'lyrics.',
             style: TextStyle(color: palette.textSecondary),

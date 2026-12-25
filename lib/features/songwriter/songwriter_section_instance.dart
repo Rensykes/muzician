@@ -11,18 +11,17 @@ import '../../models/save_system.dart';
 import '../../store/save_system_store.dart';
 import '../../store/songwriter_playback_store.dart';
 import '../../store/songwriter_store.dart';
-import 'songwriter_block_preview.dart';
 import '../../theme/studio_theme.dart';
-import '../../ui/core/muzician_dialog.dart';
-import 'songwriter_undo.dart';
 import 'songwriter_audio_lane_row.dart';
 import 'songwriter_section_ruler.dart';
-import 'songwriter_bar_actions.dart';
 import 'songwriter_add_lane.dart';
+import 'songwriter_bar_actions.dart';
+import 'songwriter_block_preview.dart';
 import 'songwriter_lane_header.dart';
 import 'songwriter_drum_lane_row.dart';
 import 'songwriter_pattern_lane_row.dart';
 import 'songwriter_harmony_lane_row.dart';
+import 'songwriter_track.dart';
 
 class SectionInstance extends ConsumerWidget {
   const SectionInstance({
@@ -67,12 +66,15 @@ class SectionInstance extends ConsumerWidget {
         }
       },
     );
-    final flow = StudioPalette.of(context).isStudio;
-    final short =
-        flow &&
-        MediaQuery.sizeOf(context).height < 500 &&
-        MediaQuery.sizeOf(context).width >= 600;
-    return Column(
+    final defaultInstrument = watchDefaultHarmonyInstrument(ref);
+    SongTrack trackOf(SongLane lane) => SongTrack(
+      section: section,
+      lane: lane,
+      defaultInstrument: defaultInstrument,
+    );
+    final beside = trackHeadersBeside(context, section);
+    final gap = SizedBox(height: beside ? 6 : 2);
+    final content = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (section.repeat > 1)
@@ -88,39 +90,15 @@ class SectionInstance extends ConsumerWidget {
             ),
           ),
         Padding(
-          padding: EdgeInsets.only(
-            left: short && harmonyLanes.isEmpty && section.lengthBars <= 4
-                ? flowTrackInset(context)
-                : 0,
-          ),
+          padding: EdgeInsets.only(left: beside ? flowTrackInset(context) : 0),
           child: SongwriterSectionRuler(
             section: section,
             instanceIndex: instanceIndex,
           ),
         ),
-        if (!flow) const SizedBox(height: 6),
-        for (var li = 0; li < harmonyLanes.length; li++) ...[
-          HarmonyLaneHeader(
-            section: section,
-            lane: harmonyLanes[li],
-            laneIndex: li,
-          ),
-          Padding(
-            padding: EdgeInsets.only(
-              bottom: li == harmonyLanes.length - 1 ? 0 : 8,
-            ),
-            child: BarRow(
-              section: section,
-              onEditInstrumentSave: onEditInstrumentSave,
-              onShowInstrumentSave: onShowInstrumentSave,
-              lane: harmonyLanes[li],
-              instanceIndex: instanceIndex,
-              keyRoot: keyRoot,
-              keyScaleName: keyScaleName,
-              onEnsureLane: onEnsureLane,
-              isPrimary: li == 0,
-            ),
-          ),
+        for (final (index, lane) in harmonyLanes.indexed) ...[
+          if (index > 0) gap,
+          _chordTrack(trackOf(lane), isPrimary: index == 0),
         ],
         for (final lane in section.lanes.where(
           (candidate) =>
@@ -129,7 +107,7 @@ class SectionInstance extends ConsumerWidget {
               saveAnchorLane(section, candidate) == null,
         )) ...[
           const SizedBox(height: 8),
-          _UnresolvedSaveLaneRow(
+          _UnresolvedVoicingRow(
             key: Key('unresolvedSaveLane_${lane.id}_$instanceIndex'),
             section: section,
             lane: lane,
@@ -137,72 +115,9 @@ class SectionInstance extends ConsumerWidget {
             onEditInstrumentSave: onEditInstrumentSave,
           ),
         ],
-        for (final kind
-            in flow
-                ? const [SongLaneKind.melody, SongLaneKind.drum]
-                : const [SongLaneKind.drum, SongLaneKind.melody])
-          for (final lane in section.lanes.where((l) => l.kind == kind)) ...[
-            SizedBox(
-              height: short
-                  ? 6
-                  : flow
-                  ? 2
-                  : 8,
-            ),
-            if (kind == SongLaneKind.drum)
-              DrumLaneRow(
-                key: Key('sheetDrumLane_${lane.id}_$instanceIndex'),
-                section: section,
-                lane: lane,
-                instanceIndex: instanceIndex,
-              )
-            else
-              PatternLaneRow(
-                key: Key('sheetMelodyLane_${lane.id}_$instanceIndex'),
-                section: section,
-                lane: lane,
-                instanceIndex: instanceIndex,
-                isMelody: true,
-                onEditMelodyPerformance: onEditMelodyPerformance,
-              ),
-          ],
-        for (final lane in section.lanes.where(
-          (l) => l.kind == SongLaneKind.guitarStrum,
-        )) ...[
-          const SizedBox(height: 8),
-          PatternLaneRow(
-            key: Key('sheetGuitarStrumLane_${lane.id}_$instanceIndex'),
-            section: section,
-            lane: lane,
-            instanceIndex: instanceIndex,
-            isMelody: false,
-          ),
-        ],
-        // Audio lanes (one strip per audio lane on this section).
-        for (final lane in section.lanes.where(
-          (l) => l.kind == SongLaneKind.audio,
-        ))
-          Padding(
-            key: Key('sheetAudioLane_${lane.id}_$instanceIndex'),
-            padding: const EdgeInsets.only(top: 8),
-            child: SongwriterAudioLaneRow(
-              section: section,
-              lane: lane,
-              instanceIndex: instanceIndex,
-              clipsById: {
-                for (final c in ref.watch(
-                  songwriterProvider.select((p) => p.audioClips),
-                ))
-                  c.id: c,
-              },
-              assetsById: {
-                for (final a in ref.watch(
-                  songwriterProvider.select((p) => p.audioAssets),
-                ))
-                  a.id: a,
-              },
-            ),
-          ),
+        for (final track in sectionTracks(section, defaultInstrument).where(
+          (track) => track.kind != SongLaneKind.harmony,
+        )) ...[gap, _track(ref, track)],
         SectionFooter(
           section: section,
           instanceIndex: instanceIndex,
@@ -210,11 +125,123 @@ class SectionInstance extends ConsumerWidget {
         ),
       ],
     );
+    return _KeepWhileCovered(child: content);
+  }
+
+  /// The chords with their voicings, and the rhythm under them.
+  Widget _chordTrack(SongTrack track, {required bool isPrimary}) => TrackFrame(
+    track: track,
+    instanceIndex: instanceIndex,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        BarRow(
+          section: section,
+          onEditInstrumentSave: onEditInstrumentSave,
+          onShowInstrumentSave: onShowInstrumentSave,
+          lane: track.lane,
+          instanceIndex: instanceIndex,
+          keyRoot: keyRoot,
+          keyScaleName: keyScaleName,
+          onEnsureLane: onEnsureLane,
+          isPrimary: isPrimary,
+        ),
+        for (final rhythm in track.rhythms)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: RhythmBars(
+              key: Key('sheetGuitarStrumLane_${rhythm.id}_$instanceIndex'),
+              section: section,
+              lane: rhythm,
+              instanceIndex: instanceIndex,
+            ),
+          ),
+      ],
+    ),
+  );
+
+  Widget _track(WidgetRef ref, SongTrack track) {
+    final id = '${track.lane.id}_$instanceIndex';
+    return switch (track.kind) {
+      SongLaneKind.drum => DrumLaneRow(
+        key: Key('sheetDrumLane_$id'),
+        track: track,
+        instanceIndex: instanceIndex,
+      ),
+      SongLaneKind.audio => TrackFrame(
+        key: Key('sheetAudioLane_$id'),
+        track: track,
+        instanceIndex: instanceIndex,
+        child: SongwriterAudioLaneRow(
+          section: section,
+          lane: track.lane,
+          instanceIndex: instanceIndex,
+          clipsById: {
+            for (final clip in ref.watch(
+              songwriterProvider.select((p) => p.audioClips),
+            ))
+              clip.id: clip,
+          },
+          assetsById: {
+            for (final asset in ref.watch(
+              songwriterProvider.select((p) => p.audioAssets),
+            ))
+              asset.id: asset,
+          },
+        ),
+      ),
+      _ => PatternLaneRow(
+        key: Key(
+          track.kind == SongLaneKind.melody
+              ? 'sheetMelodyLane_$id'
+              : 'sheetGuitarStrumLane_$id',
+        ),
+        track: track,
+        instanceIndex: instanceIndex,
+        onEditMelodyPerformance: onEditMelodyPerformance,
+      ),
+    };
   }
 }
 
-class _UnresolvedSaveLaneRow extends ConsumerWidget {
-  const _UnresolvedSaveLaneRow({
+/// Keeps a section's rows mounted while a sheet, a dialog or an editor covers
+/// the Writer. Those act through the row that opened them, and playback can
+/// scroll it out of the list meanwhile.
+class _KeepWhileCovered extends StatefulWidget {
+  const _KeepWhileCovered({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_KeepWhileCovered> createState() => _KeepWhileCoveredState();
+}
+
+class _KeepWhileCoveredState extends State<_KeepWhileCovered>
+    with AutomaticKeepAliveClientMixin {
+  bool _covered = false;
+
+  @override
+  bool get wantKeepAlive => _covered;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final covered = !(ModalRoute.of(context)?.isCurrent ?? true);
+    if (covered == _covered) return;
+    _covered = covered;
+    updateKeepAlive();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return widget.child;
+  }
+}
+
+/// Voicings whose chord track is gone, until they get another one.
+class _UnresolvedVoicingRow extends ConsumerWidget {
+  const _UnresolvedVoicingRow({
     super.key,
     required this.section,
     required this.lane,
@@ -240,7 +267,7 @@ class _UnresolvedSaveLaneRow extends ConsumerWidget {
             entry.snapshot is PianoSnapshot);
     showBarActionSheet(
       context: context,
-      title: entry?.name ?? 'Missing Save',
+      title: entry?.name ?? 'Missing voicing',
       actions: [
         if (canEditInstrumentSave)
           BarAction(
@@ -253,8 +280,8 @@ class _UnresolvedSaveLaneRow extends ConsumerWidget {
           ),
         BarAction(
           key: Key('unresolvedSaveRemove_${block.id}'),
-          label: 'Remove save',
-          icon: Icons.bookmark_remove,
+          label: 'Delete voicing',
+          icon: Icons.delete_outline,
           destructive: true,
           onTap: () => _removeSaveBlock(context, ref, block),
         ),
@@ -270,51 +297,14 @@ class _UnresolvedSaveLaneRow extends ConsumerWidget {
       laneId: lane.id,
       blockId: block.id,
     );
-    final revision = notifier.historyRevision;
-    showUndoSnack(
-      context,
-      'Save removed',
-      historyRevision: notifier.historyRevisionListenable,
-      expectedRevision: revision,
-      onUndo: () => notifier.undo(ifRevision: revision),
-    );
-  }
-
-  void _confirmRemoveLane(BuildContext context, WidgetRef ref) {
-    showStudioDialog<void>(
-      context: context,
-      builder: (context) => MuzicianDialog(
-        title: 'Remove Save / Voicing lane?',
-        content: Text(
-          'This removes the lane and its placements. The saved ideas remain in the project.',
-          style: TextStyle(color: StudioPalette.of(context).textSecondary),
-        ),
-        actions: [
-          MuzicianDialogButton(
-            'Cancel',
-            onPressed: () => Navigator.of(context).pop(),
-          ),
-          MuzicianDialogButton(
-            'Remove lane',
-            key: Key('confirmRemoveUnresolvedSaveLane_${lane.id}'),
-            emphasis: MuzicianDialogEmphasis.destructive,
-            onPressed: () {
-              Navigator.of(context).pop();
-              HapticFeedback.mediumImpact();
-              ref
-                  .read(songwriterProvider.notifier)
-                  .removeLane(sectionId: section.id, laneId: lane.id);
-            },
-          ),
-        ],
-      ),
-    );
+    showTrackUndoSnack(context, ref, 'Voicing deleted');
   }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final notifier = ref.read(songwriterProvider.notifier);
     final saveState = ref.watch(saveSystemProvider);
+    final defaultInstrument = watchDefaultHarmonyInstrument(ref);
     final allHarmonyLanes = section.lanes
         .where((candidate) => candidate.kind == SongLaneKind.harmony)
         .toList();
@@ -350,7 +340,7 @@ class _UnresolvedSaveLaneRow extends ConsumerWidget {
               const SizedBox(width: 5),
               Expanded(
                 child: Text(
-                  '${lane.label ?? 'Save / Voicing'} · Unresolved Harmony anchor',
+                  '${laneDisplayName(section, lane)} · No chord track',
                   key: Key('unresolvedSaveLaneLabel_${lane.id}_$instanceIndex'),
                   style: TextStyle(
                     color: StudioPalette.of(context).textMuted,
@@ -364,7 +354,7 @@ class _UnresolvedSaveLaneRow extends ConsumerWidget {
                   child: DropdownButton<String>(
                     key: Key('repairSaveAnchor_${lane.id}_$instanceIndex'),
                     value: null,
-                    hint: const Text('Reanchor'),
+                    hint: const Text('Plays with…'),
                     isDense: true,
                     iconSize: 16,
                     dropdownColor: StudioPalette.of(context).surface,
@@ -387,8 +377,7 @@ class _UnresolvedSaveLaneRow extends ConsumerWidget {
                             ),
                             value: allHarmonyLanes[index].id,
                             child: Text(
-                              allHarmonyLanes[index].label ??
-                                  harmonyLaneFallbackLabel(index),
+                              laneDisplayName(section, allHarmonyLanes[index]),
                             ),
                           ),
                     ],
@@ -412,7 +401,7 @@ class _UnresolvedSaveLaneRow extends ConsumerWidget {
                 children: [
                   Expanded(
                     child: Text(
-                      'No compatible Harmony lane',
+                      'No chord track on the same instrument',
                       style: TextStyle(
                         color: StudioPalette.of(context).textMuted,
                         fontSize: 10,
@@ -423,9 +412,17 @@ class _UnresolvedSaveLaneRow extends ConsumerWidget {
                     key: Key(
                       'removeUnresolvedSaveLane_${lane.id}_$instanceIndex',
                     ),
-                    onPressed: () => _confirmRemoveLane(context, ref),
+                    onPressed: () => deleteTrack(
+                      context,
+                      ref,
+                      SongTrack(
+                        section: section,
+                        lane: lane,
+                        defaultInstrument: defaultInstrument,
+                      ),
+                    ),
                     icon: const Icon(Icons.delete_outline, size: 14),
-                    label: const Text('Remove lane'),
+                    label: const Text('Delete track'),
                     style: TextButton.styleFrom(
                       foregroundColor: StudioPalette.of(context).red,
                       visualDensity: VisualDensity.compact,
@@ -438,7 +435,7 @@ class _UnresolvedSaveLaneRow extends ConsumerWidget {
             Padding(
               padding: EdgeInsets.only(left: 18, top: 4),
               child: Text(
-                'No Save blocks',
+                'No voicings',
                 style: TextStyle(
                   color: StudioPalette.of(context).textMuted,
                   fontSize: 10,
@@ -461,7 +458,7 @@ class _UnresolvedSaveLaneRow extends ConsumerWidget {
                       onPressed: () =>
                           _showSaveBlockActions(context, ref, block),
                       label: Text(
-                        'Bar ${block.startBar + 1} · ${writerSaveEntryForBlock(saveState, block)?.name ?? 'Missing Save'}',
+                        'Bar ${block.startBar + 1} · ${writerSaveEntryForBlock(saveState, block)?.name ?? 'Missing voicing'}',
                         style: const TextStyle(fontSize: 10),
                       ),
                     ),

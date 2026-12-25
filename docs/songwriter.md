@@ -88,17 +88,10 @@ a repeating (tiling) lane in either section, a block placed past its own
 section's end, an anchor-less Save lane that would silently gain or lose
 its implicit primary Harmony lane, and two Guitar Strum lanes that would
 end up assigned to the same Harmony source. Lane orders and section orders
-are renumbered; one Undo step restores both sections. Harmony lane headers identify
-the source instrument and keep rename, instrument change, duplicate, and delete controls.
-Fretboard Harmony also exposes **Sound: Clean / Distorted**, shared with Fretboard
-audition, Writer Harmony and Guitar Strum, and legacy Melody guitar playback on
-this device. Explicit Melody lane sounds are independent. This preference changes
-the timbre without changing saved notes, lane identity, or project history.
-Drums, Sample, Guitar Strum, and Melody headers each have a delete control.
-Confirming removes that lane and its placements from every repeat of the
-section; saved ideas remain available, and Undo restores the lane. Section
-lyrics are unchanged.
-Four-bar rows show
+are renumbered; one Undo step restores both sections.
+
+What a section plays is drawn as **tracks**, described in
+[Tracks](#tracks). Chord tracks show four-bar rows:
 chord, degree when known, linked Save name, and the current verse's lyric.
 Filled cells start at 64 pixels and empty add slots at 44; a distinct Save name
 or a lyric adds the space its text needs. Larger text scales grow the cells.
@@ -112,12 +105,8 @@ voicings/library, replacement, native instrument editing, rename, standalone
 Save, and removal. This reuses the existing editor flows rather than introducing
 a second editor with separate musical state.
 
-Guitar Strum keeps its title, explicitly labelled **Source** selector, and delete
-control together, wrapping when space is limited. **Unassigned**
-remains visible and silent. Pattern placements use neutral strips with accented
-down/up previews; the pattern name, continuation, shared Save menu, and tap to
-edit remain available. Narrow single-bar placements stack their content to
-keep the controls usable. Its editor follows the canonical project beat grid:
+Rhythm blocks use neutral strips with accented down/up previews. The rhythm
+editor follows the canonical project beat grid:
 four 16th steps for a quarter-note beat and two for an eighth-note beat. Beat
 groups keep their bar/beat label and 44×44 step targets; steps can wrap inside their group on
 compact screens. Groups never cross bar boundaries. The sheet scrolls for longer
@@ -129,8 +118,77 @@ follow live appearance changes. An open melody Piano Roll keeps its isolated
 notes, tool, and snap setting; its rename action and **Bars** stepper edit the
 melody name and canvas locally. **Save** or **Update** commits the pattern;
 **Save copy** commits a separate variation.
-The mixer uses compact lane rows separated by dividers, with volume, pan,
-rename, and mute controls, rather than a bordered card around each lane.
+The mixer uses compact rows separated by dividers, one per track in the order
+of the section with a chord track's rhythm indented under it, each with volume,
+pan, rename, and mute controls.
+
+### Tracks
+
+The data model keeps **lanes** (`SongLane`); the screen shows **tracks**
+(`SongTrack` in `songwriter_track.dart`), each headed by the same row: follow
+button with the kind's icon, name, sound, mute, and `•••`.
+
+| Track | Lanes behind it |
+|---|---|
+| Chords | A Harmony lane, the Guitar Strum lane that takes its chords from it (its *rhythm*), and the Save lanes anchored to it (its *voicings*) |
+| Notes | A Melody lane |
+| Drums | A Drum lane |
+| Audio | An Audio lane |
+| Rhythm | A Guitar Strum lane with no valid chord track, or a second one on the same track |
+
+Chord tracks come first, then voicings whose chord track is gone, notes, drums,
+lone rhythms and audio.
+
+**In the header.** The name and `•••` open the track's sheet. The button before
+the name makes **Play along** follow the track; while nothing plays it also
+moves the start to that section. The sound opens a menu: a notes track has its
+own (**Piano**, **Clean guitar**, **Distorted guitar**, or **Pattern** on older
+tracks), a guitar chord track shows the device-wide guitar tone, shared by all
+guitars. Piano chords, drums and audio have one sound, shown as plain text. In
+a narrow window or with large text the header leaves the sound to the sheet.
+Mute acts on everything the track sounds with, so chords and rhythm go silent
+together, as one Undo step; when only one of the two is muted, a line under the
+name says which one plays and the button mutes the rest first.
+
+**The track sheet** (`•••`, `showTrackSheet`) has, in order:
+
+- **Follow**, **Mute** and **Mixer** (the section's mixer);
+- how it plays: sound, repeat (notes, from ×1 to the bars of the section),
+  record or import (audio, in the first free bar), instrument (while the chord
+  track is empty and has no rhythm or voicings), rhythm, and, on a lone rhythm,
+  **Plays…** to choose the chord track it takes its chords from; then
+  **Rename…**;
+- the blocks of a notes, drums, rhythm or audio track, each opening its own
+  sheet; actions on a block live there and not in the track sheet;
+- *Arrange*: move up/down among the tracks of the same kind, move to
+  another section, duplicate (chords only, without the rhythm);
+- **Delete track**.
+
+An action that cannot run stays in the sheet, dimmed, with the reason.
+
+**Rhythm.** **Add rhythm…** on a guitar chord track creates its Guitar Strum
+lane, a one-bar pattern and a block over the whole section, then opens the
+editor. **Remove rhythm** goes back to one strike per bar and keeps the pattern
+in the project. Piano chord tracks cannot have a rhythm yet. A rhythm that was
+never assigned, or whose chord track was removed or changed to Piano, is drawn
+as a track of its own with **Plays: None** and stays silent until assigned.
+
+**Delete track** happens at once, with an **Undo** notice, and removes the
+track from every repeat of the section; saved ideas stay in the Library. A
+chord track goes with its rhythm and voicings in one Undo step. The first chord
+track of a section cannot be deleted.
+
+**Blocks.** A tap edits a block. Its `•••`, shown when the track has several
+blocks and the tile has room, or its row in the track sheet, opens the block
+sheet (`showBlockSheet`): **Edit**, **Play from here**, **Repeat / reuse…**,
+**Placement…**, **Edit performance…** (notes), **Rename saved idea…**, **Make
+unique…** and **Delete block**, which is immediate and undoable. Its subtitle
+gives the bars, and for notes whether the placement clips the melody or leaves
+a silent tail. A block whose melody, pattern, clip or saved idea is gone has a
+broken-link button in place of `•••`; the sheet says what is missing and still
+deletes the block. Free bars of drums and rhythm tracks are cells: a tap adds a
+pattern there. An audio clip keeps the long press as a shortcut to delete it,
+with Undo.
 
 ### Where the screen's code lives (`lib/features/songwriter/`)
 
@@ -140,13 +198,17 @@ rename, and mute controls, rather than a bordered card around each lane.
 | `songwriter_header.dart` | Title row, transport, tempo and project-key dialogs |
 | `songwriter_menu.dart` | The Writer menu |
 | `songwriter_section_heading.dart` | A section's name, length, repeats, **Mixer** and menu |
-| `songwriter_section_instance.dart` | One pass of a section: its ruler, its lanes in order, voicings whose Harmony lane is gone |
+| `songwriter_section_instance.dart` | One pass of a section: its ruler, its tracks in order, voicings whose chord track is gone |
 | `songwriter_add_lane.dart` | The foot of a section (`SectionFooter`), the lane choices and what each one creates |
 | `songwriter_section_lyrics.dart` | A verse's free text and a bar's verse lyric |
-| `songwriter_lane_header.dart` | What lane rows share: the track frame and the Play along follow button |
-| `songwriter_harmony_lane_row.dart` | A Harmony lane: header, bars, chord and save cells, split and preview |
-| `songwriter_pattern_lane_row.dart` | A Melody or Guitar Strum lane, with its placement dialog |
-| `songwriter_drum_lane_row.dart`, `songwriter_audio_lane_row.dart` | A Drum lane, an Audio lane |
+| `songwriter_track.dart` | `SongTrack`: which lanes make a track, its name, and the changes to the whole of it (mute, move, delete, rhythm, follow) |
+| `songwriter_lane_header.dart` | What every track shares: its frame, its header and the Play along follow button |
+| `songwriter_lane_sheet.dart` | The sheet of a track |
+| `songwriter_block_sheet.dart` | The sheet of a block, its placement and reuse dialogs, adding a block |
+| `songwriter_harmony_lane_row.dart` | The bars of a chord track: chord and save cells, split and preview |
+| `songwriter_block_bars.dart` | The bars of a drums or rhythm lane: block tiles and free cells |
+| `songwriter_pattern_lane_row.dart` | A notes track, and a rhythm with no chord track |
+| `songwriter_drum_lane_row.dart`, `songwriter_audio_lane_row.dart` | A drums track, an audio track |
 | `songwriter_bar_actions.dart` | A bar's action sheet and the split picker |
 
 A bar's action sheet is drawn by `showActionSheet` in `lib/ui/action_sheet.dart`,
@@ -497,7 +559,7 @@ the bar's own shape first, then common alternatives
 (`songwriter_chord_preview_rules.dart`). Exact Piano
 or valid Fretboard Chord selections also become Harmony, retaining the chosen
 name and native notes even without recognition. They appear in Harmony Library
-and offer **Change chord** and **Replace chord**. Root, quality, and Roman
+and offer **Change chord**, with **From library** inside it. Root, quality, and Roman
 numeral remain absent until the user explicitly chooses a chord; theory and
 voicing suggestions require that identity. Exact Harmony playback retains
 octaves and instrument positions in Writer and strums.
@@ -510,36 +572,35 @@ Editing a shared Harmony save warns when it is linked in multiple places and
 offers **Update all placements** or **Create standalone Save**. Updating all
 changes the canonical save. Creating a standalone Save copies the complete
 composite to a manual Save in the project root and leaves Writer blocks and
-links untouched; use **Replace chord** in Writer to bind it to one placement.
-Replacement preserves that block's bar, duration, repeats, and local lyrics.
+links untouched; use **Change chord** › **From library** in Writer to bind it
+to one placement. Replacement preserves that block's bar, duration, repeats, and local lyrics.
 Both a fresh instrument selection and a reused Harmony Save retain the lane's
 position and primary identity, preserving dependent Save and strum targets.
 An exact-note replacement validates the newly selected native notes, including
 their register, rather than the old realization. A failed handoff ends with
 feedback; the destination picker repeats only after **Choose another bar**.
-The Harmony block action sheet uses **Create standalone Save**; **Make Unique**
+The bar sheet of a chord offers **Save a copy to Library…**; **Make unique…**
 keeps its detach behavior for other Writer block and Save-lane kinds.
 
 Deleting a Harmony lane also deletes its dependent Save/Voicing lanes in the
-same undoable change, and the confirmation names that impact. A Save/Voicing
-lane with a stale explicit anchor stays visible in its own unresolved row and
-offers only compatible Harmony lanes for repair; it never falls back to the
-primary lane. Tap a Save block there to edit it in its native instrument when
-that editor is available, or choose **Remove save**. If no Harmony lane can
-accept the blocks, the row offers **Remove lane**.
+same undoable change. A Save/Voicing lane with a stale explicit anchor stays
+visible in its own unresolved row and offers only compatible Harmony lanes for
+repair; it never falls back to the primary lane. Tap a Save block there to edit
+it in its native instrument when that editor is available, or choose **Delete
+voicing**. The row's bin deletes the whole lane, with Undo.
 
 A Guitar Strum lane uses one explicitly selected Fretboard Harmony source.
 Within a section, each source can be assigned to only one Guitar Strum lane.
-Source choices hide lanes occupied by another strum lane and retain the
-editing lane's own current source. An unassigned strum lane reserves nothing.
+**Plays…** lists only the chord tracks without a rhythm. An unassigned strum
+lane reserves nothing.
 A strum lane can be added only when an unused source exists; it starts assigned
 to the first one, so it plays at once. The same holds for the lane that **Add to
 Writer** creates for a saved strum block: in a section with no Fretboard Harmony
 lane, nothing is added and a message says what is missing. Selecting the
 primary lane still stores its ID. If its saved
-source is removed or changed to Piano, it shows **Unresolved** and stays silent
-until repaired; a truly unassigned lane shows **Unassigned** and never follows
-the primary lane. A legacy null
+source is removed or changed to Piano, or it was never assigned, it is a track
+of its own, silent until repaired, and never follows the primary lane. A legacy
+null
 anchor is migrated once from the old primary-Harmony rule only when that source
 resolves to Fretboard. If it resolves to Piano or is absent, the anchor stays
 unassigned; a versioned null anchor stays unassigned when a guitar lane is
@@ -558,9 +619,8 @@ Writer-native block restores its pattern or clip data and copies its default
 lyrics into the new placement once; later lyric edits remain local.
 `WriterBlockSnapshot.defaultLyrics` stores that initial seed, so edits to one
 placement do not change what another new placement receives.
-Linked Melody and Guitar Strum tiles expose **Rename** and **Make Unique**
-alongside their block actions. Melody also offers **Adjust placement**,
-**Repeat / reuse**, and **Edit performance** in the same menu.
+The block sheet of a linked block exposes **Rename saved idea…** and **Make
+unique…**; see [Tracks](#tracks).
 
 ## Rules (`lib/schema/rules/songwriter_rules.dart`)
 
@@ -631,7 +691,7 @@ stored. Adding a Melody lane creates a one-bar pattern and a one-bar placement;
 on the first save after notes are added to that empty pattern, the placement
 expands to the melody's full bar count when the whole span fits the section and
 lane. This first-save rule runs in the Writer store and applies whether notes
-were authored from the placement tile or through **Edit performance**. Every
+were authored from the placement tile or through **Edit performance…**. Every
 save also normalizes the stored length to whole bars. Later saves never resize
 placements. A placement longer than the melody
 (typically retained from an older project) keeps its occupied bars, plays the
@@ -648,8 +708,7 @@ follow the placement's single-pass window and clipped edges, with consistent
 pitch height across rows, below a separate name strip. A diagonal hatch and
 summary mark bars occupied by a silent tail after the melody ends. Linked
 previews refresh together; missing patterns and missing or incompatible
-canonical Saves show a warning, not cached notes. The detail row identifies
-unresolved melody content separately from an empty pattern. Edit notes in Piano
+canonical Saves show a warning, not cached notes. Edit notes in Piano
 Roll, not in the preview. Drag the final edge in whole bars to resize;
 resizing stops at the placement limit: the last-note bar for normalized
 melodies, or the rounded-up stored length for legacy non-bar-aligned patterns
@@ -657,25 +716,25 @@ until their next save. An over-long legacy placement can shrink directly to a
 valid span, and moving it without changing its span keeps the occupied bars.
 Releasing creates one undo step while cancelling leaves the placement
 unchanged. Hold the drag near the top or
-bottom of the Writer sheet to scroll to additional rows. The block's action
-menu also offers **Adjust placement** to move or resize without a gesture; it
-explains the melody limit when the requested length exceeds it. Placement
-details summarize whether the window clips, plays once, or has a silent tail.
+bottom of the Writer sheet to scroll to additional rows. The block's
+sheet also offers **Placement…** to move or resize without a gesture; it
+explains the melody limit when the requested length exceeds it. The sheet's
+subtitle says whether the window clips, plays once, or has a silent tail.
 Automatic lane repeats are marked as repeats and reserve their occupied bars;
 their visible occupancy is clipped at the section edge. Placement changes also
 cannot shift or remove existing automatic repeat origins by changing the lane's
-natural period; the placement dialog explains repeat conflicts. Adjust the lane
-repeat first with the Melody lane's **Repeat** control if needed. **Repeat / reuse** selects an
+natural period; the placement dialog explains repeat conflicts. Lower the
+track's **Repeat** first, in its sheet, if needed. **Repeat / reuse…** selects an
 available starting bar in the same lane and creates a linked placement. Reuse
 copies the source placement's span, capped by the melody's placement limit and
 the free space at the chosen start; it does not force the full melody length, so
 a short window can be repeated as-is. A free start can still be rejected if no
 span preserves existing repeats. Missing patterns and missing
 or unresolved canonical Saves cannot be repeated. Reuse shares the pattern and
-canonical Save, so shared edits affect both placements; **Make Unique** detaches
+canonical Save, so shared edits affect both placements; **Make unique…** detaches
 only the selected placement. Resizing does not alter the shared pattern. A
 separate edit button and block actions remain available on narrow screens.
-Missing references stay visible with a recovery action. **Delete placement**
+Missing references stay visible with a recovery action. **Delete block**
 removes an authored placement and its own automatic repeats, but refuses to move
 another block's repeat origins. A clipped block can be dragged back inside a
 shortened section. Incompatible canonical Saves remain unchanged and cannot be
@@ -689,7 +748,7 @@ session and in canonical Writer block saves, so reopen and reuse preserve them.
 The target chooses the physical view and mapping independently of the Melody
 lane's **Sound**: Piano, Clean guitar, or Distorted guitar. Newly created Melody
 lanes default to Piano. Older lanes without an explicit sound display **Pattern
-sounds**: each pattern's performance target chooses piano or guitar, and guitar
+sounds** (**Pattern** in the header): each pattern's performance target chooses piano or guitar, and guitar
 uses the shared device tone until a sound is chosen. An explicit choice affects
 only that lane, not the global guitar tone or performance mapping, and takes
 effect on the next transport start. Positions follow a note through Piano Roll
@@ -1031,7 +1090,7 @@ the default for a chord. A detected chord keeps its symbol, root, quality, and
 selected pitch names. An exact selection keeps the full instrument snapshot.
 Exact Piano and valid Fretboard Chord selections need no recognized chord:
 they retain their chosen name, native notes, and nullable symbolic identity,
-and appear in the Harmony Library with Change chord and Replace chord.
+and appear in the Harmony Library; **Change chord** replaces them.
 Free Fretboard selections remain savable and consultable outside Writer.
 If the active project changes while the picker is open, Writer cancels the
 transfer and explains why. Occupied bars are labeled for assistive technology

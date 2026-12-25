@@ -15,6 +15,8 @@ import 'package:muzician/schema/rules/songwriter_rules.dart';
 import 'package:muzician/store/save_system_store.dart';
 import 'package:muzician/store/songwriter_store.dart';
 
+import '../../support/writer_tracks.dart';
+
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
@@ -366,17 +368,20 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    Future<void> expectPopupActions(SongBlock block) async {
-      final actions = find.byKey(Key('writerBlockActions_${block.id}'));
-      await tester.ensureVisible(actions);
-      await tester.tap(actions);
-      await tester.pumpAndSettle();
-      expect(find.byKey(Key('writerRename_${block.id}')), findsOneWidget);
-      expect(find.byKey(Key('writerMakeUnique_${block.id}')), findsOneWidget);
-      await tester.tap(find.byKey(Key('writerRename_${block.id}')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('writerBlockNameCancel')));
-      await tester.pumpAndSettle();
+    Future<void> expectBlockActions(SongBlock block) async {
+      final lane = section.lanes.singleWhere((l) => l.blocks.contains(block));
+      // The rhythm's blocks are listed with its chord track.
+      await openBlockSheet(
+        tester,
+        lane.kind == SongLaneKind.guitarStrum ? harmonyLaneId : lane.id,
+        block.id,
+      );
+      expect(
+        sheetActionEnabled(tester, 'writerMakeUnique_${block.id}'),
+        isTrue,
+      );
+      await tapWriterKey(tester, 'writerRename_${block.id}');
+      await tapWriterKey(tester, 'writerBlockNameCancel');
     }
 
     Future<void> expectSheetActions(
@@ -415,10 +420,10 @@ void main() {
       hasSave: false,
     );
     await expectSheetActions(find.byKey(Key('saveCell_${saveBlock.id}_0')));
-    await expectPopupActions(drum);
-    await expectPopupActions(melody);
-    await expectPopupActions(strum);
-    await expectPopupActions(audio);
+    await expectBlockActions(drum);
+    await expectBlockActions(melody);
+    await expectBlockActions(strum);
+    await expectBlockActions(audio);
     expect(tester.takeException(), isNull);
   });
 
@@ -504,7 +509,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('barActionCreateStandaloneSave')));
       await tester.pumpAndSettle();
-      expect(find.text('Create standalone Save'), findsOneWidget);
+      expect(find.text('Save a copy to Library'), findsOneWidget);
       await tester.enterText(
         find.byKey(const Key('writerBlockNameField')),
         'Standalone C',
@@ -631,6 +636,6 @@ void main() {
     );
     await tester.tap(voicing);
     await tester.pumpAndSettle();
-    expect(find.text('Remove save'), findsOneWidget);
+    expect(find.text('Delete voicing'), findsOneWidget);
   });
 }

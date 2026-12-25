@@ -1,3 +1,5 @@
+import 'dart:ui' show Tristate;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:muzician/models/app_theme_variant.dart';
@@ -52,6 +54,8 @@ SheetAction _row(
   VoidCallback? onTap,
   IconData? icon = Icons.edit_outlined,
   String? value,
+  String? note,
+  bool? selected,
   String? disabledReason,
   bool destructive = false,
 }) => SheetAction(
@@ -59,6 +63,8 @@ SheetAction _row(
   label: label,
   icon: icon,
   value: value,
+  note: note,
+  selected: selected,
   disabledReason: disabledReason,
   destructive: destructive,
   onTap: onTap ?? () {},
@@ -244,6 +250,107 @@ void main() {
     await tester.tap(find.byType(Switch));
     await tester.pumpAndSettle();
     expect(changes, [true, false]);
+    expect(find.text('Verse'), findsOneWidget);
+  });
+
+  testWidgets('a note explains a row until the row is off', (tester) async {
+    await _open(
+      tester,
+      groups: [
+        SheetActionGroup([
+          _row('Sound', note: 'Shared by all guitars'),
+          _row(
+            'Duplicate',
+            note: 'The chords only',
+            disabledReason: 'Nothing to copy',
+          ),
+        ]),
+      ],
+    );
+    expect(find.text('Shared by all guitars'), findsOneWidget);
+    expect(find.text('Nothing to copy'), findsOneWidget);
+    expect(find.text('The chords only'), findsNothing);
+  });
+
+  testWidgets('a value has a chevron while its row opens something', (
+    tester,
+  ) async {
+    await _open(
+      tester,
+      groups: [
+        SheetActionGroup([
+          _row('Repeat', value: '×2'),
+          _row('Instrument', value: 'Piano', disabledReason: 'Has chords'),
+        ]),
+      ],
+    );
+    final chevron = find.byIcon(Icons.chevron_right_rounded);
+    expect(chevron, findsOneWidget);
+    expect(
+      find.descendant(of: find.byKey(const Key('Repeat')), matching: chevron),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('a sheet of values checks the current one', (tester) async {
+    await _open(
+      tester,
+      groups: [
+        SheetActionGroup([
+          _row('Piano', selected: false),
+          _row('Clean guitar', selected: true),
+        ]),
+      ],
+    );
+    final check = find.byIcon(Icons.check_rounded);
+    expect(check, findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('Clean guitar')),
+        matching: check,
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('a toggle among the buttons flips in place or stays on', (
+    tester,
+  ) async {
+    final changes = <String>[];
+    await _open(
+      tester,
+      primary: [
+        SheetAction.toggle(
+          key: const Key('Mute'),
+          label: 'Mute',
+          value: false,
+          onChanged: (on) => changes.add('Mute $on'),
+        ),
+        SheetAction.toggle(
+          key: const Key('Follow'),
+          label: 'Follow',
+          value: false,
+          staysOn: true,
+          onChanged: (on) => changes.add('Follow $on'),
+        ),
+      ],
+    );
+    Tristate toggled(String key) => tester
+        .getSemantics(find.byKey(Key(key)))
+        .getSemanticsData()
+        .flagsCollection
+        .isToggled;
+    for (final key in ['Mute', 'Follow']) {
+      expect(toggled(key), Tristate.isFalse);
+      await tester.tap(find.byKey(Key(key)));
+      await tester.pumpAndSettle();
+      expect(toggled(key), Tristate.isTrue);
+      await tester.tap(find.byKey(Key(key)));
+      await tester.pumpAndSettle();
+    }
+    expect(toggled('Mute'), Tristate.isFalse);
+    expect(toggled('Follow'), Tristate.isTrue);
+    expect(changes, ['Mute true', 'Mute false', 'Follow true', 'Follow true']);
     expect(find.text('Verse'), findsOneWidget);
   });
 

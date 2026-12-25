@@ -371,7 +371,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('barActionAddChord')), findsOneWidget);
-    expect(find.byKey(const Key('barActionAddLibrary')), findsOneWidget);
+    expect(find.byKey(const Key('barActionPlayFromHere')), findsOneWidget);
   });
 
   testWidgets('tapping a standalone save opens a menu and does not remove it', (
@@ -640,7 +640,7 @@ void main() {
       isEmpty,
     );
     // Undo affordance shown.
-    expect(find.text('Block removed'), findsOneWidget);
+    expect(find.text('Bar deleted'), findsOneWidget);
 
     // Drain the undo snackbar's auto-dismiss timer before teardown.
     await tester.pump(const Duration(seconds: 5));

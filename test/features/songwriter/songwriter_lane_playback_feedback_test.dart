@@ -247,9 +247,30 @@ void main() {
         .map((paint) => paint.painter)
         .whereType<FlowDrumPainter>();
     expect(painters.map((p) => p.soundingTick), [null, 6 * 16 + 8]);
-    expect(_activeRows(tester, find.byKey(Key('sheetDrumLane_${several}_0'))), [
-      4,
-    ]);
+    final lane = find.byKey(Key('sheetDrumLane_${several}_0'));
+    expect(_activeRows(tester, lane), [4]);
+
+    // The hits span the block, so each one sits under the playhead when struck.
+    final tile = tester.getRect(
+      find
+          .descendant(
+            of: lane,
+            matching: find.byKey(Key('sheetDrumTile_$patternId')),
+          )
+          .first,
+    );
+    final hits = tester.getRect(
+      find
+          .descendant(
+            of: lane,
+            matching: find.byWidgetPredicate(
+              (w) => w is CustomPaint && w.painter is FlowDrumPainter,
+            ),
+          )
+          .first,
+    );
+    expect(hits.left, closeTo(tile.left, 4));
+    expect(hits.right, closeTo(tile.right, 4));
   });
 
   testWidgets('guitar strum: playhead and the ringing stroke stand out', (

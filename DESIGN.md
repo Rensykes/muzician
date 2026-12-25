@@ -107,7 +107,7 @@ Words: *Project* (the container), *Section*, *Track* (called lane in the code), 
 | The *Notes* kind when adding a track | `music_note_outlined` |
 | Rhythm | `swap_vert_rounded` |
 
-`showActionSheet` (`lib/ui/action_sheet.dart`) draws the sheet: title, optional subtitle, buttons, then groups of rows with an optional value, an in-place switch or the reason they are off. It puts destructive rows last by itself and has no variant for hosts without a Studio theme.
+`showActionSheet` (`lib/ui/action_sheet.dart`) draws the sheet: title, optional subtitle, buttons, then groups of rows with an optional value (and a chevron while the row opens something), a note, an in-place switch or the reason they are off. A button can hold a state and flip in place. A sheet that only picks a value checks the current one. It puts destructive rows last by itself and has no variant for hosts without a Studio theme.
 
 ## Fretboard and Piano
 
@@ -142,34 +142,37 @@ Inspector: Stack Builder / Selection. Reuse the builder and detection logic. On 
 Header separates project/title, named version action and overflow. Transport retains project key confirmation, tempo/play/metronome; Undo/Redo remain available. Use 'Save version' and 'Writer versions' for named Writer snapshots while retaining Section blocks. State labels distinguish auto-persisted draft from named-version changes.
 
 Writer uses unframed transport and metadata disclosures, compact section spacing,
-and divider-separated Mixer rows instead of nested bordered cards. Fretboard
-Harmony has an inline Sound disclosure for the shared Clean/Distorted preference.
-Retain visible musical cell boundaries and 44px control targets.
+and divider-separated Mixer rows instead of nested bordered cards. Retain visible
+musical cell boundaries and 44px control targets.
 
-Section: name, bars, repeats and Mixer; Harmony lane source label, four-cell rows with chord/degree/lyrics and Save identity; other lane types retain editors. Expose frequent chord actions contextually while keeping every existing advanced menu action. No Add to Writer inside Writer. Keep exact labels literal and theory absent when unknown. A 44px fold chevron at the row start collapses a section to its heading and a plain summary line (session view state, never saved or undone; playback reopens the section it enters), with **Collapse all** / **Expand all** above the sections; the section menu's **Move bars to new section…** opens a ranged dialog whose refusal (cut audio clip, pattern-repeating lane, whole section) prints in place and disables Move; lanes with no block in the interval are not cloned into the new section (an anchor Harmony lane a moved lane needs is). **Reorder lanes…** lists the section's lanes grouped by kind with 44px up/down arrows, moving a lane only within its kind (the sheet's visible order). **Move lane to section…** and **Merge with next section…** open picker/confirmation dialogs whose refusals (placement past the destination, crossing anchors, a repeating absorbed section, an out-of-section block) print in place and disable the action.
+Section: name, bars, repeats and Mixer; tracks with one header each; chord tracks have four-cell rows with chord/degree/lyrics and Save identity. Expose frequent chord actions contextually while keeping every existing advanced menu action. No Add to Writer inside Writer. Keep exact labels literal and theory absent when unknown. A 44px fold chevron at the row start collapses a section to its heading and a plain summary line (session view state, never saved or undone; playback reopens the section it enters), with **Collapse all** / **Expand all** above the sections; the section menu's **Move bars to new section…** opens a ranged dialog whose refusal (cut audio clip, pattern-repeating lane, whole section) prints in place and disables Move; lanes with no block in the interval are not cloned into the new section (an anchor Harmony lane a moved lane needs is). **Reorder lanes…** lists the section's lanes grouped by kind with 44px up/down arrows, moving a lane only within its kind (the sheet's visible order). **Move lane to section…** and **Merge with next section…** open picker/confirmation dialogs whose refusals (placement past the destination, crossing anchors, a repeating absorbed section, an out-of-section block) print in place and disable the action.
+
+**Tracks.** Lanes are drawn as tracks: a chord track carries its rhythm and its voicings inside its own frame, everything else is a track of its own, and a rhythm without chords stays visible as one. Every track has the same 44px header, in the same columns: follow button with the kind icon, name, sound at the right, mute, `•••`; the name and `•••` open its sheet. A track being followed has the primary colour on icon and name; a muted one has an orange mute button; when only the chords or only the rhythm are muted, a line under the name says which part plays. The sound is a plain text disclosure when there is a choice and quiet text when there is none; a tone shared by all guitars says so in its menu.
+
+The track sheet follows the grammar above: *Follow*, *Mute* and *Mixer* as buttons (the first two show their state), how it plays and *Rename…*, the blocks as links to their own sheets, *Arrange*, *Delete track*. No block action appears in it. A block has its own sheet, reached by its `•••` or from that list; a tap on the block edits it. The `•••` appears only when a track has several blocks; an audio clip too narrow for it relies on the track sheet. Missing content replaces it with an orange broken link, always shown. Free bars are cells one can tap, with a quiet `+`. Deleting a track or a block is immediate and undoable, never confirmed.
 
 A bar with several chords reads like a lead sheet inside the usual cell height: chords side by side, each as wide as it lasts, thin rules between them and a 3px beat strip along the bottom, cut wider at each change. When a one-beat chord would be under 44px wide, the chords stack with their start beats instead. The sounding chord gets a primary tint and lit beat marks. The same beat strip (one mark per beat, lit up to the sounding beat) and proportional segments recur in the chord preview's chord selector and under play along's current chord, so a split reads the same everywhere. **Split bar** offers its groupings as a two-column grid (three on wide sheets) of 64px tiles, each a small bar of rounded parts as wide as they last over a tabular `2 + 1 + 1` label, the current grouping outlined and tinted in primary. Play along is a flat surface band under the header (no floating card): raised Now/Next tiles, Now with the overline in primary, Next dimmed and outlined in primary on the last beat before the change; practice options are four equal rectangular 44px toggles, primary-filled when on; with several Harmony lanes an outlined 44px **Lane** menu (instrument icon, `name · instrument`) sits in the title row (under the header on a narrow full screen); full screen ends with a 52px rectangular Play/Stop button.
 
 Melody uses named patterns whose length is normalized to whole bars from the
 last note on save, with a 1–32 bar **Bars** stepper and rename action in the
 Piano Roll editor. The timeline uses numbered, four-bar wrapped rows with
-related continuation segments, a final-edge resize handle and visible edit and
-block actions. Keep an accessible **Adjust placement** alternative, clear
+related continuation segments, a final-edge resize handle and a visible `•••`
+per block. Keep an accessible **Placement…** alternative, clear
 automatic-repeat markers and conflict feedback, and the placement limit with a
 silent-tail hatch for longer retained placements. Normalized melodies limit
 placements to the last-note bar; legacy non-bar-aligned stored lengths may use
 their rounded-up bar count until the next save normalizes them. An over-long
 retained placement may move unchanged, but any resize must fit the limit.
 Melody playback and previews never loop past the melody end. Repeat / reuse
-selects a free start and preserves shared pattern and Save linkage; Make Unique
-detaches the selected placement. The lane header exposes its own Sound: Piano
-by default for new lanes, with Clean guitar and Distorted guitar choices; unset
-legacy lanes show Pattern sounds. Explicit lane sound is independent of the
+selects a free start and preserves shared pattern and Save linkage; Make unique
+detaches the selected placement. A notes track has its own sound: Piano by
+default, with Clean guitar and Distorted guitar choices; unset legacy tracks
+show Pattern. Explicit track sound is independent of the
 pattern's instrument mapping and the shared Harmony guitar preference. Preserve
 these controls and the wrapped layout in all themes and at compact and wide
 sizes.
 
-Wide layout: avoid a single half-width section with an empty column. Use full-width bounded section content or a real contextual inspector; do not invent an inspector with fake actions. Pattern editor groups steps using the canonical project beat grid (four per quarter beat, two per eighth beat), with 44px steps and wrapping within a labelled beat when needed. Groups never cross a bar boundary; existing timing rules remain authoritative. Guitar Strum source stays explicit, Unassigned remains visible and silent. Audio/melody/drum/lyrics must stay reachable even when not illustrated in the concept.
+Wide layout: avoid a single half-width section with an empty column. Use full-width bounded section content or a real contextual inspector; do not invent an inspector with fake actions. Pattern editor groups steps using the canonical project beat grid (four per quarter beat, two per eighth beat), with 44px steps and wrapping within a labelled beat when needed. Groups never cross a bar boundary; existing timing rules remain authoritative. A rhythm without a chord track stays visible and silent, with **Plays: None** in its sheet. Audio/melody/drum/lyrics must stay reachable even when not illustrated in the concept.
 
 ## Visual fidelity revision — 19 October 2026
 

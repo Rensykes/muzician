@@ -115,7 +115,6 @@ void main() {
     expect(find.text('Bar 1'), findsOneWidget);
     expect(find.text('Change split'), findsOneWidget);
     expect(find.byKey(const Key('barActionChangeChord')), findsNothing);
-    expect(find.byKey(const Key('barActionReplaceChord')), findsNothing);
     expect(find.byKey(const Key('barActionVoicings')), findsNothing);
     expect(find.text('Chords in this bar'), findsOneWidget);
     expect(

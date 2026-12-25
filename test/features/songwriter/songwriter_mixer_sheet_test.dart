@@ -80,6 +80,34 @@ void main() {
     expect(find.text('Harmony'), findsOneWidget);
   });
 
+  testWidgets('strips follow the sheet, the rhythm under its chords', (
+    tester,
+  ) async {
+    final (container, sectionId, lanes) = await pumpMixer(tester);
+    final writer = container.read(songwriterProvider.notifier);
+    final notes = writer.addLane(
+      sectionId: sectionId,
+      kind: SongLaneKind.melody,
+      label: 'Riff',
+    );
+    writer.addLane(sectionId: sectionId, kind: SongLaneKind.guitarStrum);
+    await tester.pumpAndSettle();
+    expect(find.text('Rhythm'), findsOneWidget);
+    double top(String text) => tester.getTopLeft(find.text(text)).dy;
+    expect(
+      [top('Harmony'), top('Rhythm'), top('Riff'), top('Beat')],
+      orderedEquals(
+        [top('Harmony'), top('Rhythm'), top('Riff'), top('Beat')]..sort(),
+      ),
+    );
+    expect(
+      tester.getTopLeft(find.text('Rhythm')).dx,
+      greaterThan(tester.getTopLeft(find.text('Harmony')).dx),
+    );
+    expect(find.byKey(Key('mixerMute_$notes')), findsOneWidget);
+    expect(find.byKey(Key('mixerMute_${lanes.last}')), findsOneWidget);
+  });
+
   testWidgets('volume slider writes lane volume', (tester) async {
     final (container, sectionId, laneIds) = await pumpMixer(tester);
     final slider = find.byKey(Key('mixerVolume_${laneIds.first}'));

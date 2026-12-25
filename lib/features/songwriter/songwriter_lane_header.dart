@@ -1,107 +1,60 @@
-/// What the Writer's lane rows share: the Studio track frame and Play-along follow.
+/// The header every Writer track has, and the frame that puts it with the
+/// track's bars.
 library;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../models/guitar_sound.dart' show GuitarTone;
 import '../../models/songwriter.dart';
-import '../../schema/rules/songwriter_playback_rules.dart';
-import '../../schema/rules/songwriter_play_along_rules.dart'
-    show initialLaneView;
-import '../../schema/rules/songwriter_rules.dart';
-import '../../store/songwriter_playback_store.dart';
+import '../../store/settings_store.dart';
 import '../../store/songwriter_store.dart';
 import '../../theme/studio_theme.dart';
-import '../../store/songwriter_practice_store.dart';
+import 'songwriter_lane_sheet.dart';
+import 'songwriter_track.dart';
 
+/// Height of a header and width of each of its buttons.
+const _target = 44.0;
+
+/// Width of the header when it sits beside the bars.
 double flowTrackInset(BuildContext context) =>
     (MediaQuery.sizeOf(context).width * .34).clamp(246.0, 300.0);
 
-class FlowTrack extends ConsumerWidget {
-  const FlowTrack({
+/// On a short, wide screen the bars of a section of up to four fit beside the
+/// headers.
+bool trackHeadersBeside(BuildContext context, SongSection section) {
+  final size = MediaQuery.sizeOf(context);
+  return size.height < 500 && size.width >= 600 && section.lengthBars <= 4;
+}
+
+/// One track of a section pass: its header, and [child] with its bars.
+class TrackFrame extends StatelessWidget {
+  const TrackFrame({
     super.key,
-    required this.section,
-    required this.lane,
-    required this.instance,
-    required this.name,
-    required this.actions,
+    required this.track,
+    required this.instanceIndex,
+    this.note,
+    this.onEditMelodyPerformance,
     required this.child,
   });
 
-  final SongSection section;
-  final SongLane lane;
-  final int instance;
-  final String name;
-  final Widget actions;
+  final SongTrack track;
+  final int instanceIndex;
+
+  /// What needs the user's attention, under the name.
+  final String? note;
+  final ValueChanged<String>? onEditMelodyPerformance;
   final Widget child;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final palette = StudioPalette.of(context);
-    final drum = lane.kind == SongLaneKind.drum;
-    final followed = isFollowed(ref, section, lane);
-    final accent = followed ? palette.sky : palette.textPrimary;
-    final sound = drum
-        ? 'Drum kit'
-        : switch (lane.melodySound) {
-            MelodyLaneSound.cleanGuitar => 'Clean guitar',
-            MelodyLaneSound.distortedGuitar => 'Distorted guitar',
-            MelodyLaneSound.piano => 'Piano',
-            null => 'Pattern sound',
-          };
-    final title = lane.label ?? name;
-    final size = MediaQuery.sizeOf(context);
-    final inline =
-        size.height < 500 && size.width >= 600 && section.lengthBars <= 4;
-    final header = Row(
-      children: [
-        FollowPart(section, lane, instance),
-        if (lane.muted)
-          Tooltip(
-            message: 'Muted · Use Mixer to unmute',
-            child: Icon(
-              Icons.volume_off_outlined,
-              size: 17,
-              color: palette.orange,
-            ),
-          ),
-        Expanded(
-          flex: 3,
-          child: Tooltip(
-            message: {title, name, sound}.join(' · '),
-            child: Text(
-              title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: accent,
-                fontWeight: FontWeight.w700,
-                fontSize: 15,
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(width: 4),
-        if (!inline || size.width >= 790)
-          Flexible(
-            flex: 2,
-            fit: FlexFit.tight,
-            child: Text(
-              inline && sound == 'Clean guitar'
-                  ? 'Clean'
-                  : inline && sound == 'Distorted guitar'
-                  ? 'Distorted'
-                  : sound,
-              textAlign: TextAlign.right,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 13, color: palette.textSecondary),
-            ),
-          ),
-        actions,
-      ],
+  Widget build(BuildContext context) {
+    final header = TrackHeader(
+      track: track,
+      instanceIndex: instanceIndex,
+      note: note,
+      onEditMelodyPerformance: onEditMelodyPerformance,
     );
-    if (inline) {
+    if (trackHeadersBeside(context, track.section)) {
       return Row(
         children: [
           SizedBox(width: flowTrackInset(context), child: header),
@@ -116,95 +69,345 @@ class FlowTrack extends ConsumerWidget {
   }
 }
 
-int _partIndex(SongSection section, SongLane lane) => section.lanes
-    .takeWhile((candidate) => candidate.id != lane.id)
-    .where((candidate) => candidate.kind == lane.kind)
-    .length;
+/// Follow, what the track plays on, its name, its sound, mute and its actions.
+/// The same for every kind and any number of blocks.
+class TrackHeader extends ConsumerWidget {
+  const TrackHeader({
+    super.key,
+    required this.track,
+    required this.instanceIndex,
+    this.note,
+    this.onEditMelodyPerformance,
+  });
 
-bool isFollowed(WidgetRef ref, SongSection section, SongLane lane) {
-  final index = _partIndex(section, lane);
-  return ref.watch(
-    songwriterPracticeProvider.select(
-      (p) => p.followedLaneKind == lane.kind && p.followedLaneIndex == index,
+  final SongTrack track;
+  final int instanceIndex;
+  final String? note;
+  final ValueChanged<String>? onEditMelodyPerformance;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final palette = StudioPalette.of(context);
+    final section = track.section;
+    final lane = track.lane;
+    // The row a section shows before its first chord has no lane to act on.
+    final exists = lane.id.isNotEmpty;
+    final id = '${lane.id}_$instanceIndex';
+    final name = track.name;
+    final followed = track.canFollow && isFollowed(ref, section, lane);
+    final note = this.note ?? track.partialSoundNote;
+    void openSheet() => showTrackSheet(
+      context,
+      ref,
+      track: track,
+      instanceIndex: instanceIndex,
+      onEditMelodyPerformance: onEditMelodyPerformance,
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // Below this the name would have no room; the sound is in the sheet.
+        final showSound =
+            constraints.maxWidth >= MediaQuery.textScalerOf(context).scale(330);
+        return ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: _target),
+          child: Row(
+            children: [
+              if (track.canFollow)
+                FollowPart(track: track, instanceIndex: instanceIndex)
+              else
+                SizedBox(
+                  width: _target,
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Padding(
+                      padding: const EdgeInsets.only(left: 22),
+                      child: Icon(
+                        track.icon,
+                        size: 17,
+                        color: palette.textPrimary,
+                      ),
+                    ),
+                  ),
+                ),
+              Expanded(
+                flex: 3,
+                child: Semantics(
+                  button: exists,
+                  child: InkWell(
+                    key: Key('trackName_$id'),
+                    onTap: exists ? openSheet : null,
+                    borderRadius: BorderRadius.circular(6),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: _target),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: followed
+                                  ? palette.sky
+                                  : palette.textPrimary,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 15,
+                            ),
+                          ),
+                          if (note != null)
+                            Text(
+                              note,
+                              key: Key('trackNote_$id'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: palette.orange,
+                                fontSize: 11,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              if (showSound)
+                Expanded(
+                  flex: 2,
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: _TrackSound(
+                      track: track,
+                      instanceIndex: instanceIndex,
+                    ),
+                  ),
+                ),
+              if (exists) ...[
+                _HeaderButton(
+                  key: Key('trackMute_$id'),
+                  icon: track.isMuted
+                      ? Icons.volume_off_outlined
+                      : Icons.volume_up_outlined,
+                  color: track.isMuted ? palette.orange : palette.textSecondary,
+                  tooltip: '${track.isMuted ? 'Unmute' : 'Mute'} $name',
+                  onPressed: () => setTrackMuted(ref, track, !track.isMuted),
+                ),
+                _HeaderButton(
+                  key: Key('trackActions_$id'),
+                  icon: Icons.more_horiz,
+                  color: palette.textSecondary,
+                  tooltip: 'Actions for $name',
+                  onPressed: openSheet,
+                ),
+              ],
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _HeaderButton extends StatelessWidget {
+  const _HeaderButton({
+    super.key,
+    required this.icon,
+    required this.color,
+    required this.tooltip,
+    required this.onPressed,
+  });
+
+  final IconData icon;
+  final Color color;
+  final String tooltip;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+    tooltip: tooltip,
+    icon: Icon(icon, color: color),
+    iconSize: 20,
+    padding: EdgeInsets.zero,
+    constraints: const BoxConstraints.tightFor(width: _target, height: _target),
+    style: IconButton.styleFrom(
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
     ),
+    onPressed: onPressed,
   );
 }
 
+/// Makes Play along follow the track, and shows whether it does.
 class FollowPart extends ConsumerWidget {
-  const FollowPart(this.section, this.lane, this.instanceIndex, {super.key});
+  const FollowPart({
+    super.key,
+    required this.track,
+    required this.instanceIndex,
+  });
 
-  final SongSection section;
-  final SongLane lane;
+  final SongTrack track;
   final int instanceIndex;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final index = _partIndex(section, lane);
-    final followed = isFollowed(ref, section, lane);
     final palette = StudioPalette.of(context);
-    final partIcon = lane.kind == SongLaneKind.drum
-        ? Icons.graphic_eq
-        : lane.melodySound == MelodyLaneSound.piano
-        ? Icons.piano_outlined
-        : Icons.grid_on_outlined;
-    Widget indicator(bool active) {
-      final color = active ? palette.sky : palette.textPrimary;
-      return Row(
+    final followed = isFollowed(ref, track.section, track.lane);
+    final color = followed ? palette.sky : palette.textPrimary;
+    return IconButton(
+      key: Key('followLane_${track.lane.id}_$instanceIndex'),
+      tooltip: 'Follow ${track.name} in Play along',
+      isSelected: followed,
+      alignment: Alignment.centerLeft,
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints.tightFor(
+        width: _target,
+        height: _target,
+      ),
+      style: IconButton.styleFrom(
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+      icon: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(
-            active ? Icons.radio_button_checked : Icons.radio_button_unchecked,
+            followed
+                ? Icons.radio_button_checked
+                : Icons.radio_button_unchecked,
             color: color,
             size: 16,
           ),
           const SizedBox(width: 6),
-          Icon(partIcon, size: 17, color: color),
+          Icon(track.icon, size: 17, color: color),
         ],
+      ),
+      onPressed: () =>
+          followLane(ref, track.section, track.lane, instanceIndex),
+    );
+  }
+}
+
+/// The track's sound: a menu where it can be chosen, else plain text.
+class _TrackSound extends ConsumerWidget {
+  const _TrackSound({required this.track, required this.instanceIndex});
+
+  final SongTrack track;
+  final int instanceIndex;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final lane = track.lane;
+    if (track.kind == SongLaneKind.melody) {
+      return _SoundMenu<MelodyLaneSound>(
+        key: Key('melodySound_${lane.id}_$instanceIndex'),
+        tooltip: 'Sound of ${track.name}',
+        label: switch (lane.melodySound) {
+          MelodyLaneSound.piano => 'Piano',
+          MelodyLaneSound.cleanGuitar => 'Clean',
+          MelodyLaneSound.distortedGuitar => 'Distorted',
+          null => 'Pattern',
+        },
+        current: lane.melodySound,
+        choices: melodySoundNames,
+        onSelected: (sound) => ref
+            .read(songwriterProvider.notifier)
+            .setMelodyLaneSound(
+              sectionId: track.section.id,
+              laneId: lane.id,
+              sound: sound,
+            ),
       );
     }
+    if (track.isGuitarChords) {
+      final tone = ref.watch(settingsProvider.select((s) => s.guitarTone));
+      return _SoundMenu<GuitarTone>(
+        key: Key('harmonyGuitarSound_${lane.id}'),
+        tooltip: 'Guitar sound, shared by all guitars',
+        label: tone == GuitarTone.clean ? 'Clean' : 'Distorted',
+        current: tone,
+        choices: guitarToneNames,
+        onSelected: ref.read(settingsProvider.notifier).setGuitarTone,
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 6),
+      child: Text(
+        switch (track.kind) {
+          SongLaneKind.harmony => 'Piano',
+          SongLaneKind.drum => 'Drum kit',
+          SongLaneKind.audio => 'Audio',
+          _ => '',
+        },
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          color: StudioPalette.of(context).textSecondary,
+          fontSize: 13,
+        ),
+      ),
+    );
+  }
+}
 
-    return IconButton(
-      key: Key('followLane_${lane.id}_$instanceIndex'),
-      tooltip:
-          'Follow ${lane.label ?? laneKindFallbackLabel(lane.kind)} in Play along',
-      isSelected: followed,
-      alignment: StudioPalette.of(context).isStudio
-          ? Alignment.centerLeft
-          : Alignment.center,
-      padding: StudioPalette.of(context).isStudio ? EdgeInsets.zero : null,
-      selectedIcon: palette.isStudio
-          ? indicator(true)
-          : Icon(
-              Icons.radio_button_checked,
-              color: StudioPalette.of(context).sky,
-            ),
-      icon: palette.isStudio
-          ? indicator(false)
-          : const Icon(Icons.radio_button_unchecked),
-      iconSize: 18,
-      onPressed: () {
-        final project = ref.read(songwriterProvider);
-        final practice = ref.read(songwriterPracticeProvider.notifier);
-        if (!followed) {
-          practice
-            ..setFollowedLane(lane.kind, index)
-            ..setFollowedView(initialLaneView(project, lane.kind, index));
-        }
-        if (ref.read(songwriterPlaybackProvider).status ==
-            SongwriterPlaybackStatus.idle) {
-          ref
-              .read(songwriterStartTickProvider.notifier)
-              .setTick(
-                sectionBarGlobalTick(
-                  project.sections,
-                  project.config,
-                  section.id,
-                  0,
-                  instanceIndex: instanceIndex,
+class _SoundMenu<T> extends StatelessWidget {
+  const _SoundMenu({
+    super.key,
+    required this.tooltip,
+    required this.label,
+    required this.current,
+    required this.choices,
+    required this.onSelected,
+  });
+
+  final String tooltip;
+  final String label;
+  final T? current;
+  final Map<T, String> choices;
+  final ValueChanged<T> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = StudioPalette.of(context);
+    return PopupMenuButton<T>(
+      tooltip: tooltip,
+      initialValue: current,
+      onSelected: onSelected,
+      itemBuilder: (_) => [
+        for (final MapEntry(key: value, value: name) in choices.entries)
+          CheckedPopupMenuItem(
+            value: value,
+            checked: value == current,
+            child: Text(name),
+          ),
+      ],
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(
+          minHeight: _target,
+          minWidth: _target,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.only(left: 6),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: palette.textSecondary, fontSize: 13),
                 ),
-              );
-        }
-      },
+              ),
+              Icon(
+                Icons.arrow_drop_down_rounded,
+                color: palette.textMuted,
+                size: 20,
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

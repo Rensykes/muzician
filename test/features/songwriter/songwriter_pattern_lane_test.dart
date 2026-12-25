@@ -27,6 +27,8 @@ import 'package:muzician/store/piano_roll_store.dart';
 import 'package:muzician/store/songwriter_store.dart';
 import 'package:muzician/theme/studio_theme.dart';
 
+import '../../support/writer_tracks.dart';
+
 Future<
   ({
     ProviderContainer container,
@@ -471,24 +473,17 @@ void main() {
     final f = await _timelineFixture(tester, bars: 8);
     final writer = f.container.read(songwriterProvider.notifier);
     final sectionId = writer.state.sections.single.id;
-    final repeat = find.byKey(Key('melodyLaneRepeat_${f.laneId}_0'));
-    await tester.ensureVisible(repeat);
-    await tester.tap(repeat);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('2 repeats').last);
-    await tester.pumpAndSettle();
+    await openTrackSheet(tester, f.laneId);
+    await tapWriterKey(tester, 'melodyLaneRepeat_${f.laneId}_0');
+    await tapWriterKey(tester, 'choice_×2');
     expect(
       writer.state.sections.single.lanes
           .singleWhere((l) => l.id == f.laneId)
           .repeat,
       2,
     );
-    final menu = find.byKey(Key('melodyBlockActions_${f.blockId}_0'));
-    await tester.ensureVisible(menu);
-    await tester.tap(menu);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Delete placement'));
-    await tester.pumpAndSettle();
+    await openBlockSheet(tester, f.laneId, f.blockId);
+    await tapWriterKey(tester, 'blockDelete_${f.blockId}');
     expect(
       writer.state.sections.single.lanes
           .singleWhere((l) => l.id == f.laneId)
@@ -616,41 +611,21 @@ void main() {
         ),
         findsOneWidget,
       );
-      expect(find.text('Unresolved melody content'), findsOneWidget);
       expect(
-        find.bySemanticsLabel(RegExp('Unresolved melody content')),
-        findsWidgets,
+        find.bySemanticsLabel(RegExp('Its saved idea holds something else')),
+        findsOneWidget,
       );
-      final menu = find.byKey(Key('melodyBlockActions_${blockId}_0'));
-      await tester.ensureVisible(menu);
-      await tester.tap(menu);
-      await tester.pumpAndSettle();
-      expect(
-        tester
-            .widget<PopupMenuItem<String>>(
-              find.widgetWithText(PopupMenuItem<String>, 'Repeat / reuse'),
-            )
-            .enabled,
-        isFalse,
-      );
-      expect(
-        tester
-            .widget<PopupMenuItem<String>>(
-              find.widgetWithText(PopupMenuItem<String>, 'Make Unique'),
-            )
-            .enabled,
-        isFalse,
-      );
-      expect(
-        tester
-            .widget<PopupMenuItem<String>>(
-              find.widgetWithText(PopupMenuItem<String>, 'Rename'),
-            )
-            .enabled,
-        isFalse,
-      );
-      await tester.tapAt(const Offset(5, 5));
-      await tester.pumpAndSettle();
+      await tapWriterKey(tester, 'writerBrokenReference_$blockId');
+      for (final action in [
+        'editMelodyBlock_${blockId}_0',
+        'blockRepeat_$blockId',
+        'writerMakeUnique_$blockId',
+        'writerRename_$blockId',
+      ]) {
+        expect(sheetActionEnabled(tester, action), isFalse, reason: action);
+      }
+      expect(sheetActionEnabled(tester, 'blockDelete_$blockId'), isTrue);
+      await dismissSheet(tester);
       final tile = find.byKey(Key('sheetMelodyTile_${patternId}_0_0'));
       await tester.ensureVisible(tile);
       expect(tester.widget<InkWell>(tile).onTap, isNull);
@@ -698,13 +673,8 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    final menu = find.byKey(Key('melodyBlockActions_${source.id}_0'));
-    await tester.ensureVisible(menu);
-    await tester.pumpAndSettle();
-    await tester.tap(menu);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Repeat / reuse'));
-    await tester.pumpAndSettle();
+    await openBlockSheet(tester, laneId, source.id);
+    await tapWriterKey(tester, 'blockRepeat_${source.id}');
     expect(tester.takeException(), isNull);
     final target = find.byKey(const Key('repeatMelodyBar_23'));
     final scroll = find
@@ -811,12 +781,8 @@ void main() {
       );
       await tester.pumpAndSettle();
       Future<void> openPicker() async {
-        final menu = find.byKey(Key('melodyBlockActions_${source.id}_0'));
-        await tester.ensureVisible(menu);
-        await tester.tap(menu);
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Repeat / reuse'));
-        await tester.pumpAndSettle();
+        await tapWriterKey(tester, 'melodyBlockActions_${source.id}_0');
+        await tapWriterKey(tester, 'blockRepeat_${source.id}');
       }
 
       final before = writer.undoCount;
@@ -913,12 +879,8 @@ void main() {
             .notes,
         hasLength(2),
       );
-      final copyMenu = find.byKey(Key('melodyBlockActions_${copy.id}_0'));
-      await tester.ensureVisible(copyMenu);
-      await tester.tap(copyMenu);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Make Unique'));
-      await tester.pumpAndSettle();
+      await tapWriterKey(tester, 'melodyBlockActions_${copy.id}_0');
+      await tapWriterKey(tester, 'writerMakeUnique_${copy.id}');
       await tester.tap(find.byKey(const Key('writerBlockNameSave')));
       await tester.pumpAndSettle();
       final unique = currentLane().blocks.singleWhere((b) => b.id == copy.id);
@@ -971,26 +933,16 @@ void main() {
   ) async {
     final f = await _timelineFixture(tester, bars: 4);
     Future<void> expectDisabled() async {
-      final menu = find.byKey(Key('melodyBlockActions_${f.blockId}_0'));
-      await tester.ensureVisible(menu);
-      await tester.tap(menu);
-      await tester.pumpAndSettle();
-      expect(
-        tester
-            .widget<PopupMenuItem<String>>(
-              find.widgetWithText(PopupMenuItem<String>, 'Repeat / reuse'),
-            )
-            .enabled,
-        isFalse,
-      );
-      await tester.tapAt(const Offset(5, 5));
-      await tester.pumpAndSettle();
+      await openBlockSheet(tester, f.laneId, f.blockId);
+      expect(sheetActionEnabled(tester, 'blockRepeat_${f.blockId}'), isFalse);
+      await dismissSheet(tester);
     }
 
     await expectDisabled();
     final writer = f.container.read(songwriterProvider.notifier);
     expect(find.byType(SongwriterMelodyPreview), findsOneWidget);
-    expect(find.text('Unresolved melody content'), findsNothing);
+    final warning = find.byKey(Key('writerBrokenReference_${f.blockId}'));
+    expect(warning, findsNothing);
     writer.updateMelodyPattern(
       writer.state.melodyPatterns
           .singleWhere((p) => p.id == f.patternId)
@@ -1028,7 +980,7 @@ void main() {
           .data,
       contains('Unresolved'),
     );
-    expect(find.text('Unresolved melody content'), findsOneWidget);
+    expect(warning, findsOneWidget);
     expect(
       f.container
           .read(songwriterProvider)
@@ -1077,16 +1029,16 @@ void main() {
         .read(songwriterProvider)
         .melodyPerformancesByPatternId;
     final tone = f.container.read(settingsProvider).guitarTone;
-    expect(find.textContaining('Pattern sounds'), findsOneWidget);
+    final sound = find.byKey(Key('melodySound_${f.laneId}_0'));
+    Finder shows(String label) =>
+        find.descendant(of: sound, matching: find.text(label));
+    expect(shows('Pattern'), findsOneWidget);
     for (final choice in [
-      (MelodyLaneSound.cleanGuitar, 'Clean guitar'),
-      (MelodyLaneSound.distortedGuitar, 'Distorted guitar'),
-      (MelodyLaneSound.piano, 'Piano'),
+      (MelodyLaneSound.cleanGuitar, 'Clean guitar', 'Clean'),
+      (MelodyLaneSound.distortedGuitar, 'Distorted guitar', 'Distorted'),
+      (MelodyLaneSound.piano, 'Piano', 'Piano'),
     ]) {
-      final selector = find.byKey(Key('melodySound_${f.laneId}_0'));
-      await tester.ensureVisible(selector);
-      await tester.tap(selector);
-      await tester.pumpAndSettle();
+      await tapInWriter(tester, sound);
       await tester.tap(find.text(choice.$2).last);
       await tester.pumpAndSettle();
       final updated = f.container.read(songwriterProvider);
@@ -1114,7 +1066,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.textContaining(choice.$2), findsWidgets);
+      expect(shows(choice.$3), findsOneWidget);
     }
   });
 
@@ -1393,7 +1345,7 @@ void main() {
         tester,
         bars: 24,
         patternLengthTicks: 384,
-        size: const Size(390, 650),
+        size: const Size(390, 600),
       );
       final handle = find.byKey(Key('melodyResize_${f.blockId}_0'));
       await tester.ensureVisible(handle);
@@ -1627,10 +1579,8 @@ void main() {
       ),
     );
     await tester.pump(const Duration(milliseconds: 600));
-    await tester.tap(find.byKey(Key('melodyBlockActions_${block.id}_0')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Adjust placement'));
-    await tester.pumpAndSettle();
+    await openBlockSheet(tester, laneId, block.id);
+    await tapWriterKey(tester, 'blockPlacement_${block.id}');
     await tester.enterText(
       find.byKey(const Key('melodyPlacementStartBar')),
       '3',
@@ -1805,11 +1755,16 @@ void main() {
     await tester.pump(const Duration(milliseconds: 600));
     expect(find.byKey(Key('melodySegment_${block.id}_0_0_0')), findsOneWidget);
     expect(find.text('Missing pattern'), findsWidgets);
-    expect(find.byKey(Key('melodyBlockActions_${block.id}_0')), findsOneWidget);
-    await tester.tap(find.byKey(Key('writerBrokenReference_${block.id}')));
-    await tester.pumpAndSettle();
-    expect(find.text('Missing melody pattern'), findsOneWidget);
-    expect(find.text('Delete block'), findsOneWidget);
+    await tapWriterKey(tester, 'writerBrokenReference_${block.id}');
+    expect(find.text('Edit: Its melody is missing'), findsOneWidget);
+    await tapWriterKey(tester, 'blockDelete_${block.id}');
+    expect(
+      writer.state.sections.single.lanes
+          .singleWhere((l) => l.id == laneId)
+          .blocks,
+      isEmpty,
+    );
+    await tester.pump(const Duration(seconds: 5));
     expect(tester.takeException(), isNull);
   });
 
@@ -1885,24 +1840,13 @@ void main() {
         );
         await tester.pump(const Duration(milliseconds: 600));
         expect(tester.takeException(), isNull);
-        expect(
-          tester
-              .getSize(find.byKey(Key('editMelodyBlock_${block.id}_0')))
-              .width,
-          greaterThanOrEqualTo(44),
-        );
-        expect(
-          tester
-              .getSize(find.byKey(Key('melodyBlockActions_${block.id}_0')))
-              .width,
-          greaterThanOrEqualTo(44),
-        );
-        await tester.ensureVisible(
-          find.byKey(Key('melodyBlockActions_${block.id}_0')),
-        );
-        await tester.tap(find.byKey(Key('melodyBlockActions_${block.id}_0')));
-        await tester.pumpAndSettle();
-        expect(find.text('Adjust placement'), findsOneWidget);
+        for (final part in ['trackName', 'trackMute', 'trackActions']) {
+          final size = tester.getSize(find.byKey(Key('${part}_${laneId}_0')));
+          expect(size.width, greaterThanOrEqualTo(44), reason: part);
+          expect(size.height, greaterThanOrEqualTo(44), reason: part);
+        }
+        await openBlockSheet(tester, laneId, block.id);
+        expect(find.text('Placement…'), findsOneWidget);
         expect(tester.takeException(), isNull);
       });
     }
@@ -2238,10 +2182,8 @@ void main() {
         2,
       );
       expect(writer.undoCount, before);
-      await tester.tap(find.byKey(Key('melodyBlockActions_${block.id}_0')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Adjust placement'));
-      await tester.pumpAndSettle();
+      await openBlockSheet(tester, laneId, block.id);
+      await tapWriterKey(tester, 'blockPlacement_${block.id}');
       await tester.enterText(
         find.byKey(const Key('melodyPlacementSpanBars')),
         '3',
@@ -2553,16 +2495,13 @@ void main() {
       find.bySemanticsLabel(RegExp('silent tail', caseSensitive: false)),
       findsWidgets,
     );
-    expect(
-      find.textContaining('silent tail', findRichText: true),
-      findsWidgets,
-    );
+    await openBlockSheet(tester, f.laneId, f.blockId);
+    expect(find.textContaining('silent tail'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
   testWidgets(
-    'Adjust placement allows a move-only over-long block but requires a valid '
-    'resize',
+    'Placement allows a move-only over-long block but requires a valid resize',
     (tester) async {
       final f = await _timelineFixture(
         tester,
@@ -2596,10 +2535,8 @@ void main() {
         ],
       );
       await tester.pump();
-      await tester.tap(find.byKey(Key('melodyBlockActions_${f.blockId}_0')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Adjust placement'));
-      await tester.pumpAndSettle();
+      await openBlockSheet(tester, f.laneId, f.blockId);
+      await tapWriterKey(tester, 'blockPlacement_${f.blockId}');
       expect(
         tester
             .widget<FilledButton>(find.byKey(const Key('applyMelodyPlacement')))
@@ -2619,10 +2556,8 @@ void main() {
           .single;
       expect((block.startBar, block.spanBars), (2, 4));
 
-      await tester.tap(find.byKey(Key('melodyBlockActions_${f.blockId}_0')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Adjust placement'));
-      await tester.pumpAndSettle();
+      await openBlockSheet(tester, f.laneId, f.blockId);
+      await tapWriterKey(tester, 'blockPlacement_${f.blockId}');
       await tester.enterText(
         find.byKey(const Key('melodyPlacementSpanBars')),
         '5',
@@ -2755,11 +2690,13 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 600));
 
+    expect(find.byKey(Key('melodySilentTail_${blockId}_0_1')), findsOneWidget);
+    await openBlockSheet(tester, laneId, blockId);
     expect(
       find.textContaining('plays once, then 1 silent tail bar'),
       findsOneWidget,
     );
-    expect(find.byKey(Key('melodySilentTail_${blockId}_0_1')), findsOneWidget);
+    await dismissSheet(tester);
 
     final sectionState = writer.state.sections.single;
     final laneState = sectionState.lanes.singleWhere(
@@ -2782,6 +2719,7 @@ void main() {
     );
     await tester.pump();
 
+    await openBlockSheet(tester, laneId, blockId);
     expect(
       find.textContaining('plays once, then 2 silent tail bars'),
       findsOneWidget,
@@ -2879,9 +2817,7 @@ void main() {
       find.byWidgetPredicate(
         (widget) =>
             widget is Semantics &&
-            widget.properties.label ==
-                'Edit melody pattern Melody. Pattern duration 1 bar. '
-                    'Placed bars 1 through 1. plays once.',
+            widget.properties.label == 'Melody, bars 1 through 1',
       ),
       findsOneWidget,
     );
@@ -3021,23 +2957,27 @@ void main() {
       );
       await tester.pump(const Duration(milliseconds: 600));
 
-      final selector = tester.widget<DropdownButton<String>>(
-        find.byKey(Key('strumAnchor_${secondStrumId}_0')),
+      // Each rhythm is part of its chord track; one that plays none has a row
+      // and offers only the tracks without a rhythm.
+      expect(find.byKey(Key('trackActions_${secondStrumId}_0')), findsNothing);
+      notifier.setLaneAnchorLane(
+        sectionId: section.id,
+        laneId: secondStrumId,
+        harmonyLaneId: null,
       );
-      final options = selector.items!
-          .map((item) => (value: item.value, label: (item.child as Text).data))
-          .toList();
-      expect(selector.value, thirdHarmonyId);
-      expect(options.map((option) => option.value), [
-        '',
-        secondHarmonyId,
+      await tester.pumpAndSettle();
+      await openTrackSheet(tester, secondStrumId);
+      await tapWriterKey(tester, 'strumAnchor_$secondStrumId');
+      expect(find.byKey(const Key('choice_Harmony')), findsNothing);
+      expect(find.byKey(const Key('choice_Harmony 2')), findsOneWidget);
+      await tapWriterKey(tester, 'choice_Harmony 3');
+      expect(
+        notifier.state.sections.single.lanes
+            .singleWhere((lane) => lane.id == secondStrumId)
+            .anchorLaneId,
         thirdHarmonyId,
-      ]);
-      expect(options.map((option) => option.label), [
-        'Unassigned',
-        'Fretboard 2',
-        'Fretboard 3',
-      ]);
+      );
+      expect(secondHarmonyId, isNot(thirdHarmonyId));
     },
   );
 
@@ -3096,7 +3036,7 @@ void main() {
     },
   );
 
-  testWidgets('compact melody tiles show the complete placement summary', (
+  testWidgets('a block sheet shows the complete placement summary', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(320, 900);
@@ -3149,11 +3089,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 600));
 
     final tile = find.byKey(Key('sheetMelodyTile_${patternId}_0_0'));
-    final duration = find.text('Duration: 2 bars');
-    final placement = find.text('Placement: bars 1–1 · clips after 1 bar');
     expect(tile, findsOneWidget);
-    expect(duration, findsOneWidget);
-    expect(placement, findsOneWidget);
     final block = container
         .read(songwriterProvider)
         .sections
@@ -3162,19 +3098,16 @@ void main() {
         .firstWhere((lane) => lane.id == laneId)
         .blocks
         .single;
-    expect(
-      tester.getSize(find.byKey(Key('editMelodyBlock_${block.id}_0'))).width,
-      greaterThanOrEqualTo(44),
+    await openBlockSheet(tester, laneId, block.id);
+    final summary = find.text(
+      'Melody · bar 1 · Duration: 2 bars · clips after 1 bar',
     );
-    for (final finder in [duration, placement]) {
-      final summary = tester.widget<Text>(finder);
-      expect(summary.maxLines, isNull);
-      expect(summary.overflow, isNot(TextOverflow.ellipsis));
-      expect(
-        tester.renderObject<RenderParagraph>(finder).didExceedMaxLines,
-        isFalse,
-      );
-    }
+    expect(summary, findsOneWidget);
+    expect(tester.widget<Text>(summary).maxLines, isNull);
+    expect(
+      tester.renderObject<RenderParagraph>(summary).didExceedMaxLines,
+      isFalse,
+    );
     expect(tester.takeException(), isNull);
   });
 
@@ -3517,12 +3450,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 600));
 
       Future<ProviderContainer> openRollViaPerformance() async {
-        final menu = find.byKey(Key('melodyBlockActions_${blockId}_0'));
-        await tester.ensureVisible(menu);
-        await tester.tap(menu);
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Edit performance'));
-        await tester.pumpAndSettle();
+        await openBlockSheet(tester, laneId, blockId);
+        await tapWriterKey(tester, 'blockPerformance_$blockId');
         await tester.tap(find.text('Edit notes in Piano Roll'));
         await tester.pumpAndSettle();
         return tester

@@ -11,6 +11,8 @@ import 'package:muzician/models/songwriter.dart';
 import 'package:muzician/store/save_system_store.dart';
 import 'package:muzician/store/songwriter_store.dart';
 
+import '../../support/writer_tracks.dart';
+
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
@@ -63,15 +65,6 @@ void main() {
       );
 
       await _pumpWriter(tester, container);
-      final anchorKey = Key('strumAnchor_${strumLaneId}_0');
-      final dropdown = tester.widget<DropdownButton<String>>(
-        find.byKey(anchorKey),
-      );
-      expect(dropdown.value, primaryHarmony.id);
-      expect(dropdown.items!.map((item) => item.value), [
-        '',
-        primaryHarmony.id,
-      ]);
       final preview = tester.widget<Semantics>(
         find.byKey(Key('strumPatternPreview_$patternId')),
       );
@@ -80,31 +73,31 @@ void main() {
         'Ordered strum preview: down at tick 0, up at tick 4, up at tick 12',
       );
 
-      Future<String?> choose(String source) async {
-        await tester.tap(find.byKey(anchorKey));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text(source).last);
-        await tester.pumpAndSettle();
-        return container
-            .read(songwriterProvider)
-            .sections
-            .single
-            .lanes
-            .singleWhere((lane) => lane.id == strumLaneId)
-            .anchorLaneId;
-      }
-
-      expect(await choose('Unassigned'), isNull);
-      expect(await choose('Primary Fretboard'), primaryHarmony.id);
-      expect(
-        tester.widget<DropdownButton<String>>(find.byKey(anchorKey)).value,
-        primaryHarmony.id,
+      String? anchor() => container
+          .read(songwriterProvider)
+          .sections
+          .single
+          .lanes
+          .singleWhere((lane) => lane.id == strumLaneId)
+          .anchorLaneId;
+      expect(anchor(), primaryHarmony.id);
+      writer.setLaneAnchorLane(
+        sectionId: section.id,
+        laneId: strumLaneId,
+        harmonyLaneId: null,
       );
+      await tester.pumpAndSettle();
+
+      await openTrackSheet(tester, strumLaneId);
+      await tapWriterKey(tester, 'strumAnchor_$strumLaneId');
+      expect(find.byKey(const Key('choice_Piano')), findsNothing);
+      await tapWriterKey(tester, 'choice_Harmony');
+      expect(anchor(), primaryHarmony.id);
     },
   );
 
   testWidgets(
-    'melody tiles show exact duration and clipping, with a continuation across rows',
+    'a melody shows exact duration and clipping, with a continuation across rows',
     (tester) async {
       final container = _createWriterContainer(
         defaultInstrument: HarmonyLaneInstrument.fretboard,
@@ -182,11 +175,6 @@ void main() {
         container,
         onEditMelodyPerformance: (id) => editedPerformancePatternId = id,
       );
-      expect(find.text('Duration: 1 bar + 2 beats + 1 tick'), findsOneWidget);
-      expect(
-        find.text('Placement: bars 4–6 · plays once, then 1 silent tail bar'),
-        findsOneWidget,
-      );
       expect(
         find.byKey(Key('writerBlockName_${block.id}_0_4')),
         findsOneWidget,
@@ -203,10 +191,15 @@ void main() {
       );
       expect(tester.takeException(), isNull);
 
-      await tester.tap(find.byKey(Key('melodyBlockActions_${block.id}_0')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Edit performance'));
-      await tester.pumpAndSettle();
+      await openBlockSheet(tester, laneId, block.id);
+      expect(
+        find.text(
+          'Melody · bars 4–6 · Duration: 1 bar + 2 beats + 1 tick · '
+          'plays once, then 1 silent tail bar',
+        ),
+        findsOneWidget,
+      );
+      await tapWriterKey(tester, 'blockPerformance_${block.id}');
       expect(editedPerformancePatternId, patternId);
     },
   );
@@ -339,10 +332,8 @@ void main() {
         .firstWhere((candidate) => candidate.patternId == patternId);
 
     await _pumpWriter(tester, container);
-    await tester.tap(find.byKey(Key('melodyBlockActions_${block.id}_0')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Adjust placement'));
-    await tester.pumpAndSettle();
+    await tapWriterKey(tester, 'melodyBlockActions_${block.id}_0');
+    await tapWriterKey(tester, 'blockPlacement_${block.id}');
 
     final startField = find.byKey(const Key('melodyPlacementStartBar'));
     final spanField = find.byKey(const Key('melodyPlacementSpanBars'));
@@ -356,7 +347,7 @@ void main() {
     await tester.enterText(spanField, '2');
     await tester.pump();
     expect(
-      find.text('This placement overlaps another block in the lane.'),
+      find.text('This placement overlaps another block in the track.'),
       findsOneWidget,
     );
     expect(tester.widget<FilledButton>(applyButton).onPressed, isNull);

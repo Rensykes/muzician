@@ -15,23 +15,30 @@ class SheetAction {
     this.icon,
     required VoidCallback this.onTap,
     this.value,
+    this.note,
+    this.selected,
     this.disabledReason,
     this.destructive = false,
   }) : switchValue = null,
-       onSwitch = null;
+       onSwitch = null,
+       staysOn = false;
 
-  /// A setting that flips in place: the sheet stays open.
+  /// A setting that flips in place: the sheet stays open. Among the primary
+  /// buttons it is drawn filled while on, in the rows as a switch.
   const SheetAction.toggle({
     this.key,
     required this.label,
     this.icon,
     required bool value,
     required ValueChanged<bool> onChanged,
+    this.note,
     this.disabledReason,
+    this.staysOn = false,
   }) : switchValue = value,
        onSwitch = onChanged,
        onTap = null,
        value = null,
+       selected = null,
        destructive = false;
 
   final Key? key;
@@ -39,11 +46,24 @@ class SheetAction {
   final IconData? icon;
   final VoidCallback? onTap;
 
-  /// The current value of the property the action changes, at the row's end.
+  /// The current value of the property the action changes, at the row's end,
+  /// with a chevron while the row opens something.
   final String? value;
+
+  /// A few words under the label, when the label alone leaves out what the
+  /// action applies to. [disabledReason] takes its place.
+  final String? note;
+
+  /// Set on the rows of a sheet that picks one value: the current one is
+  /// checked.
+  final bool? selected;
 
   final bool? switchValue;
   final ValueChanged<bool>? onSwitch;
+
+  /// For a toggle that is one of several across the app: tapping it while on
+  /// leaves it on.
+  final bool staysOn;
 
   /// Why the action cannot run now. The action stays in place, dimmed, with
   /// this text under it.
@@ -173,17 +193,18 @@ class _PrimaryActions extends StatelessWidget {
             runSpacing: 4,
             children: [
               for (final action in actions)
-                OutlinedButton.icon(
-                  key: action.key,
-                  onPressed:
-                      action.disabledReason != null || action.onTap == null
-                      ? null
-                      : () => run(action.onTap!),
-                  icon: action.icon == null
-                      ? null
-                      : Icon(action.icon, size: 18),
-                  label: Text(action.label),
-                ),
+                action.switchValue == null
+                    ? OutlinedButton.icon(
+                        key: action.key,
+                        onPressed: action.disabledReason != null
+                            ? null
+                            : () => run(action.onTap!),
+                        icon: action.icon == null
+                            ? null
+                            : Icon(action.icon, size: 18),
+                        label: Text(action.label),
+                      )
+                    : _ToggleButton(action: action),
             ],
           ),
           for (final reason in reasons)
@@ -192,6 +213,49 @@ class _PrimaryActions extends StatelessWidget {
               child: _Reason(reason),
             ),
         ],
+      ),
+    );
+  }
+}
+
+/// A primary button that shows a state and flips it in place.
+class _ToggleButton extends StatefulWidget {
+  const _ToggleButton({required this.action});
+  final SheetAction action;
+
+  @override
+  State<_ToggleButton> createState() => _ToggleButtonState();
+}
+
+class _ToggleButtonState extends State<_ToggleButton> {
+  late bool _on = widget.action.switchValue!;
+
+  @override
+  Widget build(BuildContext context) {
+    final action = widget.action;
+    final palette = StudioPalette.of(context);
+    return MergeSemantics(
+      child: Semantics(
+        toggled: _on,
+        child: OutlinedButton.icon(
+          key: action.key,
+          style: _on
+              ? OutlinedButton.styleFrom(
+                  foregroundColor: palette.sky,
+                  backgroundColor: palette.sky.withValues(alpha: 0.12),
+                  side: BorderSide(color: palette.sky),
+                )
+              : null,
+          onPressed: action.disabledReason != null
+              ? null
+              : () {
+                  final on = action.staysOn || !_on;
+                  setState(() => _on = on);
+                  action.onSwitch!(on);
+                },
+          icon: action.icon == null ? null : Icon(action.icon, size: 18),
+          label: Text(action.label),
+        ),
       ),
     );
   }
@@ -242,6 +306,13 @@ class _Reason extends StatelessWidget {
   );
 }
 
+/// Why a row is off, else its note.
+Widget? _rowSubtitle(SheetAction action) =>
+    switch (action.disabledReason ?? action.note) {
+      final text? => _Reason(text),
+      null => null,
+    };
+
 Color _rowColor(StudioPalette palette, SheetAction action) =>
     action.disabledReason != null
     ? palette.textMuted
@@ -262,22 +333,42 @@ class _ActionRow extends StatelessWidget {
       key: action.key,
       enabled: action.disabledReason == null,
       leading: action.icon == null ? null : Icon(action.icon, color: color),
+      selected: action.selected ?? false,
       title: Text(action.label, style: TextStyle(color: color)),
-      subtitle: action.disabledReason == null
-          ? null
-          : _Reason(action.disabledReason!),
-      trailing: action.value == null
+      subtitle: _rowSubtitle(action),
+      trailing: action.selected == true
+          ? Icon(Icons.check_rounded, color: palette.sky)
+          : action.value == null
           ? null
           : ConstrainedBox(
               // The value gives way to the name, not the other way round.
               constraints: BoxConstraints(
                 maxWidth: MediaQuery.sizeOf(context).width * 0.4,
               ),
-              child: Text(
-                action.value!,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: palette.textSecondary, fontSize: 14),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: Text(
+                      action.value!,
+                      maxLines: 2,
+                      textAlign: TextAlign.end,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: palette.textSecondary,
+                        fontSize: 14,
+                        // Two lines of large text within a row's height.
+                        height: 1.1,
+                      ),
+                    ),
+                  ),
+                  if (action.disabledReason == null)
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      size: 20,
+                      color: palette.textMuted,
+                    ),
+                ],
               ),
             ),
       onTap: () => run(action.onTap!),
@@ -304,9 +395,7 @@ class _SwitchRowState extends State<_SwitchRow> {
       key: action.key,
       secondary: action.icon == null ? null : Icon(action.icon, color: color),
       title: Text(action.label, style: TextStyle(color: color)),
-      subtitle: action.disabledReason == null
-          ? null
-          : _Reason(action.disabledReason!),
+      subtitle: _rowSubtitle(action),
       value: _on,
       onChanged: action.disabledReason != null
           ? null

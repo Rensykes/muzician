@@ -1,18 +1,14 @@
-/// A Harmony lane of a Writer section instance: its header and its bar grid.
+/// The chords of a Writer section instance, bar by bar, and the sheet of a bar.
 library;
-
-import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/songwriter.dart';
-import '../../models/guitar_sound.dart' show GuitarTone;
 import '../../models/harmony_lane_instrument.dart';
 import '../../schema/rules/save_system_rules.dart' show resolveSaveInProject;
 import '../../schema/rules/songwriter_library_match_rules.dart';
-import '../../schema/rules/songwriter_playback_rules.dart';
 import '../../schema/rules/songwriter_rules.dart';
 import '../../schema/rules/songwriter_third_above_rules.dart';
 import '../../schema/rules/songwriter_voicing_rules.dart';
@@ -27,9 +23,7 @@ import '../../utils/note_utils.dart';
 import 'songwriter_block_preview.dart';
 import 'songwriter_playhead.dart';
 import '../../theme/studio_theme.dart';
-import '../../ui/core/muzician_dialog.dart';
 import 'harmony_chord_sheet.dart';
-import 'songwriter_mixer_sheet.dart';
 import 'songwriter_undo.dart';
 import '../_mockup_shell.dart';
 import 'songwriter_chord_preview.dart';
@@ -39,250 +33,9 @@ import '../../schema/rules/songwriter_bar_split_rules.dart'
 import '../../store/fretboard_store.dart';
 import 'songwriter_bar_actions.dart';
 import 'songwriter_section_lyrics.dart';
-import 'songwriter_add_lane.dart';
+import 'songwriter_track.dart';
 
-/// Source and playback controls above each harmony lane's bar grid.
-/// Secondary lanes also get a delete action.
-class HarmonyLaneHeader extends ConsumerWidget {
-  const HarmonyLaneHeader({
-    super.key,
-    required this.section,
-    required this.lane,
-    required this.laneIndex,
-  });
-  final SongSection section;
-  final SongLane lane;
-  final int laneIndex;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final label = lane.label ?? harmonyLaneFallbackLabel(laneIndex);
-    final instrument = lane.id.isEmpty
-        ? ref
-              .read(songwriterProvider.notifier)
-              .projectDefaultHarmonyInstrumentForSelectedProject
-        : lane.harmonyInstrument;
-    final instrumentLabel = switch (instrument) {
-      HarmonyLaneInstrument.fretboard => 'Fretboard',
-      HarmonyLaneInstrument.piano => 'Piano',
-      null => 'Instrument needed',
-    };
-    return Padding(
-      padding: const EdgeInsets.only(left: 4, bottom: 2),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final compact = constraints.maxWidth < 280;
-          return Wrap(
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 6,
-            children: [
-              if (!compact) ...[
-                Icon(
-                  switch (instrument) {
-                    HarmonyLaneInstrument.piano => Icons.piano,
-                    HarmonyLaneInstrument.fretboard => Icons.music_note,
-                    null => Icons.help_outline,
-                  },
-                  size: 12,
-                  color: StudioPalette.of(context).textMuted,
-                ),
-                const SizedBox(width: 5),
-              ],
-              GestureDetector(
-                key: Key('renameHarmonyLane_${lane.id}'),
-                behavior: HitTestBehavior.opaque,
-                onTap: lane.id.isEmpty
-                    ? null
-                    : () => showLaneRenameDialog(
-                        context,
-                        ref,
-                        sectionId: section.id,
-                        lane: lane,
-                      ),
-                child: Text(
-                  label,
-                  style: TextStyle(
-                    color: StudioPalette.of(context).textMuted,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.6,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 6),
-              Semantics(
-                key: Key('harmonyLaneInstrument_${lane.id}'),
-                label: '$instrumentLabel Harmony instrument',
-                child: Text(
-                  instrumentLabel,
-                  style: TextStyle(
-                    color: StudioPalette.of(context).textSecondary,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-              if (instrument == HarmonyLaneInstrument.fretboard)
-                _HarmonyGuitarSound(laneId: lane.id),
-              if (lane.id.isNotEmpty &&
-                  ref
-                      .read(songwriterProvider.notifier)
-                      .canChangeHarmonyLaneInstrument(
-                        sectionId: section.id,
-                        laneId: lane.id,
-                      ))
-                IconButton(
-                  key: Key('changeHarmonyLaneInstrument_${lane.id}'),
-                  tooltip: 'Change Harmony instrument',
-                  visualDensity: VisualDensity.compact,
-                  iconSize: 15,
-                  icon: Icon(
-                    Icons.swap_horiz,
-                    color: StudioPalette.of(context).textMuted,
-                  ),
-                  onPressed: () async {
-                    final instrument = await promptHarmonyLaneInstrument(
-                      context,
-                    );
-                    if (instrument == null || !context.mounted) return;
-                    final changed = ref
-                        .read(songwriterProvider.notifier)
-                        .setHarmonyLaneInstrument(
-                          sectionId: section.id,
-                          laneId: lane.id,
-                          instrument: instrument,
-                        );
-                    if (!changed) {
-                      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-                        const SnackBar(
-                          content: Text(
-                            'This lane or one of its linked voicings changed.',
-                          ),
-                        ),
-                      );
-                    }
-                  },
-                ),
-              if (lane.id.isNotEmpty)
-                IconButton(
-                  key: Key('duplicateHarmonyLane_${lane.id}'),
-                  tooltip: 'Duplicate Harmony lane',
-                  visualDensity: VisualDensity.compact,
-                  iconSize: 15,
-                  icon: Icon(
-                    Icons.copy_all_outlined,
-                    color: StudioPalette.of(context).textMuted,
-                  ),
-                  onPressed: () => ref
-                      .read(songwriterProvider.notifier)
-                      .duplicateHarmonyLane(
-                        sectionId: section.id,
-                        laneId: lane.id,
-                      ),
-                ),
-              if (lane.id.isNotEmpty && laneIndex > 0)
-                IconButton(
-                  key: Key('deleteHarmonyLane_${lane.id}'),
-                  tooltip: 'Delete Harmony lane',
-                  visualDensity: VisualDensity.compact,
-                  iconSize: 15,
-                  icon: Icon(
-                    Icons.delete_outline,
-                    color: StudioPalette.of(context).textMuted,
-                  ),
-                  onPressed: () => _confirmDelete(context, ref, label),
-                ),
-            ],
-          );
-        },
-      ),
-    );
-  }
-
-  void _confirmDelete(BuildContext context, WidgetRef ref, String label) {
-    showStudioDialog<void>(
-      context: context,
-      builder: (context) => MuzicianDialog(
-        title: 'Delete $label?',
-        content: Text(
-          'The chords in this lane and any Save / Voicing lanes anchored to it are removed.',
-          key: Key('deleteHarmonyLaneImpact'),
-          style: TextStyle(color: StudioPalette.of(context).textSecondary),
-        ),
-        actions: [
-          MuzicianDialogButton(
-            'Cancel',
-            onPressed: () => Navigator.of(context).pop(),
-          ),
-          MuzicianDialogButton(
-            'Delete',
-            key: const Key('confirmDeleteHarmonyLane'),
-            emphasis: MuzicianDialogEmphasis.destructive,
-            onPressed: () {
-              Navigator.of(context).pop();
-              HapticFeedback.mediumImpact();
-              ref
-                  .read(songwriterProvider.notifier)
-                  .removeLane(sectionId: section.id, laneId: lane.id);
-            },
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _HarmonyGuitarSound extends ConsumerWidget {
-  const _HarmonyGuitarSound({required this.laneId});
-  final String laneId;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final tone = ref.watch(settingsProvider.select((s) => s.guitarTone));
-    final palette = StudioPalette.of(context);
-    final label = tone == GuitarTone.clean ? 'Clean' : 'Distorted';
-    return PopupMenuButton<GuitarTone>(
-      key: Key('harmonyGuitarSound_$laneId'),
-      tooltip: 'Guitar sound, shared with Fretboard and Writer',
-      initialValue: tone,
-      onSelected: (value) =>
-          ref.read(settingsProvider.notifier).setGuitarTone(value),
-      itemBuilder: (_) => [
-        for (final value in GuitarTone.values)
-          CheckedPopupMenuItem(
-            value: value,
-            checked: value == tone,
-            child: Text(value == GuitarTone.clean ? 'Clean' : 'Distorted'),
-          ),
-      ],
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 44, minWidth: 44),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Flexible(
-                child: Text(
-                  'Sound: $label',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: palette.textSecondary, fontSize: 12),
-                ),
-              ),
-              Icon(
-                Icons.keyboard_arrow_down_rounded,
-                color: palette.textMuted,
-                size: 16,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
+/// The bars of a chord track, with the voicings drawn on them.
 class BarRow extends ConsumerWidget {
   const BarRow({
     super.key,
@@ -429,7 +182,7 @@ class BarRow extends ConsumerWidget {
                           save,
                           onEditInstrumentSave: onEditInstrumentSave,
                         ),
-                  onLongPress: () => _removeBlock(context, notifier, owner),
+                  onLongPress: () => _removeBlock(context, ref, owner),
                 ),
               );
               i += span;
@@ -557,20 +310,6 @@ class BarRow extends ConsumerWidget {
     return out;
   }
 
-  void _playFromBar(WidgetRef ref, int bar) {
-    final project = ref.read(songwriterProvider);
-    final tick = sectionBarGlobalTick(
-      project.sections,
-      project.config,
-      section.id,
-      bar,
-      instanceIndex: instanceIndex,
-    );
-    final pb = ref.read(songwriterPlaybackProvider.notifier);
-    pb.stopPlayback();
-    unawaited(pb.startPlayback(startTick: tick));
-  }
-
   void _onTapEmpty(BuildContext context, WidgetRef ref, int bar) {
     showBarActionSheet(
       context: context,
@@ -580,19 +319,13 @@ class BarRow extends ConsumerWidget {
           key: const Key('barActionPlayFromHere'),
           label: 'Play from here',
           icon: Icons.play_arrow,
-          onTap: () => _playFromBar(ref, bar),
+          onTap: () => playFromSectionBar(ref, section, bar, instanceIndex),
         ),
         BarAction(
           key: const Key('barActionAddChord'),
           label: 'Add chord',
           icon: Icons.piano,
           onTap: () => _addAt(context, ref, bar),
-        ),
-        BarAction(
-          key: const Key('barActionAddLibrary'),
-          label: 'Add from library',
-          icon: Icons.library_music,
-          onTap: () => _pickFromLibrary(context, ref, bar),
         ),
         if (ref.read(songwriterProvider).config.beatsPerBar >= 2)
           BarAction(
@@ -776,7 +509,8 @@ class BarRow extends ConsumerWidget {
           key: const Key('barActionPlayFromHere'),
           label: 'Play from here',
           icon: Icons.play_arrow,
-          onTap: () => _playFromBar(ref, block.startBar),
+          onTap: () =>
+              playFromSectionBar(ref, section, block.startBar, instanceIndex),
         ),
         if (isHarmony || (!block.isSilent && block.chordSegments.isNotEmpty))
           BarAction(
@@ -808,16 +542,9 @@ class BarRow extends ConsumerWidget {
         if (isRecognizedChord && !isSplit)
           BarAction(
             key: const Key('barActionVoicings'),
-            label: 'Voicings & library',
-            icon: Icons.library_music,
+            label: 'Voicings',
+            icon: Icons.library_music_outlined,
             onTap: () => _openHarmonyTools(context, ref, block),
-          ),
-        if (isHarmony && !isSplit)
-          BarAction(
-            key: const Key('barActionReplaceChord'),
-            label: 'Replace chord',
-            icon: Icons.swap_horiz,
-            onTap: () => _replaceChord(context, ref, block),
           ),
         if (isSplit)
           BarAction(
@@ -847,14 +574,14 @@ class BarRow extends ConsumerWidget {
         if (entry != null) ...[
           BarAction(
             key: const Key('barActionRenameBlock'),
-            label: 'Rename',
-            icon: Icons.drive_file_rename_outline,
+            label: 'Rename saved idea…',
+            icon: Icons.edit_outlined,
             onTap: () => renameWriterBlockSave(context, ref, entry),
           ),
           if (harmonySave is HarmonyChordSnapshot && !isSplit)
             BarAction(
               key: const Key('barActionCreateStandaloneSave'),
-              label: 'Create standalone Save',
+              label: 'Save a copy to Library…',
               icon: Icons.copy_all_outlined,
               onTap: () =>
                   createStandaloneHarmonySaveFromBlock(context, ref, entry),
@@ -862,7 +589,7 @@ class BarRow extends ConsumerWidget {
           else if (lane.kind != SongLaneKind.harmony)
             BarAction(
               key: const Key('barActionMakeBlockUnique'),
-              label: 'Make Unique',
+              label: 'Make unique…',
               icon: Icons.copy_all_outlined,
               onTap: () => makeWriterBlockUnique(
                 context,
@@ -877,7 +604,7 @@ class BarRow extends ConsumerWidget {
         if (block.saveId != null && entry == null)
           BarAction(
             key: const Key('barActionBrokenReference'),
-            label: 'Broken save reference',
+            label: 'Saved idea missing…',
             icon: Icons.link_off,
             onTap: () => showBrokenReferenceSheet(
               context,
@@ -891,21 +618,17 @@ class BarRow extends ConsumerWidget {
         if (save != null)
           BarAction(
             key: const Key('barActionRemoveSave'),
-            label: 'Remove save',
-            icon: Icons.bookmark_remove,
+            label: 'Delete voicing',
+            icon: Icons.delete_outline,
             destructive: true,
             onTap: () => _removeSave(context, ref, save),
           ),
         BarAction(
           key: const Key('barActionRemove'),
-          label: isSplit
-              ? 'Remove bar'
-              : isHarmony
-              ? 'Remove chord'
-              : 'Remove',
+          label: isHarmony && !isSplit ? 'Delete chord' : 'Delete bar',
           icon: Icons.delete_outline,
           destructive: true,
-          onTap: () => _removeBlock(context, notifier, block),
+          onTap: () => _removeBlock(context, ref, block),
         ),
       ],
     );
@@ -1064,14 +787,14 @@ class BarRow extends ConsumerWidget {
         );
     if (harmonyInstrument == null) {
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        const SnackBar(content: Text('Choose an instrument for this lane.')),
+        const SnackBar(content: Text('Choose an instrument for this track.')),
       );
       return;
     }
     _showCompatibleHarmonySaves(
       context: context,
       ref: ref,
-      title: 'Harmony library',
+      title: 'Saved chords',
       instrument: harmonyInstrument,
       onPick: (entry) {
         HapticFeedback.selectionClick();
@@ -1086,7 +809,7 @@ class BarRow extends ConsumerWidget {
             );
         if (!inserted) {
           ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-            const SnackBar(content: Text('Could not add this Harmony save.')),
+            const SnackBar(content: Text('Could not add this chord.')),
           );
         }
       },
@@ -1099,7 +822,7 @@ class BarRow extends ConsumerWidget {
         .harmonyInstrumentForLane(sectionId: section.id, laneId: lane.id);
     if (instrument == null) {
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        const SnackBar(content: Text('Choose an instrument for this lane.')),
+        const SnackBar(content: Text('Choose an instrument for this track.')),
       );
       return;
     }
@@ -1120,7 +843,7 @@ class BarRow extends ConsumerWidget {
         if (!replaced) {
           ScaffoldMessenger.maybeOf(context)?.showSnackBar(
             const SnackBar(
-              content: Text('Choose a Harmony save made for this instrument.'),
+              content: Text('Choose a chord saved for this instrument.'),
             ),
           );
         }
@@ -1140,7 +863,7 @@ class BarRow extends ConsumerWidget {
     if (projectId == null) {
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
         const SnackBar(
-          content: Text('Select a project to browse Harmony saves.'),
+          content: Text('Select a project to browse its Library.'),
         ),
       );
       return;
@@ -1175,7 +898,7 @@ class BarRow extends ConsumerWidget {
               Padding(
                 padding: const EdgeInsets.all(20),
                 child: Text(
-                  'No ${instrument.name == 'piano' ? 'Piano' : 'Fretboard'} Harmony saves yet.',
+                  'No chords saved for ${instrument.name == 'piano' ? 'Piano' : 'Fretboard'} yet.',
                   style: TextStyle(
                     color: StudioPalette.of(context).textSecondary,
                   ),
@@ -1233,10 +956,12 @@ class BarRow extends ConsumerWidget {
       spanBars: block.spanBars,
       keyRoot: keyRoot,
       keyScaleName: keyScaleName,
-      existing: block,
+      // No `existing`: the sheet offers From Library only without one, and
+      // reads nothing else of a bar that has a chord.
       instanceIndex: instanceIndex,
       currentLyric: currentLyric,
       showLyrics: isPrimary,
+      onPickFromLibrary: () => _replaceChord(context, ref, block),
     );
     if (next == null) return;
     HapticFeedback.selectionClick();
@@ -1592,32 +1317,19 @@ class BarRow extends ConsumerWidget {
       )
       .id;
 
-  void _removeBlock(
-    BuildContext context,
-    SongwriterNotifier notifier,
-    SongBlock block,
-  ) {
+  void _removeBlock(BuildContext context, WidgetRef ref, SongBlock block) {
     HapticFeedback.lightImpact();
-    notifier.removeBlock(
-      sectionId: section.id,
-      laneId: lane.id,
-      blockId: block.id,
-    );
-    final revision = notifier.historyRevision;
-    showUndoSnack(
-      context,
-      'Block removed',
-      historyRevision: notifier.historyRevisionListenable,
-      expectedRevision: revision,
-      onUndo: () => notifier.undo(ifRevision: revision),
-    );
+    ref
+        .read(songwriterProvider.notifier)
+        .removeBlock(sectionId: section.id, laneId: lane.id, blockId: block.id);
+    showTrackUndoSnack(context, ref, 'Bar deleted');
   }
 
   /// Display name for a save block, resolved from the save system; falls back
-  /// to 'Save' when the referenced entry is missing.
+  /// to 'Voicing' when the referenced entry is missing.
   String _saveName(WidgetRef ref, SongBlock save) {
     return writerSaveEntryForBlock(ref.read(saveSystemProvider), save)?.name ??
-        'Save';
+        'Voicing';
   }
 
   SongLane? _saveLane(SongBlock save) => section.lanes
@@ -1695,14 +1407,14 @@ class BarRow extends ConsumerWidget {
         if (entry != null)
           BarAction(
             key: const Key('barActionRenameBlock'),
-            label: 'Rename',
-            icon: Icons.drive_file_rename_outline,
+            label: 'Rename saved idea…',
+            icon: Icons.edit_outlined,
             onTap: () => renameWriterBlockSave(context, ref, entry),
           ),
         if (entry != null && saveLane != null)
           BarAction(
             key: const Key('barActionMakeBlockUnique'),
-            label: 'Make Unique',
+            label: 'Make unique…',
             icon: Icons.copy_all_outlined,
             onTap: () => makeWriterBlockUnique(
               context,
@@ -1716,7 +1428,7 @@ class BarRow extends ConsumerWidget {
         if (save.saveId != null && entry == null)
           BarAction(
             key: const Key('barActionBrokenReference'),
-            label: 'Broken save reference',
+            label: 'Saved idea missing…',
             icon: Icons.link_off,
             onTap: () => showBrokenReferenceSheet(
               context,
@@ -1725,8 +1437,8 @@ class BarRow extends ConsumerWidget {
           ),
         BarAction(
           key: const Key('barActionRemoveSave'),
-          label: 'Remove save',
-          icon: Icons.bookmark_remove,
+          label: 'Delete voicing',
+          icon: Icons.delete_outline,
           destructive: true,
           onTap: () => _removeSave(context, ref, save),
         ),
@@ -1734,8 +1446,8 @@ class BarRow extends ConsumerWidget {
     );
   }
 
-  /// Removes a save block (its badge on a chord, or a standalone save cell)
-  /// from the save lane, with an undo affordance.
+  /// Deletes a voicing (its badge on a chord, or a cell of its own), with an
+  /// undo.
   void _removeSave(BuildContext context, WidgetRef ref, SongBlock save) {
     final notifier = ref.read(songwriterProvider.notifier);
     final saveLaneId = _saveLaneId(save);
@@ -1746,14 +1458,7 @@ class BarRow extends ConsumerWidget {
       laneId: saveLaneId,
       blockId: save.id,
     );
-    final revision = notifier.historyRevision;
-    showUndoSnack(
-      context,
-      'Save removed',
-      historyRevision: notifier.historyRevisionListenable,
-      expectedRevision: revision,
-      onUndo: () => notifier.undo(ifRevision: revision),
-    );
+    showTrackUndoSnack(context, ref, 'Voicing deleted');
   }
 }
 
@@ -1937,7 +1642,7 @@ class _BarCell extends StatelessWidget {
                     child: IconButton(
                       key: Key('saveBadge_${saveBlock!.id}_$instanceIndex'),
                       tooltip:
-                          'Open actions for ${saveName ?? 'attached save'}',
+                          'Open actions for ${saveName ?? 'attached voicing'}',
                       constraints: const BoxConstraints.tightFor(
                         width: 44,
                         height: 44,
@@ -2025,7 +1730,7 @@ class _BarCell extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 2),
             child: Text(
-              saveName ?? 'Save',
+              saveName ?? 'Voicing',
               textAlign: TextAlign.center,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,

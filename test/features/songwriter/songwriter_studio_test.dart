@@ -20,6 +20,8 @@ import 'package:muzician/store/songwriter_store.dart';
 import 'package:muzician/theme/studio_theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../support/writer_tracks.dart';
+
 class _StudioHost extends ConsumerWidget {
   const _StudioHost({required this.child, this.scale = 1});
   final Widget child;
@@ -100,21 +102,33 @@ void main() {
           reason: 'Populated Writer layout',
         );
         final sound = find.byKey(Key('harmonyGuitarSound_$laneId'));
-        await tester.ensureVisible(sound);
-        expect(tester.getSize(sound).height, greaterThanOrEqualTo(44));
-        expect(find.text('Sound: Clean'), findsOneWidget);
-        await tester.tap(sound);
-        await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull, reason: 'Sound menu layout');
-        await tester.tap(
-          find.widgetWithText(CheckedPopupMenuItem<GuitarTone>, 'Distorted'),
-        );
-        await tester.pumpAndSettle();
+        if (scale > 1) {
+          // No room for it beside the name: it is in the track's sheet.
+          expect(sound, findsNothing);
+          await openTrackSheet(tester, laneId);
+          await tapWriterKey(tester, 'trackSound_$laneId');
+          expect(tester.takeException(), isNull, reason: 'Sound sheet layout');
+          await tapWriterKey(tester, 'choice_Distorted guitar');
+        } else {
+          await tester.ensureVisible(sound);
+          expect(tester.getSize(sound).height, greaterThanOrEqualTo(44));
+          expect(find.text('Clean'), findsOneWidget);
+          await tester.tap(sound);
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull, reason: 'Sound menu layout');
+          await tester.tap(
+            find.widgetWithText(
+              CheckedPopupMenuItem<GuitarTone>,
+              'Distorted guitar',
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(find.text('Distorted'), findsOneWidget);
+        }
         expect(
           container.read(settingsProvider).guitarTone,
           GuitarTone.distorted,
         );
-        expect(find.text('Sound: Distorted'), findsOneWidget);
         expect(container.read(songwriterProvider), same(before));
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox.shrink());
@@ -241,15 +255,9 @@ void main() {
         expect(tester.getSize(cell).height, bar < 4 ? 64 : 44);
         expect(tester.getBottomRight(cell).dy, lessThan(size.height - 80));
       }
-      final source = find.byKey(Key('strumAnchor_${strumLane}_0'));
+      final rhythm = find.byKey(Key('sheetGuitarStrumLane_${strumLane}_0'));
       final lyrics = find.byKey(Key('sectionLyrics_${section.id}_0'));
-      expect(tester.getBottomRight(source).dy, lessThan(size.height - 80));
-      expect(
-        (tester.getCenter(source).dy -
-                tester.getCenter(find.text('Guitar Strum')).dy)
-            .abs(),
-        lessThan(2),
-      );
+      expect(tester.getBottomRight(rhythm).dy, lessThan(size.height - 80));
       expect(tester.getBottomRight(lyrics).dy, lessThan(size.height - 80));
       expect(tester.getSize(lyrics).height, greaterThanOrEqualTo(44));
       for (final control in [('barsPill', 'Bars'), ('repeatPill', 'Verses')]) {
@@ -512,7 +520,6 @@ void main() {
       expect(find.byKey(const Key('barActionLyrics')), findsOneWidget);
       for (final key in [
         'barActionVoicings',
-        'barActionReplaceChord',
         'barActionRenameBlock',
         'barActionCreateStandaloneSave',
         'barActionRemove',

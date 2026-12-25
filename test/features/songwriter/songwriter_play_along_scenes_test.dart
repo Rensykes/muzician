@@ -20,6 +20,8 @@ import 'package:muzician/utils/note_utils.dart' show NoteSpelling;
 import 'package:muzician/store/songwriter_practice_store.dart';
 import 'package:muzician/store/songwriter_store.dart';
 
+import '../../support/writer_tracks.dart';
+
 /// Lets a test put the transport anywhere without running the clock.
 class _FakeTransport extends SongwriterPlaybackNotifier {
   void put(SongwriterPlaybackState next) => state = next;
@@ -281,15 +283,10 @@ void main() {
       container.read(songwriterProvider).sections.single.lanes,
       hasLength(4),
     );
-    await tester.tap(find.byKey(const Key('melodyBlockActions_mb_0')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Sound & repeats'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('melodySound_lead_0')));
-    await tester.pumpAndSettle();
+    await tapWriterKey(tester, 'melodySound_lead_0');
     await tester.tap(find.text('Distorted guitar').last);
     await tester.pumpAndSettle();
-    expect(find.text('Sound: Distorted guitar').hitTestable(), findsOneWidget);
+    expect(find.text('Distorted').hitTestable(), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -332,7 +329,9 @@ void main() {
     final add = find.text('Add Harmony');
     expect(
       tester.getTopLeft(add).dy,
-      greaterThan(tester.getTopLeft(find.text('Piano Roll')).dy),
+      greaterThan(
+        tester.getTopLeft(find.byKey(const Key('trackName_lead_0'))).dy,
+      ),
     );
     await tester.ensureVisible(add);
     await tester.tap(add);

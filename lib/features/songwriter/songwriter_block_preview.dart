@@ -46,7 +46,7 @@ Future<void> renameWriterBlockSave(
   final name = await showWriterSaveNameDialog(
     context,
     initialName: entry.name,
-    title: 'Rename save',
+    title: 'Rename saved idea',
   );
   if (name == null || !context.mounted) return;
   if (!isValidSaveName(name)) {
@@ -56,7 +56,7 @@ Future<void> renameWriterBlockSave(
   if (!ref
       .read(songwriterProvider.notifier)
       .renameLinkedSave(saveId: entry.id, name: name)) {
-    _showWriterSaveFeedback(context, 'This Writer save could not be renamed.');
+    _showWriterSaveFeedback(context, 'This saved idea could not be renamed.');
   }
 }
 
@@ -101,7 +101,7 @@ Future<void> createStandaloneHarmonySaveFromBlock(
   final name = await showWriterSaveNameDialog(
     context,
     initialName: _copyName(entry.name),
-    title: 'Create standalone Save',
+    title: 'Save a copy to Library',
   );
   if (name == null || !context.mounted) return;
   if (!isValidSaveName(name)) {
@@ -117,69 +117,15 @@ Future<void> createStandaloneHarmonySaveFromBlock(
     _showWriterSaveFeedback(
       context,
       notifier.lastHarmonyMutationError ??
-          'Could not create a standalone Save.',
+          'Could not save a copy to the Library.',
     );
     return;
   }
   _showWriterSaveFeedback(
     context,
-    'Created standalone Save “$name”. Writer chords are unchanged.',
+    '“$name” is in the Library. Writer chords are unchanged.',
   );
 }
-
-Widget writerLinkedBlockActionsMenu(
-  BuildContext context,
-  WidgetRef ref, {
-  required SongSection section,
-  required SongLane lane,
-  required SongBlock block,
-  required SaveEntry entry,
-  VoidCallback? onDeleteLane,
-}) => Semantics(
-  label: 'Actions for ${entry.name}',
-  explicitChildNodes: true,
-  child: PopupMenuButton<String>(
-    key: Key('writerBlockActions_${block.id}'),
-    tooltip: 'Actions for ${entry.name}',
-    padding: EdgeInsets.zero,
-    constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-    iconSize: 16,
-    icon: Icon(
-      onDeleteLane == null ? Icons.more_vert : Icons.more_horiz,
-      color: StudioPalette.of(context).textPrimary,
-    ),
-    onSelected: (action) {
-      if (action == 'deleteLane') {
-        onDeleteLane?.call();
-      } else if (action == 'rename') {
-        renameWriterBlockSave(context, ref, entry);
-      } else if (action == 'unique') {
-        makeWriterBlockUnique(
-          context,
-          ref,
-          section: section,
-          lane: lane,
-          block: block,
-          entry: entry,
-        );
-      }
-    },
-    itemBuilder: (_) => [
-      PopupMenuItem(
-        key: Key('writerRename_${block.id}'),
-        value: 'rename',
-        child: const Text('Rename'),
-      ),
-      PopupMenuItem(
-        key: Key('writerMakeUnique_${block.id}'),
-        value: 'unique',
-        child: const Text('Make Unique'),
-      ),
-      if (onDeleteLane != null)
-        const PopupMenuItem(value: 'deleteLane', child: Text('Delete lane')),
-    ],
-  ),
-);
 
 Widget writerBrokenReferenceAction(
   BuildContext context, {
@@ -187,7 +133,7 @@ Widget writerBrokenReferenceAction(
   required VoidCallback onDelete,
 }) => IconButton(
   key: Key('writerBrokenReference_${block.id}'),
-  tooltip: 'Broken save reference',
+  tooltip: 'Its saved idea was deleted',
   visualDensity: VisualDensity.compact,
   padding: EdgeInsets.zero,
   constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
@@ -239,7 +185,7 @@ class _WriterSaveNameDialogState extends State<_WriterSaveNameDialog> {
       autofocus: true,
       maxLength: 80,
       style: TextStyle(color: StudioPalette.of(context).textPrimary),
-      decoration: const InputDecoration(labelText: 'Save name'),
+      decoration: const InputDecoration(labelText: 'Name'),
     ),
     actions: [
       MuzicianDialogButton(
@@ -298,7 +244,7 @@ void showBrokenReferenceSheet(
 }) {
   showWidgetSheet(
     context: context,
-    title: 'Broken Reference',
+    title: 'Saved idea missing',
     child: Builder(
       builder: (context) => Column(
         mainAxisSize: MainAxisSize.min,
@@ -306,7 +252,7 @@ void showBrokenReferenceSheet(
           Padding(
             padding: EdgeInsets.symmetric(vertical: 8),
             child: Text(
-              'This block references a deleted save.',
+              'The saved idea this block came from was deleted.',
               style: TextStyle(color: StudioPalette.of(context).textSecondary),
             ),
           ),

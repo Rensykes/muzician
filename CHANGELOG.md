@@ -54,6 +54,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Writer: **Play along** is a flat band with Now and Next tiles, the Roman numerals, a beat strip that follows the bar, a cue on the last beat before a change, four equal practice toggles and, full screen, a large Play/Stop button.
 - Fretboard: **By chord** and **From notes** list the most common shapes first: open chords, then the moveable barre shapes, then playable root-position shapes, and inversions and shapes needing more than four fingers last.
 - The Song workspace is gone. The Writer keeps the playback harness, the audio clip sink and the saves, and persisted Song data is discarded during hydration.
+- Writer: what a section plays is drawn as **tracks**, all with the same header: follow in Play along, name, sound, mute and **•••**. A chord track holds its rhythm and its voicings in one frame, and Mute silences them together. The mute icon can now be tapped.
+- Writer: a track's name or **•••** opens its sheet: **Follow**, **Mute** and **Mixer**, how it plays (sound, repeat, instrument, rhythm), its blocks, then **Rename…**, **Move up** / **Move down**, **Move to section…**, **Duplicate** and **Delete track**. Every kind of track has the same actions, and one that cannot run stays in place and says why.
+- Writer: strumming is the **rhythm** of a guitar chord track: **Add rhythm…** in the track's sheet starts one over the whole section, **Remove rhythm** goes back to one strike per bar. The **Source** menu is gone; a rhythm without chords stays visible, with **Plays…** to choose them.
+- Writer: melody, drum, rhythm and audio blocks share one sheet: **Edit**, **Play from here**, **Repeat / reuse…**, **Placement…** (previously **Adjust placement**), **Rename saved idea…**, **Make unique…** and **Delete block**. Free bars of a drum track can be tapped to add a pattern there.
+- Writer: deleting a track or a block happens at once, with **Undo**, instead of asking first. A chord track goes, and comes back, with its rhythm and voicings.
+- Writer: the **Mixer** lists tracks in the order of the section, each rhythm under its chords.
+- Writer: in a chord bar's sheet, **Add chord** and **Change chord** hold the choice **From library** (previously the separate **Add from library** and **Replace chord**); **Voicings**, **Save a copy to Library…**, **Rename saved idea…**, **Delete chord** and **Delete voicing** replace **Voicings & library**, **Create standalone Save**, **Rename** and **Remove save**.
 
 ### Fixed
 
@@ -77,6 +84,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Writer: duplicating a Harmony lane keeps the chords of its split bars, and also works on lanes from older projects.
 - Writer: a new Guitar Strum lane is assigned to the first free Fretboard Harmony lane, so it plays right away instead of staying silent.
 - Writer: adding a saved strum block to a section without a Guitar Strum lane no longer creates a silent lane: the new lane plays the first Fretboard Harmony lane, and if the section has none, a message says to add one.
+- Writer: deleting an audio clip with a long press now shows **Undo**; it used to remove the clip without a word.
+- Writer: in drum tracks with several blocks, each hit sits under the playhead when it sounds; the hits used to be drawn a little off the bars above.
+- Writer: moving a chord track to the top of its section no longer changes which chords its neighbours' voicings belong to.
 
 ## [2.0.0] - 2026-10-28
 
