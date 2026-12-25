@@ -245,15 +245,20 @@ class LibraryChip extends StatelessWidget {
     required this.label,
     required this.selected,
     required this.onTap,
+    this.color,
   });
 
   final String label;
   final bool selected;
   final VoidCallback onTap;
 
+  /// Marks the selected chip. The Library's own colour when null.
+  final Color? color;
+
   @override
   Widget build(BuildContext context) {
     final palette = StudioPalette.of(context);
+    final color = this.color ?? palette.emerald;
     return Semantics(
       button: true,
       selected: selected,
@@ -273,11 +278,11 @@ class LibraryChip extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
               decoration: BoxDecoration(
                 color: selected
-                    ? palette.emerald.withValues(alpha: .16)
+                    ? color.withValues(alpha: .16)
                     : Colors.transparent,
                 borderRadius: BorderRadius.circular(22),
                 border: Border.all(
-                  color: selected ? palette.emerald : palette.glassBorder,
+                  color: selected ? color : palette.glassBorder,
                 ),
               ),
               child: Center(
@@ -288,7 +293,7 @@ class LibraryChip extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    color: selected ? palette.emerald : palette.textSecondary,
+                    color: selected ? color : palette.textSecondary,
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
                   ),

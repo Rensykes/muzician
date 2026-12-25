@@ -199,12 +199,16 @@ void main() {
     await tester.pumpAndSettle();
     container.read(fretboardProvider.notifier).setTuning(TuningName.ebStandard);
     await tester.pumpAndSettle();
-    expect(find.byTooltip('D# Standard · Capo off'), findsOneWidget);
+    final setup = find.byKey(const Key('instrumentInspectorSetup'));
+    if (setup.evaluate().isNotEmpty) await tester.tap(setup);
+    await tester.pumpAndSettle();
+    expect(find.text('D# Standard'), findsWidgets);
     await container
         .read(settingsProvider.notifier)
         .setNoteSpelling(NoteSpelling.flats);
     await tester.pumpAndSettle();
-    expect(find.byTooltip('Eb Standard · Capo off'), findsOneWidget);
+    expect(find.text('D# Standard'), findsNothing);
+    expect(find.text('Eb Standard'), findsWidgets);
     expect(tester.takeException(), isNull);
   });
 }

@@ -8,17 +8,20 @@ The default is Standard tuning, 24 frets, capo off and Free input mode.
 ## Workspace
 
 Project context has its own row above the full Fretboard title. The **?** action
-opens shared help. Compact **Free/Chord** and **Full/Solo**
+(**Fretboard help**) opens shared help. Compact **Free/Chord** and **Full/Solo**
 menus sit together above the board, in every layout including short landscape.
-Each menu explains its choices and retains a minimum 44px touch target. Setup
-contains tuning and capo; its shortcut exposes tuning/capo in a tooltip.
+Each menu explains its choices and retains a minimum 44px touch target. Tuning
+and capo are in the **Setup** tab.
 
 One compact selection row below the instrument shows the detected
 chord or selected-note count with its notes, **Save idea** and **Add to
 Writer**. The row explains why Free or invalid shapes cannot enter Writer and
 preserves recognized versus exact-note handoff; tap the chord for the exact MIDI
 notes. Selection actions stay in this single location across Notes, Voicings
-and Setup, including when the inspector is collapsed.
+and Setup, including when the inspector is collapsed. **Save idea** asks for a
+name and a folder and saves there, without opening the Library. **Add to
+Writer** opens one sheet and leaves you on the Fretboard
+([songwriter.md](songwriter.md#fretboard-and-piano-handoff)).
 
 **Library** opens the project's saves: tap a card to hear it, then **Load** or
 **Add to Writer**; search by name, chord or note; the folder button organises
@@ -229,20 +232,25 @@ In the Library, **Add to Writer** explicitly links that existing save, from any
 folder of the project, to a selected Writer section and placement without
 moving or copying it; its ID and folder stay unchanged as it becomes a
 Harmony Save. Dump ideas stay in Dump. A fresh **Add to Writer**
-handoff creates a new named save after the destination is chosen. Harmony
+creates a new named save, on the next free bar unless you choose another. Harmony
 chord saves keep the symbolic Writer chord together with its native Fretboard
-realization. **Add exact notes as Harmony** accepts valid Chord selections
+realization. **Exact notes** accepts valid Chord selections
 even when the app recognizes no chord, preserving native positions and the
-chosen name for Harmony Library reuse. Unknown Harmony offers Change chord,
-Replace chord, and native editing; theory actions wait for a symbolic chord
+chosen name for Harmony Library reuse. Unknown Harmony offers **Change
+chord** and native editing; theory actions wait for a symbolic chord
 identity. Symbolic Harmony native edits must match its chord pitch classes
 and normalize the pending-chord label. Exact Harmony native edits preserve
 the name and update its notes without inventing a root or quality.
 
+Editing a Writer chord on the instrument shows a strip above it, **Editing Am7
+from Writer**, with **Update**, **Back to Writer** and **Stop editing** (✕).
+Going back never clears the selection, and changes not yet written stay with
+the strip. The Library offers the same update.
+
 If a linked Save is used by multiple Writer blocks, updating it offers
-**Update all placements** or **Create a unique instance**. The unique choice
-creates a standalone Save in the project and leaves Writer blocks unchanged.
-Use **Replace chord** on a Writer block to apply that Save to one placement,
+**Update all placements** or **Save a copy to Library…**, which saves the edit
+in the project and leaves Writer blocks unchanged.
+Use **Change chord** › **From library** on a Writer block to apply that Save to one placement,
 preserving its bar, duration, repeats, and lyrics. A Fretboard realization
 that does not fit the valid tuning, capo, and fret range produces an actionable
 settings error and does not change the chord or Save. Renaming a shared linked

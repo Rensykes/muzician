@@ -101,8 +101,8 @@ only at widths of at least 1100 logical pixels.
 
 Tapping a block opens its contextual sheet. Common play, chord-change, and
 verse-lyric actions appear first, with every applicable advanced action below:
-voicings/library, replacement, native instrument editing, rename, standalone
-Save, and removal. This reuses the existing editor flows rather than introducing
+voicings/library, replacement, native instrument editing, rename, a copy in the
+Library, and removal. This reuses the existing editor flows rather than introducing
 a second editor with separate musical state.
 
 Rhythm blocks use neutral strips with accented down/up previews. The rhythm
@@ -562,16 +562,16 @@ must have one valid position per string; a mode change does not remove
 duplicate-string notes automatically.
 
 Editing a shared Harmony save warns when it is linked in multiple places and
-offers **Update all placements** or **Create standalone Save**. Updating all
-changes the canonical save. Creating a standalone Save copies the complete
-composite to a manual Save in the project root and leaves Writer blocks and
+offers **Update all placements** or **Save a copy to Library…**. Updating all
+changes the canonical save. Saving a copy puts the complete
+composite in a manual Save in the project root and leaves Writer blocks and
 links untouched; use **Change chord** › **From library** in Writer to bind it
 to one placement. Replacement preserves that block's bar, duration, repeats, and local lyrics.
 Both a fresh instrument selection and a reused Harmony Save retain the lane's
 position and primary identity, preserving dependent Save and strum targets.
 An exact-note replacement validates the newly selected native notes, including
-their register, rather than the old realization. A failed handoff ends with
-feedback; the destination picker repeats only after **Choose another bar**.
+their register, rather than the old realization. A refused handoff says why in
+the sheet, which stays open.
 The bar sheet of a chord offers **Save a copy to Library…**; **Make unique…**
 keeps its detach behavior for other Writer block and Save-lane kinds.
 
@@ -933,15 +933,15 @@ Provider: `songwriterProvider` (`NotifierProvider<SongwriterNotifier, Songwriter
 | `addMelodyPattern` / `addGuitarStrumPattern`, their block adders and update methods | Create and edit named melody patterns and strum patterns. Melody `lengthTicks` is normalized to whole bars on save; placement validation uses the last-note bar for normalized melodies and the rounded-up stored length for legacy non-bar-aligned patterns until their next save. |
 | `setBlockPlacement(...)` | Move or resize while preserving pattern content; Melody validation also protects expanded repeat occupancy and existing repeat origins. |
 | `repeatMelodyBlock(...)` / `setMelodyLaneSound(...)` | Create a linked placement at a valid start / set an explicit sound for one Melody lane. |
-| `insertInstrumentSelectionAtBar(...)` | Adds a named, saved chord or exact Fretboard/Piano snapshot to a Writer lane after section/bar selection and a name prompt. |
+| `insertInstrumentSelectionAtBar(...)` | Adds a named, saved chord or exact Fretboard/Piano snapshot to a Writer lane at the place and under the name chosen in **Add to Writer**. |
 | `makeBlockUnique(...)` | Copy the canonical save and detach the selected placement; one Writer history step. |
 | `loadProject(project)` | Replace the active Writer session from a named Writer version, materializing its retained block content when shared saves have since changed. |
 
 Writer's **Add chord** action creates a named canonical Harmony save, using the
 chord symbol as its default name. Block actions can rename the save, replace a
 chord from the compatible Harmony library, or open its native Piano/Fretboard
-representation. A shared-save edit offers **Update all placements** or a
-standalone Save; the latter does not rebind blocks automatically.
+representation. A shared-save edit offers **Update all placements** or **Save a
+copy to Library…**; the latter does not rebind blocks automatically.
 
 The notifier no longer exposes a public `hydrate()`. Instead, `build()` listens
 to `saveSystemProvider.selectedProjectId` changes. When the project changes the
@@ -1024,12 +1024,14 @@ The Writer save panel has two views:
   A same-project Writer-native save can be placed with **Add to Writer**,
   restoring its pattern or clip
   and seeding local lyrics. Reusing a save in another section adds a link to
-  the same canonical save. The destination picker asks for a section, one of
-  that section's matching lanes, and a bar; when the section has no matching
-  lane, Writer creates one. Guitar-strum placements keep the selected lane's
-  harmony anchor. An invalid start bar shows an inline error and keeps the
-  entered value available for correction. A Writer block save is not offered
-  as a whole-project load.
+  the same canonical save. The destination is the **Add to Writer** sheet of
+  the instruments: a section or a new one, one of its matching tracks, and a
+  bar, starting from the first free one; when the section has no matching
+  track, Writer creates one. A section block never replaces another: a taken
+  bar says what it holds. Guitar-strum placements keep the selected track's
+  harmony anchor, and a section without guitar chords says before confirming
+  that the rhythm would have nothing to play. A Writer block save is not
+  offered as a whole-project load.
 
 The panel is scoped to the selected project's folder, keeping both views inside
 the project subtree. If a Writer version records different tempo, meter, or key,
@@ -1057,7 +1059,7 @@ project-key picker; setting, changing, or clearing tonic and scale/mode asks
 for confirmation before updating the project. Fretboard and Piano use the
 same confirmed project-key workflow. Cancel leaves the project unchanged,
 and a dialog opened for another project cannot update the current one.
-Instrument handoff asks the user to select a real project if
+Instrument handoff asks for a real project inside its own sheet if
 there is no project selected or Dump is active.
 
 `projectConfigSyncProvider` (`lib/store/project_config_sync.dart`) pushes the
@@ -1076,28 +1078,57 @@ Library-match scope is `getSavesInSubtree(folders, saves, selectedProjectId)`.
 
 ## Fretboard and Piano handoff
 
-In either instrument's detection panel, choose **Add to Writer**, select a
-detected chord or **Add exact notes as Harmony**, then choose a section and bar.
-Writer prompts for an editable save name before committing; the chord symbol is
-the default for a chord. A detected chord keeps its symbol, root, quality, and
-selected pitch names. An exact selection keeps the full instrument snapshot.
-Exact Piano and valid Fretboard Chord selections need no recognized chord:
-they retain their chosen name, native notes, and nullable symbolic identity,
-and appear in the Harmony Library; **Change chord** replaces them.
-Free Fretboard selections remain savable and consultable outside Writer.
-If the active project changes while the picker is open, Writer cancels the
-transfer and explains why. Occupied bars are labeled for assistive technology
-and offer replace-with-confirmation, choose-another-bar, or cancel.
-Occupied bars include expanded lane repeats. Replacing one of those copies
-updates the source block in place, preserving its ID, start, span, and repeat
-offsets so every copy receives the new chord or snapshot together.
+**Add to Writer** on either instrument opens one sheet
+(`lib/features/songwriter/add_to_writer_sheet.dart`) with everything already
+filled in, so a recognized chord takes two taps:
 
-If no project is selected, the existing project picker opens before placement;
-dismissing it leaves the instrument selection and Writer unchanged. If the
-project has no Writer section, Writer offers to create its default eight-bar
-section. The blank Writer state also has a visible **Start an 8-bar section**
-action. A separately saved Fretboard/Piano idea can be linked from the Library
-with **Add to Writer**; a fresh instrument selection creates a new save.
+- **What**: the recognized chords, best first, and **Exact notes**. A detected
+  chord keeps its symbol, root, quality and pitch names; Writer picks its
+  voicing. **Exact notes** keeps the full instrument snapshot and the chosen
+  name, needs no recognized chord, has no symbolic identity and appears in the
+  Harmony Library; **Change chord** replaces it.
+- **Where**: the section and the chord track, both as menus (a single matching
+  track is only named; a missing one is announced and made), then the bars.
+  A bar that is taken shows what it holds, repeats included. The sheet proposes
+  the first free bar from the last idea added this session
+  (`writerHandoffTargetProvider`), going round to the start of the section and
+  on to the other sections, so consecutive ideas fill consecutive bars.
+  **New 8-bar section** is one of the choices, and the only one in an empty
+  song.
+- **Name**: the name of the new save. It follows **What** until edited.
+
+A taken bar is replaced only from its own button: choosing it turns **Add to
+bar 4** into **Replace bar 4** (or **Replace bars 3–4**) and the sheet says what
+goes away, and when a repeated chord changes in every copy. Replacing updates
+the source block in place, preserving its ID, start, span, and repeat offsets.
+A bar split between several chords asks for **Merge bar** in Writer first; a
+Harmony Save from the Library can replace it directly.
+
+After an addition the user stays on the instrument. A notice names the place
+(**Added Am7 · Part 1, bar 4**) and offers **Open Writer** for a few seconds;
+the selection survives the round trip.
+
+The sheet stays open and says why when nothing can be added: the selection or
+the save changed meanwhile, or another project became active. Without a real
+project it offers **Choose project…** in place; a Writer song that has no
+project yet is kept first (`ensureWriterProject`). Dismissing it changes
+nothing. Free Fretboard selections remain savable and consultable outside
+Writer. A saved Fretboard/Piano idea can be linked from the Library with **Add
+to Writer**, through the same sheet without a name; a fresh selection creates a
+new save. The blank Writer state also has a visible **Start an 8-bar section**
+action.
+
+**Edit in Fretboard** / **Edit in Piano** on a Writer chord opens it with a
+strip above the instrument, **Editing Am7 from Writer**
+(`lib/features/instrument_shared/linked_edit.dart`):
+
+- **Update** writes the shape back. Notes of another chord are refused and
+  stay on the instrument; put them in the song with **Add to Writer**.
+- **Back to Writer** only changes workspace. Changes not written yet stay on
+  the instrument, with the strip, and a notice says so.
+- **Stop editing** (✕) leaves the edit and keeps the notes.
+
+The Library of that instrument offers the same update.
 
 Section Bars and Repeat use plain text disclosures with 44-pixel targets; both open the existing steppers. Mixer shows its label, or an icon with a tooltip below 360 pixels. Chord-cell boundaries remain visible because they represent musical placement.
 

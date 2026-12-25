@@ -12,6 +12,7 @@ import 'package:muzician/features/songwriter/songwriter_save_panel.dart';
 import 'package:muzician/features/_mockup_shell.dart';
 
 import '../../support/library_actions.dart';
+import '../../support/studio_host.dart';
 
 const _testStrumPattern = GuitarStrumPattern(
   id: 'test-strum-pattern',
@@ -22,6 +23,14 @@ const _testStrumPattern = GuitarStrumPattern(
 const _testStrumSnapshot = WriterBlockSnapshot(
   laneKind: SongLaneKind.guitarStrum,
   guitarStrumPattern: _testStrumPattern,
+);
+
+const _confirmKey = Key('confirmWriterImportName');
+
+/// An entry of an open menu, by the start of its label.
+Finder _choice(String label) => find.ancestor(
+  of: find.textContaining(label),
+  matching: find.byType(CheckedPopupMenuItem<String>),
 );
 
 void main() {
@@ -255,12 +264,11 @@ void main() {
     await tester.ensureVisible(find.byKey(const Key('useWriterSaveButton')));
     await tester.tap(find.byKey(const Key('useWriterSaveButton')));
     await tester.pumpAndSettle();
-    expect(
-      find.byKey(const Key('writerSaveDestinationSection')),
-      findsOneWidget,
-    );
-    expect(find.text('New Guitar strum track will be created'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('confirmUseWriterSave')));
+    expect(find.byKey(const Key('writerHandoffSection')), findsOneWidget);
+    expect(find.text('New Rhythm track'), findsOneWidget);
+    // The block keeps its own name.
+    expect(find.byKey(const Key('writerImportNameField')), findsNothing);
+    await tester.tap(find.byKey(_confirmKey));
     await tester.pumpAndSettle();
 
     final section = container
@@ -328,11 +336,23 @@ void main() {
     await tester.ensureVisible(find.byKey(const Key('useWriterSaveButton')));
     await tester.tap(find.byKey(const Key('useWriterSaveButton')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('confirmUseWriterSave')));
-    await tester.pumpAndSettle();
 
-    expect(find.textContaining('Fretboard Harmony lane'), findsOneWidget);
-    expect(find.text('Added Free strum to Writer.'), findsNothing);
+    // Said before confirming, for this section and for a new one.
+    const reason = 'no guitar chords for the rhythm to play';
+    expect(find.textContaining(reason), findsOneWidget);
+    expect(
+      tester.widget<FilledButton>(find.byKey(_confirmKey)).onPressed,
+      isNull,
+    );
+    await tester.tap(find.byKey(const Key('writerHandoffSection')));
+    await tester.pumpAndSettle();
+    await tester.tap(_choice('New 8-bar section'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining(reason), findsOneWidget);
+    expect(
+      tester.widget<FilledButton>(find.byKey(_confirmKey)).onPressed,
+      isNull,
+    );
     expect(
       container
           .read(songwriterProvider)
@@ -378,75 +398,61 @@ void main() {
     );
   });
 
-  testWidgets(
-    'invalid Writer destination bars show inline feedback and keep the value',
-    (tester) async {
-      const barFieldKey = Key('writerSaveDestinationBar');
-      const confirmKey = Key('confirmUseWriterSave');
-      for (final size in [const Size(390, 844), const Size(1180, 820)]) {
-        tester.view.physicalSize = size;
-        tester.view.devicePixelRatio = 1;
-        final fixture = _writerUseFixture();
-        addTearDown(fixture.container.dispose);
-
-        await tester.pumpWidget(
-          UncontrolledProviderScope(
-            container: fixture.container,
-            child: const MaterialApp(
-              home: Scaffold(body: SongwriterSavePanel()),
-            ),
-          ),
-        );
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Section blocks'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Free strum'));
-        await tester.pumpAndSettle();
+  testWidgets('a section block never takes the bar of another one', (
+    tester,
+  ) async {
+    for (final size in [const Size(390, 844), const Size(1180, 820)]) {
+      useWindow(tester, size);
+      final fixture = _writerUseFixture();
+      addTearDown(fixture.container.dispose);
+      await pumpStudio(
+        tester,
+        fixture.container,
+        child: const SongwriterSavePanel(),
+      );
+      await tester.tap(find.text('Section blocks'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Free strum'));
+      await tester.pumpAndSettle();
+      Future<void> open() async {
         await tester.ensureVisible(
           find.byKey(const Key('useWriterSaveButton')),
         );
         await tester.tap(find.byKey(const Key('useWriterSaveButton')));
         await tester.pumpAndSettle();
-
-        for (final invalidBar in ['0', '5']) {
-          await tester.enterText(find.byKey(barFieldKey), invalidBar);
-          await tester.tap(find.byKey(confirmKey));
-          await tester.pumpAndSettle();
-
-          expect(
-            tester.state<FormFieldState<String>>(find.byKey(barFieldKey)).value,
-            invalidBar,
-          );
-          expect(find.text('Enter a bar from 1 to 4.'), findsOneWidget);
-          expect(
-            fixture.container
-                .read(songwriterProvider)
-                .sections
-                .expand((section) => section.lanes)
-                .expand((lane) => lane.blocks),
-            isEmpty,
-          );
-        }
-
-        await tester.enterText(find.byKey(barFieldKey), '2');
-        await tester.pumpAndSettle();
-        expect(find.text('Enter a bar from 1 to 4.'), findsNothing);
-        await tester.tap(find.byKey(confirmKey));
-        await tester.pumpAndSettle();
-
-        final blocks = fixture.container
-            .read(songwriterProvider)
-            .sections
-            .expand((section) => section.lanes)
-            .expand((lane) => lane.blocks);
-        expect(blocks.single.startBar, 1);
-        expect(tester.takeException(), isNull);
-        await tester.pumpWidget(const SizedBox.shrink());
       }
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-    },
-  );
+
+      Finder bar(int index) =>
+          find.byKey(Key('writerHandoffBar_${fixture.verseSectionId}_$index'));
+      await open();
+      await tester.tap(bar(1));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(_confirmKey));
+      await tester.pumpAndSettle();
+      expect(find.text('Added Free strum · Verse, bar 2'), findsOneWidget);
+      // The notice covers the button until it goes.
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+
+      await open();
+      expect(find.text('Add to bar 3'), findsOneWidget);
+      await tester.tap(bar(1));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Choose a free bar.'), findsOneWidget);
+      expect(
+        tester.widget<FilledButton>(find.byKey(_confirmKey)).onPressed,
+        isNull,
+      );
+      final blocks = fixture.container
+          .read(songwriterProvider)
+          .sections
+          .expand((section) => section.lanes)
+          .expand((lane) => lane.blocks);
+      expect(blocks.single.startBar, 1);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    }
+  });
 
   testWidgets(
     'a section Writer save can be reused in another section with one canonical save',
@@ -476,14 +482,12 @@ void main() {
         await tester.tap(find.byKey(const Key('useWriterSaveButton')));
         await tester.pumpAndSettle();
 
-        final sectionField = find.byKey(
-          const Key('writerSaveDestinationSection'),
-        );
+        final sectionField = find.byKey(const Key('writerHandoffSection'));
         await tester.tap(sectionField);
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Chorus').last);
+        await tester.tap(_choice('Chorus'));
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const Key('confirmUseWriterSave')));
+        await tester.tap(find.byKey(_confirmKey));
         await tester.pumpAndSettle();
 
         final writer = fixture.container.read(songwriterProvider);
@@ -561,15 +565,11 @@ void main() {
         await tester.tap(find.byKey(const Key('useWriterSaveButton')));
         await tester.pumpAndSettle();
 
-        await tester.tap(
-          find.byKey(
-            ValueKey('writerSaveDestinationLane_${fixture.sectionId}'),
-          ),
-        );
+        await tester.tap(find.byKey(const Key('writerHandoffTrack')));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Secondary strum (track 2)'));
+        await tester.tap(_choice('Secondary strum'));
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const Key('confirmUseWriterSave')));
+        await tester.tap(find.byKey(_confirmKey));
         await tester.pumpAndSettle();
 
         final section = fixture.container
@@ -617,40 +617,25 @@ void main() {
         await tester.tap(find.byKey(const Key('useWriterSaveButton')));
         await tester.pumpAndSettle();
 
-        final verseLaneField = find.byKey(
-          ValueKey('writerSaveDestinationLane_${fixture.verseSectionId}'),
-        );
-        await tester.tap(verseLaneField);
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Verse overlay (track 2)'));
-        await tester.pumpAndSettle();
+        final sectionField = find.byKey(const Key('writerHandoffSection'));
+        final track = find.byKey(const Key('writerHandoffTrack'));
+        Future<void> choose(Finder field, String label) async {
+          await tester.tap(field);
+          await tester.pumpAndSettle();
+          await tester.tap(_choice(label));
+          await tester.pumpAndSettle();
+        }
 
-        final sectionField = find.byKey(
-          const Key('writerSaveDestinationSection'),
-        );
-        await tester.tap(sectionField);
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Chorus').last);
-        await tester.pumpAndSettle();
-        expect(find.text('Chorus lead (track 1)'), findsOneWidget);
-        expect(
-          find.byKey(
-            ValueKey('writerSaveDestinationLane_${fixture.chorusSectionId}'),
-          ),
-          findsOneWidget,
-        );
-
-        await tester.tap(sectionField);
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Verse').last);
-        await tester.pumpAndSettle();
-        expect(find.text('Verse primary (track 1)'), findsOneWidget);
-
-        await tester.tap(verseLaneField);
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Verse overlay (track 2)'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const Key('confirmUseWriterSave')));
+        await choose(track, 'Verse overlay');
+        expect(find.textContaining('Verse overlay'), findsOneWidget);
+        await choose(sectionField, 'Chorus');
+        // The only track of its kind is stated, not offered.
+        expect(find.textContaining('Chorus lead'), findsOneWidget);
+        expect(track, findsNothing);
+        await choose(sectionField, 'Verse');
+        expect(find.textContaining('Verse primary'), findsOneWidget);
+        await choose(track, 'Verse overlay');
+        await tester.tap(find.byKey(_confirmKey));
         await tester.pumpAndSettle();
 
         final verse = fixture.container

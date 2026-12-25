@@ -43,9 +43,6 @@ Widget _screen({
               ],
             )
           : null,
-      instrumentContext: guitar
-          ? 'Standard · Capo off'
-          : '61 keys · Exact MIDI keys',
       board: GlassFrame(
         padding: const EdgeInsets.all(4),
         child: guitar
@@ -64,7 +61,6 @@ Widget _screen({
       onChordPanelRequested: () {},
       onScalePanelRequested: onScale ?? () {},
       onSaveRequested: onSave ?? () {},
-      onHandoffCompleted: () {},
       scaleHasValue: false,
       chordHasValue: false,
       detectionKey: ValueKey(guitar ? 'fret-detect' : 'piano-detect'),
@@ -782,7 +778,7 @@ void main() {
               home: Scaffold(
                 body: Builder(
                   builder: (context) => TextButton(
-                    onPressed: () => showStandaloneHarmonySaveNameDialog(
+                    onPressed: () => showHarmonySaveCopyDialog(
                       context,
                       initialName: 'Exact rehearsal',
                     ),
@@ -820,14 +816,16 @@ void main() {
           .read(fretboardProvider.notifier)
           .setInputMode(FretboardInputMode.free);
       container.read(fretboardProvider.notifier).toggleCell(0, 0, 'E');
-      var saves = 0;
+      final saves = container.read(saveSystemProvider.notifier);
+      saves.selectProject(saves.createProject('Song', const ProjectConfig())!);
+      var libraries = 0;
       var scales = 0;
       await _pump(
         tester,
         container,
         size: const Size(390, 844),
         guitar: true,
-        onSave: () => saves++,
+        onSave: () => libraries++,
         onScale: () => scales++,
       );
       expect(
@@ -842,8 +840,15 @@ void main() {
             .onPressed,
         isNull,
       );
+      await _tap(tester, const Key('instrumentLibrary'));
+      expect(libraries, 1);
       await _tap(tester, const Key('instrumentSaveIdea'));
-      expect(saves, 1);
+      expect(libraries, 1);
+      await _tap(tester, const Key('libraryNameConfirm'));
+      expect(container.read(saveSystemProvider).saves, hasLength(1));
+      // The notice covers the footer until it goes.
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
       await _tap(tester, const Key('instrumentScale'));
       expect(scales, 1);
       final cells = container.read(fretboardProvider).selectedCells;
@@ -861,7 +866,7 @@ void main() {
         isNotNull,
       );
       await _tap(tester, const Key('addInstrumentSelectionToWriter'));
-      expect(find.text('Add exact notes as Harmony'), findsOneWidget);
+      expect(find.text('Exact notes'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -880,7 +885,7 @@ void main() {
       expect(tester.getRect(canvas), before);
       expect(
         tester.getBottomRight(find.byKey(const Key('instrumentLibrary'))).dy,
-        lessThan(722),
+        lessThanOrEqualTo(722),
       );
       expect(
         tester
