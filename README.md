@@ -65,6 +65,7 @@ lib/
     hum_pcm_framer.dart       ← Pure PCM16 → PitchFrame windowing (no microphone needed to test)
     timbre_synth.dart         ← Organ / synth lead / bell sample renderers
   ui/
+    action_sheet.dart         ← The sheet for the actions of an object
     library_sheet.dart        ← Sheet and header every Library opens in
     save_browser_panel.dart   ← The Library: search, cards by folder, details, Organise
     core/                     ← Shared dialogs and info panels
@@ -74,6 +75,7 @@ lib/
     piano_roll/               ← Note editor and hum-to-MIDI
     songwriter/               ← Section, chord, lyric, melody, drum, strum, and audio writing
     save_system/              ← Save system barrel export
+    settings/                 ← Settings screen
 docs/
   fretboard.md
   piano.md

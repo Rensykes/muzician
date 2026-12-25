@@ -132,6 +132,28 @@ melody name and canvas locally. **Save** or **Update** commits the pattern;
 The mixer uses compact lane rows separated by dividers, with volume, pan,
 rename, and mute controls, rather than a bordered card around each lane.
 
+### Where the screen's code lives (`lib/features/songwriter/`)
+
+| File | Holds |
+|---|---|
+| `songwriter_screen_sheet.dart` | The screen: save and import flows, tour, the list of sections, **Add section**, the empty states |
+| `songwriter_header.dart` | Title row, transport, tempo and project-key dialogs |
+| `songwriter_menu.dart` | The Writer menu |
+| `songwriter_section_heading.dart` | A section's name, length, repeats, **Mixer** and menu |
+| `songwriter_section_instance.dart` | One pass of a section: its ruler, its lanes in order, voicings whose Harmony lane is gone |
+| `songwriter_add_lane.dart` | The foot of a section (`SectionFooter`), the lane choices and what each one creates |
+| `songwriter_section_lyrics.dart` | A verse's free text and a bar's verse lyric |
+| `songwriter_lane_header.dart` | What lane rows share: the track frame and the Play along follow button |
+| `songwriter_harmony_lane_row.dart` | A Harmony lane: header, bars, chord and save cells, split and preview |
+| `songwriter_pattern_lane_row.dart` | A Melody or Guitar Strum lane, with its placement dialog |
+| `songwriter_drum_lane_row.dart`, `songwriter_audio_lane_row.dart` | A Drum lane, an Audio lane |
+| `songwriter_bar_actions.dart` | A bar's action sheet and the split picker |
+
+A bar's action sheet is drawn by `showActionSheet` in `lib/ui/action_sheet.dart`,
+the shared sheet for the actions of any object; its rules are in `DESIGN.md`
+§ Shared workspace structure. To open another workspace from anywhere, call
+`open` on `workspaceNavigationProvider` (`lib/store/workspace_navigation_store.dart`).
+
 ---
 
 ## Data Model (`lib/models/songwriter.dart`)
@@ -906,7 +928,7 @@ history Undo command and close if a later edit changes the history revision.
 
 ## Scale degrees on bar cells
 
-Both bar-cell kinds in the sheet grid (`songwriter_screen_sheet.dart`) show a
+Both bar-cell kinds in the sheet grid (`songwriter_harmony_lane_row.dart`) show a
 Roman numeral under their label when the chord is diatonic to the project key:
 
 - **Harmony cells** render `block.chordSymbol` + `block.romanNumeral` (computed
