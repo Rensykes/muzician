@@ -4,7 +4,7 @@ library;
 import 'package:material_ui/material_ui.dart';
 
 import '../../theme/studio_theme.dart';
-import '../_mockup_shell.dart';
+import '../../ui/action_sheet.dart';
 
 /// One row in the unified bar action sheet. [onTap] runs after the sheet has
 /// closed.
@@ -53,77 +53,44 @@ Future<void> showBarActionSheet({
   required List<BarAction> actions,
   List<BarChordLinks> chords = const [],
 }) {
-  return showWidgetSheet(
+  // Hosts without a Studio theme keep every action in the list.
+  final common = StudioPalette.of(context).isStudio
+      ? actions
+            .where(
+              (a) => const [
+                'barActionPlayFromHere',
+                'barActionPreviewChord',
+                'barActionChangeChord',
+                'barActionSplitBar',
+                'barActionLyrics',
+                'barActionAddChord',
+              ].any((key) => a.key == Key(key)),
+            )
+            .toList()
+      : <BarAction>[];
+  SheetAction row(BarAction action) => SheetAction(
+    key: action.key,
+    label: action.label,
+    icon: action.icon,
+    destructive: action.destructive,
+    onTap: action.onTap,
+  );
+  return showActionSheet(
     context: context,
     title: title,
-    child: Builder(
-      builder: (context) {
-        final palette = StudioPalette.of(context);
-        final common = palette.isStudio
-            ? actions
-                  .where(
-                    (a) => const [
-                      'barActionPlayFromHere',
-                      'barActionPreviewChord',
-                      'barActionChangeChord',
-                      'barActionSplitBar',
-                      'barActionLyrics',
-                      'barActionAddChord',
-                    ].any((key) => a.key == Key(key)),
-                  )
-                  .toList()
-            : <BarAction>[];
-        void run(BarAction action) {
-          Navigator.of(context).pop();
-          action.onTap();
-        }
-
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (common.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 4,
-                  children: [
-                    for (final action in common)
-                      OutlinedButton.icon(
-                        key: action.key,
-                        onPressed: () => run(action),
-                        icon: Icon(action.icon, size: 18),
-                        label: Text(action.label),
-                      ),
-                  ],
-                ),
-              ),
-            if (chords.isNotEmpty)
-              _BarChordLinksGroup(chords: chords, onRun: run),
-            for (final action in actions.where(
-              (action) => !common.contains(action),
-            ))
-              ListTile(
-                key: action.key,
-                leading: Icon(
-                  action.icon,
-                  color: action.destructive ? palette.red : palette.textPrimary,
-                ),
-                title: Text(
-                  action.label,
-                  style: TextStyle(
-                    color: action.destructive
-                        ? palette.red
-                        : palette.textPrimary,
-                  ),
-                ),
-                onTap: () => run(action),
-              ),
-          ],
-        );
-      },
-    ),
+    primary: common.map(row).toList(),
+    detail: chords.isEmpty
+        ? null
+        : (run) => _BarChordLinksGroup(
+            chords: chords,
+            onRun: (action) => run(action.onTap),
+          ),
+    groups: [
+      SheetActionGroup([
+        for (final action in actions)
+          if (!common.contains(action)) row(action),
+      ]),
+    ],
   );
 }
 
