@@ -93,7 +93,7 @@ void _addShake(
 /// Lets the sheet's real package_info capture finish outside fake-async.
 Future<void> _settleDiagnostics(WidgetTester tester) async {
   await tester.runAsync(
-    () => Future<void>.delayed(const Duration(milliseconds: 20)),
+    () => Future<void>.delayed(const Duration(milliseconds: 400)),
   );
   await tester.pumpAndSettle();
 }
