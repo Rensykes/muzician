@@ -807,25 +807,6 @@ class SaveSystemNotifier extends Notifier<SaveSystemState> {
     return true;
   }
 
-  bool deleteSave(String id) {
-    lastMutationError = null;
-    final entry = state.saves.where((save) => save.id == id).firstOrNull;
-    if (entry == null) return false;
-    if (state.writerLinks.any((link) => link.saveId == id) ||
-        isWriterManagedFolderOrDescendant(state.folders, entry.folderId)) {
-      lastMutationError =
-          'Remove linked Writer blocks before deleting this save.';
-      return false;
-    }
-    final nextSaves = state.saves.where((s) => s.id != id).toList();
-    final nextSession = state.activeSession?.saveId == id
-        ? null
-        : state.activeSession;
-    state = state.copyWith(saves: nextSaves, activeSession: () => nextSession);
-    _persist();
-    return true;
-  }
-
   /// Deletes every save in [ids], or none when one of them is still in Writer.
   bool deleteSaves(Iterable<String> ids) {
     lastMutationError = null;
@@ -929,46 +910,6 @@ class SaveSystemNotifier extends Notifier<SaveSystemState> {
     return true;
   }
 
-  void moveSaveUp(String id) {
-    final save = state.saves.where((s) => s.id == id).firstOrNull;
-    if (save == null) return;
-    if (isWriterManagedFolderOrDescendant(state.folders, save.folderId)) return;
-    final siblings = getSavesInFolder(state.saves, save.folderId);
-    final idx = siblings.indexWhere((s) => s.id == id);
-    if (idx <= 0) return;
-    final updated = List<SaveEntry>.of(siblings);
-    final prev = updated[idx - 1];
-    updated[idx - 1] = updated[idx].copyWith(order: idx - 1);
-    updated[idx] = prev.copyWith(order: idx);
-    state = state.copyWith(
-      saves: [
-        ...state.saves.where((s) => s.folderId != save.folderId),
-        ...updated,
-      ],
-    );
-    _persist();
-  }
-
-  void moveSaveDown(String id) {
-    final save = state.saves.where((s) => s.id == id).firstOrNull;
-    if (save == null) return;
-    if (isWriterManagedFolderOrDescendant(state.folders, save.folderId)) return;
-    final siblings = getSavesInFolder(state.saves, save.folderId);
-    final idx = siblings.indexWhere((s) => s.id == id);
-    if (idx >= siblings.length - 1) return;
-    final updated = List<SaveEntry>.of(siblings);
-    final next = updated[idx + 1];
-    updated[idx + 1] = updated[idx].copyWith(order: idx + 1);
-    updated[idx] = next.copyWith(order: idx);
-    state = state.copyWith(
-      saves: [
-        ...state.saves.where((s) => s.folderId != save.folderId),
-        ...updated,
-      ],
-    );
-    _persist();
-  }
-
   void moveFolderUp(String id) {
     final folder = state.folders.where((f) => f.id == id).firstOrNull;
     if (folder == null) return;
@@ -1039,16 +980,6 @@ class SaveSystemNotifier extends Notifier<SaveSystemState> {
       activeSession: () =>
           ActiveSession(saveId: saveId, folderId: entry.folderId),
     );
-  }
-
-  void navigatePrev(void Function(InstrumentSnapshot) apply) {
-    final adj = getAdjacentSaves(state.saves, state.activeSession);
-    if (adj.prev != null) loadSave(adj.prev!, apply);
-  }
-
-  void navigateNext(void Function(InstrumentSnapshot) apply) {
-    final adj = getAdjacentSaves(state.saves, state.activeSession);
-    if (adj.next != null) loadSave(adj.next!, apply);
   }
 }
 

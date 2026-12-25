@@ -219,8 +219,6 @@ Storage keys: `saveSystemStorageKey` (`@muzician/save-system/v3`), `legacySaveSy
 | `getSavesInFolder(saves, folderId)` | All `SaveEntry`s in a folder (sorted) |
 | `getChildFolders(folders, parentId)` | Direct child folders of a node (sorted) |
 | `getDescendantFolderIds(folders, folderId)` | All descendant IDs (for safe delete) |
-| `buildFolderBreadcrumb(folders, folderId)` | Breadcrumb list for navigation UI |
-| `getAdjacentSaves(saves, session)` | Previous/next save IDs around the active session |
 | `serialiseState({folders, saves, selectedProjectId})` | Encode full state to JSON string |
 | `deserialiseState(raw)` | Parse JSON → `({folders, saves, selectedProjectId})?` |
 | `getProjectFolders(folders)` | Top-level project folders (sorted) |
@@ -259,15 +257,13 @@ Provider: `saveSystemProvider` (Riverpod `NotifierProvider<SaveSystemNotifier, S
 | `saveSnapshot(name, folderId, snapshot)` | Create a new save entry in the given folder |
 | `updateSnapshot(id, snapshot)` | Overwrite the snapshot of an existing save |
 | `renameSave(id, name)` | Rename a save entry |
-| `deleteSave(id)` | Remove a save entry |
+| `deleteSaves(ids)` | Remove several saves, or none when one is still used in Writer |
+| `moveSaves(ids, folderId)` | File several saves at the end of a folder, or none of them |
+| `reorderSave(id, {beforeId})` | Put a save right before another one in its folder, or last |
 | `buildWriterStructure(projectId, next)` | Validate and prepare the Save System side of a Writer reconciliation without changing state or writing storage |
 | `commitWriterStructure(projectId, next, {persist = true})` | Validate and publish the candidate Writer structure; set `persist: false` when the shared Writer transaction queue owns the write |
-| `moveSaveUp(id)` | Swap save order with the sibling above it |
-| `moveSaveDown(id)` | Swap save order with the sibling below it |
 | `setActiveSession(session)` | Set the navigation active session |
 | `loadSave(saveId, apply)` | Load a save's snapshot into an instrument via callback |
-| `navigatePrev(apply)` | Load the previous save in the current folder |
-| `navigateNext(apply)` | Load the next save in the current folder |
 
 ### Writer links and removal safeguards
 
