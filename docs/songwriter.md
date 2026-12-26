@@ -348,7 +348,8 @@ after its track name; channel 10 becomes one Drum lane, GM notes mapped to the
 8 Writer drum lanes (35/36 kick, 37/38/40 snare, 39 clap, 42/44 closed hat, 46
 open hat, 41/43/45 low tom, 47/48/50 high tom, 49/57 crash); the first GM
 program of a channel picks the lane sound (24–28 and 31 clean guitar, 29–30
-distorted guitar, otherwise piano); the first channel volume (CC7) above 0 and
+distorted guitar, 32–39, the basses, clean guitar, otherwise piano) and stays on
+the lane as `sourceProgram`; the first channel volume (CC7) above 0 and
 the first pan (CC10) set the lane's volume and pan (a CC7 of 0 is skipped so a
 channel silenced before it plays does not import muted); markers name sections.
 A song longer than 32 bars is split into sections of at most 32 bars (a marker

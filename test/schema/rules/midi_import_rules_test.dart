@@ -209,7 +209,11 @@ void main() {
       expect(lead.melodySound, MelodyLaneSound.distortedGuitar);
       expect(lead.volume, closeTo(100 / 127, 1e-9));
       expect(lead.pan, closeTo(-1, 1e-9));
-      expect(_lane(project, 0, 'Bass').melodySound, MelodyLaneSound.piano);
+      expect(lead.sourceProgram, 29);
+      final bass = _lane(project, 0, 'Bass');
+      expect(bass.melodySound, MelodyLaneSound.cleanGuitar);
+      expect(bass.sourceProgram, 33);
+      expect(_lane(project, 0, 'Drums').sourceProgram, isNull);
     });
 
     test('channel 10 hits map to the Writer drum lanes', () {
@@ -698,6 +702,17 @@ void main() {
       expect(soundFor(30), MelodyLaneSound.distortedGuitar);
       expect(soundFor(0), MelodyLaneSound.piano);
       expect(soundFor(56), MelodyLaneSound.piano);
+    });
+
+    test('a channel that names no program keeps none', () {
+      final lane = importMidiFile(_midi([_noteSpan(0, 60, 480)]))
+          .project
+          .sections
+          .single
+          .lanes
+          .single;
+      expect(lane.melodySound, MelodyLaneSound.piano);
+      expect(lane.sourceProgram, isNull);
     });
   });
 

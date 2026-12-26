@@ -78,6 +78,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Fretboard and Piano: tuning, capo and range are only in the **Setup** tab; the icon beside **Library** that repeated it is gone. The **?** button has a name for screen readers.
 - Fretboard and Piano: when a chord is used more than once in Writer, **Save a copy to Library…** replaces **Create standalone Save**.
 - Writer: adding a section block from the Library uses the same sheet, with the bars to choose from instead of a number to type, and says before confirming when a rhythm has no chords to play.
+- Writer: bass tracks imported from MIDI and Guitar Pro files play on the clean guitar, as a plucked string, instead of the piano. Songs already imported keep their sound.
 - Writer: **Duplicate** on a chord track copies its rhythm with the chords.
 - Writer: a track without a name of its own is called **Chords**, **Drums** or **Audio** (previously **Harmony**, **Beat** and **Sample**), numbered when the section has several, and the reasons given when a track cannot move or a section cannot merge speak of tracks and rhythms instead of lanes.
 - Writer: **Merge with next section…** no longer refuses two sections whose chord tracks have different rhythms: each stays a track of its own.

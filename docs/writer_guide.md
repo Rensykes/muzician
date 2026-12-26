@@ -234,8 +234,8 @@ more than the Writer can keep.
   length; a time signature the Writer cannot write falls back to 4/4.
 - **Lanes.** Every track with notes becomes a Melody lane named after the track
   (a track using several channels gets one lane per channel, named after its
-  instrument). Guitar programs pick the clean or distorted guitar sound, every
-  other program the piano. The channel volume (CC7) and pan (CC10) set the
+  instrument). Guitar programs pick the clean or distorted guitar sound, bass
+  programs the clean guitar, every other program the piano. The channel volume (CC7) and pan (CC10) set the
   lane's volume and pan; a volume of 0 set before the channel plays is ignored,
   so the lane does not import muted. Channel 10 becomes one Drum lane: kick
   (35, 36), snare (37, 38, 40), clap (39), closed hat (42, 44), open hat (46),

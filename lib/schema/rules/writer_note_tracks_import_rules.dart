@@ -97,7 +97,7 @@ class ImportedNoteTrack {
     required this.label,
     required this.notes,
     this.isDrum = false,
-    this.sound = MelodyLaneSound.piano,
+    this.program,
     this.volume = 1.0,
     this.pan = 0.0,
   });
@@ -105,7 +105,10 @@ class ImportedNoteTrack {
   final String label;
   final bool isDrum;
   final List<ImportedNote> notes;
-  final MelodyLaneSound sound;
+
+  /// General MIDI program of the track in the file, when the file says. It
+  /// picks the lane's sound and stays on the lane as [SongLane.sourceProgram].
+  final int? program;
   final double volume;
   final double pan;
 }
@@ -355,7 +358,7 @@ WriterNoteTracksImport buildWriterProjectFromNoteTracks({
           label: track.label,
           notes: notes,
           isDrum: track.isDrum,
-          sound: track.sound,
+          program: track.program,
           volume: track.volume,
           pan: track.pan,
         ),
@@ -531,7 +534,8 @@ WriterNoteTracksImport buildWriterProjectFromNoteTracks({
           blocks: blocks,
           volume: track.volume,
           pan: track.pan,
-          melodySound: track.sound,
+          melodySound: writerSoundForGmProgram(track.program),
+          sourceProgram: track.program,
         ),
       );
     }
@@ -859,14 +863,13 @@ WriterKey? writerKeyFromSignature(int sharps, int scale) {
       : WriterKey((major + 9) % 12, 'minor');
 }
 
-/// General MIDI program → Writer melody sound.
-MelodyLaneSound writerSoundForGmProgram(int program) {
-  if (program >= 29 && program <= 30) return MelodyLaneSound.distortedGuitar;
-  if (program >= 24 && program <= 28 || program == 31) {
-    return MelodyLaneSound.cleanGuitar;
-  }
-  return MelodyLaneSound.piano;
-}
+/// General MIDI program → Writer melody sound: guitars on their own, basses on
+/// the plucked string of the clean guitar, everything else on the piano.
+MelodyLaneSound writerSoundForGmProgram(int? program) => switch (program) {
+  29 || 30 => MelodyLaneSound.distortedGuitar,
+  != null && >= 24 && <= 39 => MelodyLaneSound.cleanGuitar,
+  _ => MelodyLaneSound.piano,
+};
 
 /// A lane or section label: whitespace collapsed, at most 40 characters.
 String clipWriterLabel(String value) {

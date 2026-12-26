@@ -185,7 +185,12 @@ void main() {
     expect(writerKeyFromSignature(8, 0), isNull);
     expect(writerSoundForGmProgram(29), MelodyLaneSound.distortedGuitar);
     expect(writerSoundForGmProgram(25), MelodyLaneSound.cleanGuitar);
+    // Basses, acoustic to synth, are plucked strings.
+    for (var program = 31; program < 40; program++) {
+      expect(writerSoundForGmProgram(program), MelodyLaneSound.cleanGuitar);
+    }
     expect(writerSoundForGmProgram(40), MelodyLaneSound.piano);
+    expect(writerSoundForGmProgram(null), MelodyLaneSound.piano);
     expect(clipWriterLabel('  a   b  '), 'a b');
     expect(clipWriterLabel('x' * 60).length, 40);
   });

@@ -137,6 +137,7 @@ void main() {
       expect(lane.label, 'Lead');
       expect(lane.kind, SongLaneKind.melody);
       expect(lane.melodySound, MelodyLaneSound.cleanGuitar);
+      expect(lane.sourceProgram, 25);
 
       final notes = _notes(imported, 'Lead');
       expect(
