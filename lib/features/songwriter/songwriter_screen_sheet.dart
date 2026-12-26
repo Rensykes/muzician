@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../models/songwriter.dart';
 import '../../models/save_system.dart';
 import '../../store/save_system_store.dart';
+import '../../store/workspace_navigation_store.dart';
 import '../../store/writer_save_binding_store.dart';
 import '../../ui/library_sheet.dart';
 import '../../store/songwriter_playback_store.dart';
@@ -144,8 +145,17 @@ class _SongwriterScreenSheetState extends ConsumerState<SongwriterScreenSheet> {
     );
   }
 
+  void _startTour() {
+    if (mounted) startCoachTour(context, writerCoachSteps(_coachKeys));
+  }
+
   @override
   Widget build(BuildContext context) {
+    ref.listen(workspaceNavigationProvider, (_, request) {
+      if (request?.workspace != AppWorkspace.writer || !request!.tour) return;
+      // The shell shows this workspace in the frame that follows.
+      WidgetsBinding.instance.addPostFrameCallback((_) => _startTour());
+    });
     ref.watch(songwriterStretchTempoWatcherProvider);
     final project = ref.watch(songwriterProvider);
     final notifier = ref.read(songwriterProvider.notifier);
@@ -179,8 +189,7 @@ class _SongwriterScreenSheetState extends ConsumerState<SongwriterScreenSheet> {
               onSaveVersion: () => _saveVersion(context),
               onOpenVersions: () => _openVersions(context),
               onReorderSections: () => _openStructure(context),
-              onStartTour: () =>
-                  startCoachTour(context, writerCoachSteps(_coachKeys)),
+              onStartTour: _startTour,
             ),
             if (reconciliationConflicts.isNotEmpty && selectedProjectId != null)
               MaterialBanner(

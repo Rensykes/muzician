@@ -34,17 +34,17 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Chord saves'));
-    await tester.pumpAndSettle();
     await tester.tap(find.text('Flat voicing'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Chord: A#'), findsOneWidget);
+    expect(find.text('A# · A#·D·F'), findsOneWidget);
+    expect(find.textContaining('A#'), findsNWidgets(2));
     await container
         .read(settingsProvider.notifier)
         .setNoteSpelling(NoteSpelling.flats);
     await tester.pumpAndSettle();
-    expect(find.text('Chord: Bb'), findsOneWidget);
+    expect(find.text('Bb · Bb·D·F'), findsOneWidget);
+    expect(find.textContaining('A#'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

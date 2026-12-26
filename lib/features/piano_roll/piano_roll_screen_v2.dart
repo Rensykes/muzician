@@ -62,9 +62,9 @@ class PianoRollScreenV2 extends ConsumerStatefulWidget {
   /// the active scale is inherited from the host.
   final bool showScale;
 
-  /// Whether to show the save/load and import-from-saves panels.  Disabled in
-  /// embedded contexts where loading would smash the host's
-  /// pattern length and scale state.
+  /// Whether to offer the Library and Add from Library.  Disabled in embedded
+  /// contexts where loading would smash the host's pattern length and scale
+  /// state.
   final bool showSavePanels;
 
   /// Whether to draw the outer SafeArea gradient background.  Disabled when
@@ -75,7 +75,7 @@ class PianoRollScreenV2 extends ConsumerStatefulWidget {
   /// its Bars canvas and the stored project bars always share one measure.
   final bool lockTiming;
 
-  /// Whether Roll Settings offers the sound picker; disabled in embedded
+  /// Whether Roll setup offers the sound picker; disabled in embedded
   /// hosts whose patterns don't store a sound.
   final bool showSound;
 
@@ -207,8 +207,8 @@ class _PianoRollScreenV2State extends ConsumerState<PianoRollScreenV2> {
         onPressed: () => _openPanel('help'),
       ),
       IconButton(
-        tooltip: 'Roll Settings',
-        icon: const Icon(Icons.settings_outlined),
+        tooltip: 'Roll setup',
+        icon: const Icon(Icons.tune_rounded),
         onPressed: () => _openPanel('settings'),
       ),
     ];
@@ -380,7 +380,7 @@ class _PianoRollScreenV2State extends ConsumerState<PianoRollScreenV2> {
         activeValue: _activeScaleLabel,
         compact: compact,
         stacked: compact,
-        icon: Icons.piano_rounded,
+        icon: Icons.stacked_line_chart,
         onTap: () => _openPanel('scale'),
       ),
     _StudioAction(
@@ -393,18 +393,19 @@ class _PianoRollScreenV2State extends ConsumerState<PianoRollScreenV2> {
     ),
     if (widget.showSavePanels) ...[
       _StudioAction(
-        label: 'Save',
+        label: 'Library',
         compact: compact,
         stacked: compact,
-        icon: Icons.save_outlined,
-        onTap: () => _openPanel('save'),
+        icon: Icons.library_music_outlined,
+        onTap: () => _openPanel('library'),
       ),
       _StudioAction(
-        label: 'Import',
+        label: 'Add from Library',
+        compactLabel: 'Add',
         compact: compact,
         stacked: compact,
-        icon: Icons.folder_open_rounded,
-        onTap: () => _openPanel('import'),
+        icon: Icons.library_add_outlined,
+        onTap: () => _openPanel('add'),
       ),
     ],
   ];
@@ -412,6 +413,14 @@ class _PianoRollScreenV2State extends ConsumerState<PianoRollScreenV2> {
   Future<void> _showPanel(String title, Widget panel) => showWidgetSheet(
     context: context,
     title: title,
+    child: UncontrolledProviderScope(
+      container: ProviderScope.containerOf(context),
+      child: panel,
+    ),
+  );
+
+  Future<void> _showLibrary(Widget panel) => showLibrarySheet(
+    context: context,
     child: UncontrolledProviderScope(
       container: ProviderScope.containerOf(context),
       child: panel,
@@ -429,18 +438,12 @@ class _PianoRollScreenV2State extends ConsumerState<PianoRollScreenV2> {
         );
       case 'hum':
         _showPanel('Hum Recorder', const PianoRollHumRecorderPanel());
-      case 'save':
+      case 'library':
         if (!widget.showSavePanels) return;
-        showLibrarySheet(
-          context: context,
-          child: UncontrolledProviderScope(
-            container: ProviderScope.containerOf(context),
-            child: const PianoRollSavePanel(),
-          ),
-        );
-      case 'import':
+        _showLibrary(const PianoRollSavePanel());
+      case 'add':
         if (!widget.showSavePanels) return;
-        _showPanel('Import from Saves', const PianoRollSaveStackLoader());
+        _showLibrary(const PianoRollSaveStackLoader());
       case 'stack_builder':
         _showPanel(
           'Stack Builder',
@@ -449,12 +452,14 @@ class _PianoRollScreenV2State extends ConsumerState<PianoRollScreenV2> {
       case 'detection':
         _showPanel('Detection', const PianoRollDetectionPanel());
       case 'settings':
-        _showPanel(
-          'Roll Settings',
-          _SettingsSheet(showSound: widget.showSound),
-        );
+        _showPanel('Roll setup', _SettingsSheet(showSound: widget.showSound));
       case 'help':
-        showAppInfoPanel(context, initialTab: 2);
+        showAppInfoPanel(
+          context,
+          initialTab: 2,
+          // Inside the Writer's note editor the tour has nothing to point at.
+          canStartWriterTour: widget.showBackground,
+        );
     }
   }
 
@@ -479,7 +484,7 @@ class _PianoRollScreenV2State extends ConsumerState<PianoRollScreenV2> {
               onTap: () => _openPanel('help'),
             ),
             IconBtn(
-              icon: Icons.settings_outlined,
+              icon: Icons.tune_rounded,
               onTap: () => _openPanel('settings'),
             ),
           ],
@@ -547,11 +552,11 @@ class _PianoRollScreenV2State extends ConsumerState<PianoRollScreenV2> {
                       const PianoRollHumRecorderPanel(),
                       if (widget.showSavePanels) ...[
                         const SizedBox(height: 12),
-                        const _PanelSectionHeader('Save / Load'),
+                        const _PanelSectionHeader('Library'),
                         Divider(color: StudioPalette.of(context).glassBorder),
                         const PianoRollSavePanel(),
                         const SizedBox(height: 12),
-                        const _PanelSectionHeader('Import from Saves'),
+                        const _PanelSectionHeader('Add from Library'),
                         Divider(color: StudioPalette.of(context).glassBorder),
                         const PianoRollSaveStackLoader(),
                       ],
@@ -588,7 +593,7 @@ class _PianoRollScreenV2State extends ConsumerState<PianoRollScreenV2> {
               onTap: () => _openPanel('help'),
             ),
             IconBtn(
-              icon: Icons.settings_outlined,
+              icon: Icons.tune_rounded,
               onTap: () => _openPanel('settings'),
             ),
           ],
@@ -680,7 +685,7 @@ class _PortraitActionBar extends ConsumerWidget {
                 const SizedBox(width: 6),
                 _QuickChip(
                   label: 'Scale',
-                  icon: Icons.piano_rounded,
+                  icon: Icons.stacked_line_chart,
                   color: StudioPalette.of(context).teal,
                   onTap: () => onOpenPanel('scale'),
                 ),
@@ -708,17 +713,17 @@ class _PortraitActionBar extends ConsumerWidget {
               if (showSavePanels) ...[
                 const SizedBox(width: 6),
                 _QuickChip(
-                  label: 'Save',
-                  icon: Icons.save_rounded,
+                  label: 'Library',
+                  icon: Icons.library_music_outlined,
                   color: StudioPalette.of(context).sky,
-                  onTap: () => onOpenPanel('save'),
+                  onTap: () => onOpenPanel('library'),
                 ),
                 const SizedBox(width: 6),
                 _QuickChip(
-                  label: 'Import',
-                  icon: Icons.folder_open_rounded,
+                  label: 'Add',
+                  icon: Icons.library_add_outlined,
                   color: StudioPalette.of(context).emerald,
-                  onTap: () => onOpenPanel('import'),
+                  onTap: () => onOpenPanel('add'),
                 ),
               ],
             ],
@@ -729,9 +734,8 @@ class _PortraitActionBar extends ConsumerWidget {
   }
 }
 
-// ── Tempo / Settings sheets ───────────────────────────────────────────────
-/// Bottom-sheet for page-level Roll settings (currently: metronome and
-/// sound).
+// ── Roll setup ────────────────────────────────────────────────────────────
+/// Bottom sheet for the Roll's own setup: metronome and sound.
 class _SettingsSheet extends ConsumerWidget {
   final bool showSound;
 
@@ -744,62 +748,65 @@ class _SettingsSheet extends ConsumerWidget {
     final sound = ref.watch(pianoRollProvider.select((s) => s.sound));
     final rollNotifier = ref.read(pianoRollProvider.notifier);
 
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        ToggleRow(
-          icon: Icons.timer_outlined,
-          label: 'Metronome',
-          value: settings.metronomeEnabled,
-          onChanged: (v) {
-            HapticFeedback.selectionClick();
-            settingsNotifier.setMetronomeEnabled(v);
-          },
-        ),
-        const SizedBox(height: 8),
-        Text(
-          'Plays a click on every beat during playback. Accent on the '
-          'downbeat (beat 1).',
-          style: TextStyle(
-            color: StudioPalette.of(context).textMuted,
-            fontSize: 11,
-            height: 1.4,
-          ),
-        ),
-        if (showSound) ...[
-          const SizedBox(height: 16),
-          Text(
-            'Sound',
-            style: TextStyle(
-              color: StudioPalette.of(context).textPrimary,
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-            ),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ToggleRow(
+            icon: Icons.timer_outlined,
+            label: 'Metronome',
+            value: settings.metronomeEnabled,
+            onChanged: (v) {
+              HapticFeedback.selectionClick();
+              settingsNotifier.setMetronomeEnabled(v);
+            },
           ),
           const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final option in PianoRollSound.values)
-                _SoundPill(
-                  label: option.label,
-                  active: option == sound,
-                  onTap: () {
-                    HapticFeedback.selectionClick();
-                    rollNotifier.setSound(option);
-                    NotePlayer.instance.previewTimbre(
-                      option,
-                      60,
-                      volume: settings.noteVolume,
-                    );
-                  },
-                ),
-            ],
+          Text(
+            'Plays a click on every beat during playback. Accent on the '
+            'downbeat (beat 1).',
+            style: TextStyle(
+              color: StudioPalette.of(context).textMuted,
+              fontSize: 11,
+              height: 1.4,
+            ),
           ),
+          if (showSound) ...[
+            const SizedBox(height: 16),
+            Text(
+              'Sound',
+              style: TextStyle(
+                color: StudioPalette.of(context).textPrimary,
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final option in PianoRollSound.values)
+                  _SoundPill(
+                    label: option.label,
+                    active: option == sound,
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      rollNotifier.setSound(option);
+                      NotePlayer.instance.previewTimbre(
+                        option,
+                        60,
+                        volume: settings.noteVolume,
+                      );
+                    },
+                  ),
+              ],
+            ),
+          ],
         ],
-      ],
+      ),
     );
   }
 }
@@ -2052,7 +2059,7 @@ class _StudioInspector extends ConsumerWidget {
               child: IconButton(
                 tooltip: 'Expand inspector',
                 onPressed: onToggle,
-                icon: const Icon(Icons.tune_rounded),
+                icon: const Icon(Icons.view_sidebar_outlined),
               ),
             );
           }

@@ -30,6 +30,21 @@ void main() {
       expect(find.byKey(const Key('studioNavigationRail')), findsOneWidget);
       expect(find.byKey(const Key('studioBottomNavBar')), findsNothing);
 
+      // The pencil renames and the gear is the app's settings: neither stands
+      // for anything else.
+      for (final (label, icon) in const [
+        ('Writer', Icons.article_outlined),
+        ('Settings', Icons.settings_outlined),
+      ]) {
+        expect(
+          find.descendant(
+            of: find.byKey(ValueKey('nav_$label')),
+            matching: find.byIcon(icon),
+          ),
+          findsOneWidget,
+        );
+      }
+
       await tester.tap(find.byKey(const ValueKey('nav_Roll')));
       await tester.pump(const Duration(milliseconds: 100));
       final stack = find.byType(IndexedStack).first;

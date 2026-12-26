@@ -9,6 +9,8 @@ import 'package:muzician/store/save_system_store.dart';
 import 'package:muzician/models/save_system.dart';
 import 'package:muzician/models/fretboard.dart';
 
+import '../support/studio_host.dart';
+
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
@@ -105,5 +107,68 @@ void main() {
     await tester.pumpAndSettle();
     expect(picked, isNotNull);
     expect(picked!.name, 'Riff');
+  });
+
+  testWidgets('picking offers no edits, in a phone or in a wide window', (
+    tester,
+  ) async {
+    for (final size in const [Size(390, 844), Size(1180, 820)]) {
+      useWindow(tester, size);
+      final container = ProviderContainer();
+      final saves = container.read(saveSystemProvider.notifier);
+      final folderId = saves.createSaveFolder('MyFolder', null)!;
+      for (final name in ['Riff', 'Not this']) {
+        saves.saveSnapshot(
+          name,
+          folderId,
+          FretboardSnapshot(
+            tuning: TuningName.standard,
+            numFrets: 12,
+            capo: 0,
+            selectedCells: const [],
+            selectedNotes: const ['C', 'E', 'G'],
+            viewMode: FretboardViewMode.exact,
+          ),
+        );
+      }
+      SaveEntry? picked;
+      await pumpStudio(
+        tester,
+        container,
+        child: SaveBrowserPanel(
+          accepts: (save) => save.name == 'Riff',
+          onPick: (save) => picked = save,
+        ),
+      );
+      expect(find.text('Not this'), findsNothing);
+      await tester.tap(find.text('Riff'));
+      await tester.pumpAndSettle();
+      expect(picked?.name, 'Riff', reason: '$size');
+      for (final key in [
+        'libraryOrganise',
+        'libraryOrganiseSave',
+        'libraryLoad',
+        'saveBrowserSaveHere',
+      ]) {
+        expect(find.byKey(Key(key)), findsNothing, reason: '$key at $size');
+      }
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      container.dispose();
+    }
+  });
+
+  testWidgets('an empty list says what to do', (tester) async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    await pumpStudio(
+      tester,
+      container,
+      child: SaveBrowserPanel(
+        emptyMessage: 'Nothing to pick yet.',
+        onPick: (_) {},
+      ),
+    );
+    expect(find.text('Nothing to pick yet.'), findsOneWidget);
   });
 }

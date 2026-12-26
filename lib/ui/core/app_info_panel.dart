@@ -1,29 +1,49 @@
 /// Reusable help sheet that documents all gestures and features per instrument.
 library;
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../store/workspace_navigation_store.dart';
 import '../../theme/studio_theme.dart';
 
 // ── Public API ───────────────────────────────────────────────────────────────
 
 /// Shows the app-wide gesture and feature guide as a modal bottom sheet.
 ///
-/// [initialTab] selects the default tab: 0 = Fretboard, 1 = Piano, 2 = Piano Roll.
-void showAppInfoPanel(BuildContext context, {int initialTab = 0}) {
-  showStudioModalBottomSheet<void>(
+/// [initialTab] selects the default tab: 0 = Fretboard, 1 = Piano,
+/// 2 = Piano Roll, 3 = Writer. The Writer page starts its guided tour, unless
+/// [canStartWriterTour] is false because an editor covers the Writer.
+Future<void> showAppInfoPanel(
+  BuildContext context, {
+  int initialTab = 0,
+  bool canStartWriterTour = true,
+}) async {
+  final app = ProviderScope.containerOf(context, listen: false);
+  final startTour = await showStudioModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
-    builder: (_) => _AppInfoSheet(initialTab: initialTab),
+    builder: (_) => _AppInfoSheet(
+      initialTab: initialTab,
+      canStartWriterTour: canStartWriterTour,
+    ),
   );
+  if (startTour != true) return;
+  app
+      .read(workspaceNavigationProvider.notifier)
+      .open(AppWorkspace.writer, tour: true);
 }
 
 // ── Sheet ────────────────────────────────────────────────────────────────────
 
 class _AppInfoSheet extends StatefulWidget {
   final int initialTab;
+  final bool canStartWriterTour;
 
-  const _AppInfoSheet({required this.initialTab});
+  const _AppInfoSheet({
+    required this.initialTab,
+    required this.canStartWriterTour,
+  });
 
   @override
   State<_AppInfoSheet> createState() => _AppInfoSheetState();
@@ -37,7 +57,7 @@ class _AppInfoSheetState extends State<_AppInfoSheet>
   void initState() {
     super.initState();
     _tabController = TabController(
-      length: 3,
+      length: 4,
       vsync: this,
       initialIndex: widget.initialTab,
     );
@@ -71,10 +91,15 @@ class _AppInfoSheetState extends State<_AppInfoSheet>
           Expanded(
             child: TabBarView(
               controller: _tabController,
-              children: const [
-                _FretboardInfoTab(),
-                _PianoInfoTab(),
-                _PianoRollInfoTab(),
+              children: [
+                const _FretboardInfoTab(),
+                const _PianoInfoTab(),
+                const _PianoRollInfoTab(),
+                _WriterInfoTab(
+                  onStartTour: widget.canStartWriterTour
+                      ? () => Navigator.of(context).pop(true)
+                      : null,
+                ),
               ],
             ),
           ),
@@ -130,22 +155,13 @@ class _Header extends StatelessWidget {
               ),
             ),
           ),
-          GestureDetector(
-            onTap: onClose,
-            child: Container(
-              width: StudioPalette.of(context).isStudio ? 44 : 30,
-              height: StudioPalette.of(context).isStudio ? 44 : 30,
-              decoration: BoxDecoration(
-                color: (StudioPalette.of(context).isStudio
-                    ? StudioPalette.of(context).glassBg
-                    : Colors.white.withValues(alpha: 0.08)),
-                shape: BoxShape.circle,
-              ),
-              child: Icon(
-                Icons.close_rounded,
-                color: StudioPalette.of(context).textMuted,
-                size: 16,
-              ),
+          IconButton(
+            tooltip: 'Close',
+            onPressed: onClose,
+            icon: Icon(
+              Icons.close_rounded,
+              color: StudioPalette.of(context).textSecondary,
+              size: 22,
             ),
           ),
         ],
@@ -161,8 +177,14 @@ class _TabBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Four names do not fit side by side on a phone, or with large text.
+    final roomy =
+        MediaQuery.sizeOf(context).width >=
+        480 * MediaQuery.textScalerOf(context).scale(1);
     return TabBar(
       controller: controller,
+      isScrollable: !roomy,
+      tabAlignment: roomy ? null : TabAlignment.center,
       indicatorColor: StudioPalette.of(context).sky,
       indicatorWeight: 2,
       labelColor: StudioPalette.of(context).sky,
@@ -184,6 +206,7 @@ class _TabBar extends StatelessWidget {
         Tab(text: 'Fretboard'),
         Tab(text: 'Piano'),
         Tab(text: 'Piano Roll'),
+        Tab(text: 'Writer'),
       ],
     );
   }
@@ -311,7 +334,7 @@ class _FretboardInfoTab extends StatelessWidget {
               color: StudioPalette.of(context).orange,
             ),
             _Entry(
-              icon: Icons.library_music_outlined,
+              icon: Icons.grid_view_outlined,
               label: 'Voicings',
               desc:
                   'From notes finds shapes containing all selected pitch classes. '
@@ -335,12 +358,12 @@ class _FretboardInfoTab extends StatelessWidget {
               color: StudioPalette.of(context).orange,
             ),
             _Entry(
-              icon: Icons.save_outlined,
+              icon: Icons.library_music_outlined,
               label: 'Library',
               desc:
                   'Tap a save to hear it, then Load it. Search by name, chord or '
-                  'note; the folder button moves, renames, reorders and deletes. '
-                  'Save this idea adds the current voicing.',
+                  'note. Organise, the folder button, moves, renames, reorders '
+                  'and deletes. Save this idea adds the current voicing.',
               color: StudioPalette.of(context).orange,
             ),
           ],
@@ -423,7 +446,7 @@ class _PianoInfoTab extends StatelessWidget {
               color: StudioPalette.of(context).violet,
             ),
             _Entry(
-              icon: Icons.library_music_outlined,
+              icon: Icons.grid_view_outlined,
               label: 'Voicings',
               desc:
                   'From notes requires all selected pitch classes. By chord browses '
@@ -447,12 +470,12 @@ class _PianoInfoTab extends StatelessWidget {
               color: StudioPalette.of(context).violet,
             ),
             _Entry(
-              icon: Icons.save_outlined,
+              icon: Icons.library_music_outlined,
               label: 'Library',
               desc:
                   'Tap a save to hear it, then Load it. Search by name, chord or '
-                  'note; the folder button moves, renames, reorders and deletes. '
-                  'Save this idea adds the current voicing.',
+                  'note. Organise, the folder button, moves, renames, reorders '
+                  'and deletes. Save this idea adds the current voicing.',
               color: StudioPalette.of(context).violet,
             ),
           ],
@@ -506,9 +529,9 @@ class _PianoRollInfoTab extends StatelessWidget {
               label: 'Compact and short screens',
               desc:
                   'The timeline stays primary beneath the project context, '
-                  'transport, and five editing tools. The Stack Builder, '
-                  'Selection, and Tools inspector sits below the grid; short '
-                  'screens keep its contents and utility actions reachable by scrolling.',
+                  'transport, and five editing tools. The Stack Builder and '
+                  'Selection inspector sits below the grid; short screens keep '
+                  'its contents and utility actions reachable by scrolling.',
               color: StudioPalette.of(context).emerald,
             ),
             _Entry(
@@ -516,8 +539,8 @@ class _PianoRollInfoTab extends StatelessWidget {
               label: 'Wide screens',
               desc:
                   'The grid remains the main surface beside a contextual '
-                  'inspector for Stack Builder, Selection, and Tools. Transport '
-                  'and utility actions remain available alongside the editor.',
+                  'inspector for Stack Builder and Selection. Transport and '
+                  'utility actions remain available alongside the editor.',
               color: StudioPalette.of(context).emerald,
             ),
           ],
@@ -533,18 +556,16 @@ class _PianoRollInfoTab extends StatelessWidget {
               icon: Icons.check_circle_outline,
               label: 'Fully supported on web',
               desc:
-                  'Editor grid, playback, stack composer, save/load, import, '
-                  'detection, scale highlighting, keyboard shortcuts, and '
-                  'Ctrl/Alt + wheel zoom all work in the browser.',
+                  'Editor grid, playback, stack builder, Library, detection, '
+                  'scale highlighting, keyboard shortcuts, and Ctrl/Alt + wheel '
+                  'zoom all work in the browser.',
               color: StudioPalette.of(context).orange,
             ),
             _Entry(
-              icon: Icons.mic_off_outlined,
-              label: 'Hum to MIDI is mobile-only',
+              icon: Icons.mic_outlined,
+              label: 'Hum recorder',
               desc:
-                  'Microphone recording is not available on web. The Hum '
-                  'Recorder card shows "Hum to MIDI not supported on web" '
-                  'instead of record controls.',
+                  'Records in the browser too, once you allow the microphone.',
               color: StudioPalette.of(context).orange,
             ),
           ],
@@ -721,7 +742,7 @@ class _PianoRollInfoTab extends StatelessWidget {
         SizedBox(height: 16),
         // ── Toolbar & Controls ──────────────────────────────────────────
         _Section(
-          icon: Icons.settings_outlined,
+          icon: Icons.build_outlined,
           title: 'Toolbar Controls',
           color: StudioPalette.of(context).orange,
           entries: [
@@ -732,13 +753,13 @@ class _PianoRollInfoTab extends StatelessWidget {
               color: StudioPalette.of(context).orange,
             ),
             _Entry(
-              icon: Icons.edit_outlined,
+              icon: Icons.brush_outlined,
               label: 'Five tools & Snap',
               desc:
                   'Draw adds, moves, and resizes notes; Select makes a note-group '
                   'marquee; Split cuts notes; Paint adds notes while brushing; '
-                  'Delete removes notes while brushing. The Tools inspector exposes '
-                  'snap presets from 1 to 32 ticks.',
+                  'Delete removes notes while brushing. Snap, beside the tools, '
+                  'goes from 1 to 32 ticks.',
               color: StudioPalette.of(context).orange,
             ),
             _Entry(
@@ -806,7 +827,7 @@ class _PianoRollInfoTab extends StatelessWidget {
               color: StudioPalette.of(context).violet,
             ),
             _Entry(
-              icon: Icons.library_music_outlined,
+              icon: Icons.layers_outlined,
               label: 'Stack Builder',
               desc:
                   'Build a chord stack from root, quality, inversion, and duration, '
@@ -827,34 +848,40 @@ class _PianoRollInfoTab extends StatelessWidget {
               color: StudioPalette.of(context).violet,
             ),
             _Entry(
-              icon: Icons.folder_open_outlined,
-              label: 'Import from saves',
+              icon: Icons.library_add_outlined,
+              label: 'Add from Library',
               desc:
-                  'Browse saved fretboard and piano progressions, then place '
-                  'their notes at the current column. Toggle "Exact MIDI" vs '
-                  '"Pitch Class" placement mode. Piano Roll session snapshots '
-                  'are excluded — use the dedicated save panel to restore full rolls.',
+                  'Pick a chord saved on Fretboard or Piano, in any project, and '
+                  'stack its notes at the current column. Exact MIDI keeps the '
+                  'octaves; Pitch Class moves the notes into the visible range.',
               color: StudioPalette.of(context).violet,
             ),
             _Entry(
-              icon: Icons.save_outlined,
-              label: 'Piano Roll save / load',
+              icon: Icons.library_music_outlined,
+              label: 'Library',
               desc:
-                  'Save the entire piano roll session (notes, tempo, signature, '
-                  'pitch range, selection, snap value, scale highlights) and '
-                  'restore it later. Piano roll saves are separate from the '
-                  'cross‑instrument stack import loader.',
+                  'Save this phrase keeps the whole roll (notes, tempo, time '
+                  'signature, pitch range, selection, snap, scale highlight and '
+                  'sound). Tap a phrase to hear it, then Load it. Organise, the '
+                  'folder button, moves, renames, reorders and deletes.',
+              color: StudioPalette.of(context).violet,
+            ),
+            _Entry(
+              icon: Icons.tune_rounded,
+              label: 'Roll setup',
+              desc:
+                  'Metronome, the same switch as in Settings and in the Writer '
+                  'menu, and the sound this roll plays with.',
               color: StudioPalette.of(context).violet,
             ),
             _Entry(
               icon: Icons.mic_outlined,
-              label: 'Hum Recorder (mobile only)',
+              label: 'Hum recorder',
               desc:
                   'Capture humming and convert its pitches into notes on the '
                   'timeline. This is not an audio-track or MIDI-file recorder. '
-                  'Microphone capture is unavailable on web. Includes pitch '
-                  'sensitivity setting (Strict / Balanced / Forgiving) and a '
-                  '"Jump to latest" button for navigation.',
+                  'Includes a pitch sensitivity setting (Strict / Balanced / '
+                  'Forgiving) and a "Jump to latest" button.',
               color: StudioPalette.of(context).violet,
             ),
             _Entry(
@@ -896,6 +923,114 @@ class _PianoRollInfoTab extends StatelessWidget {
           ],
         ),
         SizedBox(height: 8),
+      ],
+    );
+  }
+}
+
+class _WriterInfoTab extends StatelessWidget {
+  const _WriterInfoTab({required this.onStartTour});
+
+  /// Null while the Writer cannot show its tour.
+  final VoidCallback? onStartTour;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = StudioPalette.of(context);
+    return ListView(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      children: [
+        Text(
+          'The Writer puts chords, notes, drums and audio in order, section by '
+          'section. The tour points at each part on the screen.',
+          style: TextStyle(
+            color: palette.textSecondary,
+            fontSize: 14,
+            height: 1.4,
+          ),
+        ),
+        const SizedBox(height: 12),
+        FilledButton.icon(
+          key: const Key('helpStartWriterTour'),
+          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(46)),
+          onPressed: onStartTour,
+          icon: const Icon(Icons.play_arrow_rounded, size: 20),
+          label: const Text('Start the Writer tour'),
+        ),
+        if (onStartTour == null)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              'Close the note editor first.',
+              style: TextStyle(color: palette.textMuted, fontSize: 13),
+            ),
+          ),
+        const SizedBox(height: 16),
+        _Section(
+          icon: Icons.dashboard_outlined,
+          title: 'The song',
+          color: palette.emerald,
+          entries: [
+            _Entry(
+              icon: Icons.article_outlined,
+              label: 'Project and versions',
+              desc:
+                  'The title is the project: tap it to open another one, start a '
+                  'new one or import a song. Draft, Saved or Edited, beside it, '
+                  'opens the versions.',
+              color: palette.emerald,
+            ),
+            _Entry(
+              icon: Icons.view_agenda_outlined,
+              label: 'Sections',
+              desc:
+                  'Tap a section\'s name to fold it. Its ••• plays, renames, '
+                  'moves, splits, merges or deletes it.',
+              color: palette.emerald,
+            ),
+            _Entry(
+              icon: Icons.add_rounded,
+              label: 'Tracks',
+              desc:
+                  '+ Add track, at the foot of a section, adds chords, notes, '
+                  'drums or audio. A track\'s ••• has its sound, mute, mixer, '
+                  'rhythm and order.',
+              color: palette.emerald,
+            ),
+            _Entry(
+              icon: Icons.touch_app_outlined,
+              label: 'Bars',
+              desc:
+                  'Tap an empty bar to add a chord or a pattern. Tap a full one '
+                  'to change it.',
+              color: palette.emerald,
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        _Section(
+          icon: Icons.play_circle_outline,
+          title: 'Playing',
+          color: palette.violet,
+          entries: [
+            _Entry(
+              icon: Icons.play_arrow_rounded,
+              label: 'Play, tempo and key',
+              desc:
+                  'Tap the BPM to change the tempo; the time signature and the '
+                  'key open Project settings.',
+              color: palette.violet,
+            ),
+            _Entry(
+              icon: Icons.queue_music_rounded,
+              label: 'Play along',
+              desc:
+                  'Follows a track on your instrument while the song plays, with '
+                  'count-in, slower tempo and loop.',
+              color: palette.violet,
+            ),
+          ],
+        ),
       ],
     );
   }

@@ -8,8 +8,8 @@ read submissions, and the Play Console answers that depend on it.
 
 ## Entry point
 
-**Settings → Send feedback** (`settings_send_feedback`), inside its own
-Feedback group. The row's subtitle reads *Bugs, ideas, anything confusing*,
+**Settings → Send feedback** (`settings_send_feedback`), inside the
+**Data & feedback** group. The row's subtitle reads *Bugs, ideas, anything confusing*,
 or *Draft saved* when an unsent draft is waiting.
 
 The entry appears on web, Android, iOS, macOS and Windows — every platform

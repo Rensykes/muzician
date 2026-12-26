@@ -1,4 +1,4 @@
-/// PianoRollSavePanel – save/load panel for the Piano Roll screen.
+/// PianoRollSavePanel – the Library of the Piano Roll screen.
 library;
 
 import 'package:material_ui/material_ui.dart';

@@ -323,7 +323,13 @@ void main() {
     addTearDown(container.dispose);
     addTearDown(theme.dispose);
     await tester.pumpWidget(_host(container, theme));
-    for (final label in ['Quick', 'Scale', 'Hum recorder', 'Save', 'Import']) {
+    for (final label in [
+      'Quick',
+      'Scale',
+      'Hum recorder',
+      'Library',
+      'Add from Library',
+    ]) {
       final target = find.byTooltip(label);
       expect(target.hitTestable(), findsOneWidget);
       expect(tester.getRect(target).right, lessThanOrEqualTo(390));
@@ -512,8 +518,8 @@ void main() {
       await tester.pumpWidget(_host(container, theme));
       for (final (label, panelType) in <(String, Type)>[
         ('Scale', SharedScalePicker),
-        ('Save', PianoRollSavePanel),
-        ('Import', PianoRollSaveStackLoader),
+        ('Library', PianoRollSavePanel),
+        ('Add from Library', PianoRollSaveStackLoader),
         ('Hum recorder', PianoRollHumRecorderPanel),
       ]) {
         final action = find.byTooltip(label);
@@ -622,8 +628,8 @@ void main() {
     await tester.pumpWidget(_host(container, theme, embedded: true));
     expect(find.byKey(const ValueKey('studio-piano-roll')), findsOneWidget);
     expect(find.text('Scale'), findsNothing);
-    expect(find.text('Save'), findsNothing);
-    expect(find.text('Import'), findsNothing);
+    expect(find.byTooltip('Library'), findsNothing);
+    expect(find.byTooltip('Add from Library'), findsNothing);
     expect(find.byTooltip('Hum recorder'), findsOneWidget);
     await tester.pumpWidget(
       _host(container, theme, legacy: true, embedded: true),

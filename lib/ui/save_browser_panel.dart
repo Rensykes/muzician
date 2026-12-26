@@ -23,6 +23,7 @@ import '../store/settings_store.dart';
 import '../theme/studio_theme.dart';
 import '../utils/note_utils.dart';
 import '../utils/save_audition_player.dart';
+import 'action_sheet.dart';
 import 'library_sheet.dart';
 import 'save_card_label.dart' show snapshotOffKey;
 import 'save_library_dialogs.dart';
@@ -48,6 +49,10 @@ class SaveBrowserPanel extends ConsumerStatefulWidget {
   /// a save must satisfy both. Set to `null` to disable.
   final Set<String>? allowedInstruments;
 
+  /// Leaves out the saves it refuses, for what the instrument alone cannot
+  /// tell, e.g. whether a Writer block has notes.
+  final bool Function(SaveEntry save)? accepts;
+
   /// Returns a snapshot of the current instrument state.
   ///
   /// When provided the Library offers to save it.
@@ -67,10 +72,17 @@ class SaveBrowserPanel extends ConsumerStatefulWidget {
   final void Function(String saveId)? onLoadSaveId;
 
   /// Palette mode: when set, tapping a save returns it to the caller instead
-  /// of selecting it.
+  /// of selecting it, and there is nothing to organise.
   final void Function(SaveEntry entry)? onPick;
 
-  /// The project (or Dump) whose saves are listed. null = every folder.
+  /// Title of the sheet this Library fills.
+  final String title;
+
+  /// Shown when there is no save to list.
+  final String? emptyMessage;
+
+  /// The project (or Dump) whose saves are listed. null = every folder, the
+  /// open project first.
   final String? rootFolderId;
 
   /// Renames the canonical entry for a save that is linked into Writer.
@@ -92,12 +104,15 @@ class SaveBrowserPanel extends ConsumerStatefulWidget {
     super.key,
     this.instrumentFilter,
     this.allowedInstruments,
+    this.accepts,
     this.captureSnapshot,
     this.onLoad,
     this.onLoadEntry,
     this.onSaved,
     this.onLoadSaveId,
     this.onPick,
+    this.title = 'Library',
+    this.emptyMessage,
     this.rootFolderId,
     this.onRenameLinkedSave,
     this.onUseInWriter,
@@ -109,14 +124,18 @@ class SaveBrowserPanel extends ConsumerStatefulWidget {
   ConsumerState<SaveBrowserPanel> createState() => _SaveBrowserPanelState();
 }
 
-enum _SaveAction { rename, move, delete }
-
-enum _FolderAction { rename, addInside, moveUp, moveDown, delete }
+/// Organise, from the header or from one save.
+const _organiseIcon = Icons.folder_outlined;
 
 class _SaveBrowserPanelState extends ConsumerState<SaveBrowserPanel> {
   final _search = TextEditingController();
   final _audition = SaveAuditionPlayer();
   final _checked = <String>{};
+  final _organiseScroll = ScrollController();
+
+  /// On the row Organise opened for, so that it can be brought into view.
+  final _organiseRow = GlobalKey();
+  String? _organiseFor;
   var _filter = SaveLibraryFilter.all;
   bool _organising = false;
   String? _selectedId;
@@ -141,6 +160,7 @@ class _SaveBrowserPanelState extends ConsumerState<SaveBrowserPanel> {
   void dispose() {
     _audition.stop();
     _search.dispose();
+    _organiseScroll.dispose();
     super.dispose();
   }
 
@@ -162,7 +182,8 @@ class _SaveBrowserPanelState extends ConsumerState<SaveBrowserPanel> {
     final filter = widget.instrumentFilter;
     final allowed = widget.allowedInstruments;
     return (filter == null || instrument == filter) &&
-        (allowed == null || allowed.contains(instrument));
+        (allowed == null || allowed.contains(instrument)) &&
+        (widget.accepts?.call(save) ?? true);
   }
 
   List<SaveLibraryGroup> _groups(
@@ -171,6 +192,7 @@ class _SaveBrowserPanelState extends ConsumerState<SaveBrowserPanel> {
   }) => buildSaveLibrary(
     state,
     rootFolderId: widget.rootFolderId,
+    firstFolderId: state.selectedProjectId,
     accepts: _accepts,
     includeEmpty: includeEmpty,
   );
@@ -443,40 +465,76 @@ class _SaveBrowserPanelState extends ConsumerState<SaveBrowserPanel> {
     return id;
   }
 
-  Future<void> _onFolderAction(
-    SaveLibraryGroup group,
-    _FolderAction action,
-  ) async {
-    final notifier = ref.read(saveSystemProvider.notifier);
-    final folder = ref
-        .read(saveSystemProvider)
-        .folders
-        .where((folder) => folder.id == group.folderId)
-        .firstOrNull;
-    if (folder == null) return;
-    setState(() => _notice = null);
-    switch (action) {
-      case _FolderAction.addInside:
-        await _newFolder(folder.id);
-      case _FolderAction.moveUp:
-        notifier.moveFolderUp(folder.id);
-      case _FolderAction.moveDown:
-        notifier.moveFolderDown(folder.id);
-      case _FolderAction.rename:
-        final result = await showLibraryNameDialog(
-          context,
-          title: 'Rename folder',
-          confirm: 'Rename',
-          initial: folder.name,
-          hint: 'Folder name',
-        );
-        if (result == null || !mounted) return;
-        if (!notifier.renameFolder(folder.id, result.name)) {
-          _explainMutation('Could not rename this folder.');
-        }
-      case _FolderAction.delete:
-        await _deleteFolder(folder);
+  Future<void> _renameFolder(SaveFolder folder) async {
+    final result = await showLibraryNameDialog(
+      context,
+      title: 'Rename folder',
+      confirm: 'Rename',
+      initial: folder.name,
+      hint: 'Folder name',
+    );
+    if (result == null || !mounted) return;
+    if (!ref
+        .read(saveSystemProvider.notifier)
+        .renameFolder(folder.id, result.name)) {
+      _explainMutation('Could not rename this folder.');
     }
+  }
+
+  void _openFolderActions(SaveFolder folder) {
+    final notifier = ref.read(saveSystemProvider.notifier);
+    final siblings = getChildFolders(
+      ref.read(saveSystemProvider).folders,
+      folder.parentId,
+    );
+    final at = siblings.indexWhere((sibling) => sibling.id == folder.id);
+    // Writer keeps its sections together: a folder does not go past them.
+    String? blocked(SaveFolder? next, String edge) => next == null
+        ? 'Already the $edge folder'
+        : next.writerSectionId != null
+        ? 'Writer’s sections stay in their place'
+        : null;
+    setState(() => _notice = null);
+    showActionSheet(
+      context: context,
+      title: folder.name,
+      groups: [
+        SheetActionGroup([
+          SheetAction(
+            label: 'Rename…',
+            icon: Icons.edit_outlined,
+            onTap: () => _renameFolder(folder),
+          ),
+          SheetAction(
+            label: 'New folder inside…',
+            icon: Icons.create_new_folder_outlined,
+            onTap: () => _newFolder(folder.id),
+          ),
+        ]),
+        SheetActionGroup([
+          SheetAction(
+            label: 'Move up',
+            icon: Icons.arrow_upward_rounded,
+            disabledReason: blocked(at > 0 ? siblings[at - 1] : null, 'first'),
+            onTap: () => notifier.moveFolderUp(folder.id),
+          ),
+          SheetAction(
+            label: 'Move down',
+            icon: Icons.arrow_downward_rounded,
+            disabledReason: blocked(siblings.elementAtOrNull(at + 1), 'last'),
+            onTap: () => notifier.moveFolderDown(folder.id),
+          ),
+        ]),
+        SheetActionGroup([
+          SheetAction(
+            label: 'Delete folder…',
+            icon: Icons.delete_outline_rounded,
+            destructive: true,
+            onTap: () => _deleteFolder(folder),
+          ),
+        ]),
+      ],
+    );
   }
 
   Future<void> _deleteFolder(SaveFolder folder) async {
@@ -500,28 +558,42 @@ class _SaveBrowserPanelState extends ConsumerState<SaveBrowserPanel> {
     HapticFeedback.mediumImpact();
   }
 
-  void _onSaveAction(SaveEntry save, _SaveAction action) {
-    setState(() => _notice = null);
-    switch (action) {
-      case _SaveAction.rename:
-        _rename(save);
-      case _SaveAction.move:
-        _move([save]);
-      case _SaveAction.delete:
-        _delete([save]);
-    }
-  }
-
-  void _setOrganising(bool value) {
+  /// Opens or closes Organise. [save] starts out ticked and in view.
+  void _setOrganising(bool value, {SaveEntry? save}) {
     _audition.stop();
     setState(() {
       _organising = value;
+      _organiseFor = save?.id;
       _notice = _selectedId = _folderId = null;
       _checked.clear();
+      if (save != null) _checked.add(save.id);
       _search.clear();
       _filter = SaveLibraryFilter.all;
     });
+    if (save != null) _revealOrganiseRow();
   }
+
+  /// Scrolls Organise to the row it was opened for. Rows are built as they come
+  /// into view, so a far one is reached a screen at a time.
+  void _revealOrganiseRow() =>
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final row = _organiseRow.currentContext;
+        if (row != null) {
+          Scrollable.ensureVisible(row, alignment: .3);
+          return;
+        }
+        if (!_organiseScroll.hasClients) return;
+        final position = _organiseScroll.position;
+        if (position.pixels >= position.maxScrollExtent) return;
+        _organiseScroll.jumpTo(
+          math.min(
+            position.pixels + position.viewportDimension,
+            position.maxScrollExtent,
+          ),
+        );
+        _revealOrganiseRow();
+      });
 
   void _reorder(List<SaveEntry> saves, int from, int to) {
     if (from == to) return;
@@ -653,7 +725,7 @@ class _SaveBrowserPanelState extends ConsumerState<SaveBrowserPanel> {
     tooltip: 'Organise',
     onPressed: () => _setOrganising(true),
     icon: Icon(
-      Icons.folder_outlined,
+      _organiseIcon,
       size: 22,
       color: StudioPalette.of(context).textSecondary,
     ),
@@ -805,10 +877,11 @@ class _SaveBrowserPanelState extends ConsumerState<SaveBrowserPanel> {
     if (view.saves.isEmpty) {
       return [
         message(
-          widget.captureSnapshot == null
-              ? 'No ${_noun}s in this project yet.'
-              : 'No ${_noun}s in this project yet.\n'
-                    'Save the current ${_savedAs()} to find it here.',
+          widget.emptyMessage ??
+              (widget.captureSnapshot == null
+                  ? 'No ${_noun}s in this project yet.'
+                  : 'No ${_noun}s in this project yet.\n'
+                        'Save the current ${_savedAs()} to find it here.'),
         ),
       ];
     }
@@ -909,8 +982,13 @@ class _SaveBrowserPanelState extends ConsumerState<SaveBrowserPanel> {
         : slivers;
   }
 
-  Widget _scroll(List<Widget> slivers, {required bool bounded}) {
+  Widget _scroll(
+    List<Widget> slivers, {
+    required bool bounded,
+    ScrollController? controller,
+  }) {
     final view = CustomScrollView(
+      controller: controller,
       shrinkWrap: !bounded,
       physics: bounded ? null : const NeverScrollableScrollPhysics(),
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
@@ -945,9 +1023,9 @@ class _SaveBrowserPanelState extends ConsumerState<SaveBrowserPanel> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         LibraryHeader(
-          title: _ownsHeader(context) ? 'Library' : null,
+          title: _ownsHeader(context) ? widget.title : null,
           detail: _headerDetail(view),
-          actions: [_organiseButton(context)],
+          actions: [if (widget.onPick == null) _organiseButton(context)],
         ),
         // A short sheet keeps its height for the saves.
         if (!short) ...top,
@@ -1128,42 +1206,41 @@ class _SaveBrowserPanelState extends ConsumerState<SaveBrowserPanel> {
           );
   }
 
-  Widget _moreButton(BuildContext context, SaveEntry save, {String? label}) {
+  /// The way from a save to its rename, move and delete, which all live in
+  /// Organise.
+  Widget _organiseSaveButton(
+    BuildContext context,
+    SaveEntry save, {
+    bool labelled = false,
+  }) {
+    const key = Key('libraryOrganiseSave');
+    const label = 'Organise…';
+    const icon = Icon(_organiseIcon, size: 20);
+    void open() => _setOrganising(true, save: save);
     final palette = StudioPalette.of(context);
-    return PopupMenuButton<_SaveAction>(
-      key: const Key('libraryMore'),
-      tooltip: 'More actions',
-      onSelected: (action) => _onSaveAction(save, action),
-      itemBuilder: (_) => const [
-        PopupMenuItem(value: _SaveAction.rename, child: Text('Rename')),
-        PopupMenuItem(value: _SaveAction.move, child: Text('Move to folder…')),
-        PopupMenuItem(value: _SaveAction.delete, child: Text('Delete')),
-      ],
-      child: Container(
-        constraints: const BoxConstraints(minWidth: 46, minHeight: 46),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: palette.glassBorder),
-        ),
-        child: Row(
-          mainAxisSize: label == null ? MainAxisSize.min : MainAxisSize.max,
-          mainAxisAlignment: MainAxisAlignment.center,
-          spacing: 6,
-          children: [
-            Icon(Icons.more_horiz, size: 20, color: palette.textPrimary),
-            if (label != null)
-              Text(
-                label,
-                style: TextStyle(
-                  color: palette.textPrimary,
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-          ],
-        ),
-      ),
+    final style = OutlinedButton.styleFrom(
+      foregroundColor: palette.textPrimary,
+      minimumSize: labelled ? const Size.fromHeight(46) : const Size(46, 46),
+      padding: labelled ? null : EdgeInsets.zero,
+      side: BorderSide(color: palette.glassBorder),
     );
+    return labelled
+        ? OutlinedButton.icon(
+            key: key,
+            style: style,
+            onPressed: open,
+            icon: icon,
+            label: const Text(label),
+          )
+        : Tooltip(
+            message: label,
+            child: OutlinedButton(
+              key: key,
+              style: style,
+              onPressed: open,
+              child: icon,
+            ),
+          );
   }
 
   Widget _saveActions(
@@ -1184,21 +1261,21 @@ class _SaveBrowserPanelState extends ConsumerState<SaveBrowserPanel> {
             spacing: 8,
             children: [
               Expanded(child: writer),
-              _moreButton(context, save),
+              _organiseSaveButton(context, save),
             ],
           ),
         ],
       );
     }
     if (load == null && writer == null) {
-      return _moreButton(context, save, label: 'More');
+      return _organiseSaveButton(context, save, labelled: true);
     }
     return Row(
       spacing: 8,
       children: [
         if (load != null) Expanded(child: load),
         if (writer != null) Expanded(child: writer),
-        _moreButton(context, save),
+        _organiseSaveButton(context, save),
       ],
     );
   }
@@ -1247,9 +1324,9 @@ class _SaveBrowserPanelState extends ConsumerState<SaveBrowserPanel> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         LibraryHeader(
-          title: _ownsHeader(context) ? 'Library' : null,
+          title: _ownsHeader(context) ? widget.title : null,
           detail: _headerDetail(view),
-          actions: [_organiseButton(context)],
+          actions: [if (widget.onPick == null) _organiseButton(context)],
         ),
         if (widget.banner case final banner?)
           Padding(
@@ -1307,12 +1384,14 @@ class _SaveBrowserPanelState extends ConsumerState<SaveBrowserPanel> {
                   ],
                 ),
               ),
-              Container(
-                width: 280,
-                decoration: BoxDecoration(border: Border(left: rule)),
-                padding: EdgeInsets.fromLTRB(18, 4, 18, math.max(16, inset)),
-                child: _detailPane(context, view, selected, short: short),
-              ),
+              // A pick leaves at once: there is nothing to detail.
+              if (widget.onPick == null)
+                Container(
+                  width: 280,
+                  decoration: BoxDecoration(border: Border(left: rule)),
+                  padding: EdgeInsets.fromLTRB(18, 4, 18, math.max(16, inset)),
+                  child: _detailPane(context, view, selected, short: short),
+                ),
             ],
           ),
         ),
@@ -1398,7 +1477,7 @@ class _SaveBrowserPanelState extends ConsumerState<SaveBrowserPanel> {
         if (save != null) ...[
           if (_canLoad) _loadButton(save),
           if (_canAddToWriter(save)) _writerButton(save),
-          _moreButton(context, save, label: 'More'),
+          _organiseSaveButton(context, save, labelled: true),
         ] else if (widget.captureSnapshot != null)
           _saveButton(),
       ],
@@ -1417,6 +1496,9 @@ class _SaveBrowserPanelState extends ConsumerState<SaveBrowserPanel> {
       for (final save in view.saves.values)
         if (_checked.contains(save.id)) save,
     ];
+    final revealedIn = view.groups
+        .where((group) => group.saves.any((save) => save.id == _organiseFor))
+        .firstOrNull;
     Future<void> run(Future<bool> Function(List<SaveEntry>) action) async {
       setState(() => _notice = null);
       if (await action(checked) && mounted) setState(_checked.clear);
@@ -1464,27 +1546,37 @@ class _SaveBrowserPanelState extends ConsumerState<SaveBrowserPanel> {
                 ),
               ],
             ),
-            _scroll([
-              for (final group in view.groups)
-                if (group.saves.isNotEmpty ||
-                    !group.isRoot && !group.isWriterSection)
-                  ..._organiseGroup(context, view, group),
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                  child: OutlinedButton.icon(
-                    key: const Key('saveBrowserNewFolder'),
-                    style: outlined,
-                    onPressed: () {
-                      setState(() => _notice = null);
-                      _newFolder(widget.rootFolderId);
-                    },
-                    icon: const Icon(Icons.add, size: 18),
-                    label: const Text('New folder'),
+            _scroll(
+              [
+                for (final group in view.groups)
+                  if (group.saves.isNotEmpty ||
+                      !group.isRoot && !group.isWriterSection)
+                    ..._organiseGroup(
+                      context,
+                      view,
+                      group,
+                      // A save linked from two sections has a row in each.
+                      revealed: group == revealedIn,
+                    ),
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                    child: OutlinedButton.icon(
+                      key: const Key('saveBrowserNewFolder'),
+                      style: outlined,
+                      onPressed: () {
+                        setState(() => _notice = null);
+                        _newFolder(widget.rootFolderId);
+                      },
+                      icon: const Icon(Icons.add, size: 18),
+                      label: const Text('New folder'),
+                    ),
                   ),
                 ),
-              ),
-            ], bounded: box.hasBoundedHeight),
+              ],
+              bounded: box.hasBoundedHeight,
+              controller: _organiseScroll,
+            ),
             if (_notice case final notice?)
               LibraryNotice(
                 message: notice,
@@ -1499,8 +1591,10 @@ class _SaveBrowserPanelState extends ConsumerState<SaveBrowserPanel> {
                   action(
                     'Rename',
                     checked.length == 1
-                        ? () =>
-                              _onSaveAction(checked.single, _SaveAction.rename)
+                        ? () {
+                            setState(() => _notice = null);
+                            _rename(checked.single);
+                          }
                         : null,
                   ),
                   action(
@@ -1520,31 +1614,35 @@ class _SaveBrowserPanelState extends ConsumerState<SaveBrowserPanel> {
   List<Widget> _organiseGroup(
     BuildContext context,
     _LibraryView view,
-    SaveLibraryGroup group,
-  ) {
+    SaveLibraryGroup group, {
+    required bool revealed,
+  }) {
     final palette = StudioPalette.of(context);
     final saves = group.saves;
     Widget row(int i, {Widget? trailing, bool sortable = false}) {
       final save = saves[i];
-      return SaveRow(
+      return KeyedSubtree(
         key: Key('libraryRow-${group.folderId}-${save.id}'),
-        description: view.describe(save),
-        checked: _checked.contains(save.id),
-        onTap: () => setState(() {
-          _notice = null;
-          if (!_checked.remove(save.id)) _checked.add(save.id);
-        }),
-        trailing: trailing,
-        semanticActions: !sortable
-            ? null
-            : {
-                if (i > 0)
-                  const CustomSemanticsAction(label: 'Move up'): () =>
-                      _reorder(saves, i, i - 1),
-                if (i < saves.length - 1)
-                  const CustomSemanticsAction(label: 'Move down'): () =>
-                      _reorder(saves, i, i + 1),
-              },
+        child: SaveRow(
+          key: revealed && save.id == _organiseFor ? _organiseRow : null,
+          description: view.describe(save),
+          checked: _checked.contains(save.id),
+          onTap: () => setState(() {
+            _notice = null;
+            if (!_checked.remove(save.id)) _checked.add(save.id);
+          }),
+          trailing: trailing,
+          semanticActions: !sortable
+              ? null
+              : {
+                  if (i > 0)
+                    const CustomSemanticsAction(label: 'Move up'): () =>
+                        _reorder(saves, i, i - 1),
+                  if (i < saves.length - 1)
+                    const CustomSemanticsAction(label: 'Move down'): () =>
+                        _reorder(saves, i, i + 1),
+                },
+        ),
       );
     }
 
@@ -1631,30 +1729,24 @@ class _SaveBrowserPanelState extends ConsumerState<SaveBrowserPanel> {
     ];
   }
 
-  Widget _folderMenu(BuildContext context, SaveLibraryGroup group) =>
-      PopupMenuButton<_FolderAction>(
-        key: Key('libraryFolderMenu-${group.folderId}'),
-        tooltip: 'Folder actions',
-        icon: Icon(
-          Icons.more_horiz,
-          size: 20,
-          color: StudioPalette.of(context).textSecondary,
-        ),
-        onSelected: (action) => _onFolderAction(group, action),
-        itemBuilder: (_) => const [
-          PopupMenuItem(value: _FolderAction.rename, child: Text('Rename')),
-          PopupMenuItem(
-            value: _FolderAction.addInside,
-            child: Text('New folder inside'),
-          ),
-          PopupMenuItem(value: _FolderAction.moveUp, child: Text('Move up')),
-          PopupMenuItem(
-            value: _FolderAction.moveDown,
-            child: Text('Move down'),
-          ),
-          PopupMenuItem(value: _FolderAction.delete, child: Text('Delete')),
-        ],
-      );
+  Widget _folderMenu(BuildContext context, SaveLibraryGroup group) {
+    final folder = ref
+        .read(saveSystemProvider)
+        .folders
+        .where((folder) => folder.id == group.folderId)
+        .firstOrNull;
+    if (folder == null) return const SizedBox.shrink();
+    return IconButton(
+      key: Key('libraryFolderMenu-${folder.id}'),
+      tooltip: 'Actions for ${folder.name}',
+      onPressed: () => _openFolderActions(folder),
+      icon: Icon(
+        Icons.more_horiz,
+        size: 20,
+        color: StudioPalette.of(context).textSecondary,
+      ),
+    );
+  }
 }
 
 /// What one build of the Library works on.

@@ -211,7 +211,7 @@ void main() {
     expect(size.height, greaterThanOrEqualTo(44));
     await tester.tap(menu);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Delete').last);
+    await tester.tap(find.text('Delete folder…'));
     await tester.pumpAndSettle();
     expect(find.text('Delete “Ordinary folder”?'), findsOneWidget);
     await tester.tap(find.byKey(const Key('libraryConfirmDelete')));

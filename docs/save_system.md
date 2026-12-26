@@ -114,8 +114,11 @@ the source key. Settings then exposes preserved entries under **Data Recovery**
 as read-only raw text. Each entry offers **Copy**, **Export**, and confirmed
 **Delete backup**; deletion removes only that entry. Recovery backups remain
 until explicitly deleted.
-The Settings screen presents these controls, including recovery, in compact
-divider-separated groups rather than separate cards.
+
+The Settings screen has five groups, each under its heading: **Appearance**
+(theme), **Music** (flat note names, default Harmony instrument), **Sound**
+(preview volume, guitar sound, metronome), **Display** (skip the out-of-key
+warning) and **Data & feedback** (recovery, Send feedback).
 
 Export preserves the stored string's UTF-8 bytes without decoding or
 re-encoding JSON. Filenames include a sanitized source key and a unique backup
@@ -317,13 +320,13 @@ pure functions in `lib/schema/rules/save_library_rules.dart`.
 
 - **Cards** show a miniature (vertical chord box with muted/open strings, base
   fret and capo; keyboard; notes; drum rows; song sections), the name, and the
-  chord with its notes. A pencil marks saves used in Writer, a warning sign
+  chord with its notes. A page marks saves used in Writer, a warning sign
   notes outside the project key. A save opened last is marked **Loaded**.
 - **Tap a card** to hear it (up to 4 s, `lib/schema/rules/save_audition_rules.dart`)
   and get its actions: **Load**, **Add to Writer** when the save is eligible,
-  and **⋯** with Rename, Move to folder… and Delete. Tapping it again, or ✕,
-  stops the sound and deselects. **Load** restores the save and closes the
-  Library.
+  and **Organise…**, which opens Organise with that save ticked and in view.
+  Tapping it again, or ✕, stops the sound and deselects. **Load** restores the
+  save and closes the Library. Browsing itself edits nothing.
 - **Search** covers names, chords and notes: an exact name comes first, then
   the chord, partial names, chords on the same root, and last the shapes that
   contain every note asked for, shown as `contains C E`. Either accidental
@@ -334,8 +337,9 @@ pure functions in `lib/schema/rules/save_library_rules.dart`.
   suggestions from the current chord, notes and scale, and for a folder.
 - **Organise** (the folder button) selects several saves to move or delete,
   renames one, reorders by dragging the handle (or with the row's screen-reader
-  actions), and creates, renames, reorders and deletes folders. Writer section
-  folders are locked. Deleting always asks first and says when a folder also
+  actions), and creates folders. A folder's **•••** opens its sheet: **Rename…**,
+  **New folder inside…**, **Move up**, **Move down** and **Delete folder…**.
+  Writer section folders are locked. Deleting always asks first and says when a folder also
   holds saves of other instruments. Saves used in Writer cannot be deleted, and
   those in a section folder cannot be moved; the reason is shown in the sheet.
 
@@ -343,6 +347,10 @@ From 720 px (scaled with the text size) the Library has three panes: folders,
 saves, details with the actions. A folder chosen there stops applying when the
 Library becomes narrow, for example when the phone is turned upright. On short
 screens search and filters scroll with the saves. All targets are at least 44×44 px.
+
+**Pick mode** (`onPick`) is the same list without **Organise**, details or a save
+button: a tap hands the save to the host. The Piano Roll's **Add from Library**
+uses it.
 
 When Writer reconciliation preserves two different versions of a save, the
 recovered entry is labeled **Recovered · “original name”** and the original
@@ -357,10 +365,12 @@ after the Library closes.
 | `allowedInstruments` | `Set<String>?` | Allowlist of snapshot types; when combined with `instrumentFilter`, a save must satisfy both filters |
 | `captureSnapshot` | `InstrumentSnapshot Function()?` | Captures a snapshot from the current instrument state for saving |
 | `onLoad` | `void Function(InstrumentSnapshot)?` | Applies a loaded snapshot to the current instrument |
-| `onPick` | `void Function(SaveEntry)?` | Callback for picking a save entry (alternative to onLoad) |
+| `onPick` | `void Function(SaveEntry)?` | Pick mode: a tap hands over the save (alternative to `onLoad`) |
+| `accepts` | `bool Function(SaveEntry)?` | Leaves out the saves it refuses, on top of the filters above |
+| `title` / `emptyMessage` | `String` / `String?` | Name of the sheet, `Library` by default, and what an empty list says |
 | `onUseInWriter` / `canUseInWriter` | callbacks | Show **Add to Writer** for the saves that qualify; the host picks the destination |
 | `banner` | `Widget?` | Shown above the saves, e.g. **Update linked save** |
-| `rootFolderId` | `String?` | The project (or Dump) whose saves are listed; `null` = every folder |
+| `rootFolderId` | `String?` | The project (or Dump) whose saves are listed; `null` = every project, the open one first |
 
 ### Projects: `ProjectPickerSheet` (`lib/ui/project_picker_sheet.dart`)
 `ProjectPickerSheet.show(context, allowDump:)` is the one place to open, create,
@@ -409,7 +419,7 @@ ideas stay in Dump. Opening a linked voicing for editing offers **Update linked
 save** only while that save still has a Writer link.
 
 ### `PianoRollSaveStackLoader` (`lib/features/piano_roll/piano_roll_save_stack_loader.dart`)
-A separate importer that lets the piano roll browse saved fretboard/piano snapshots and place their note stacks onto the timeline. Contrasts with `PianoRollSavePanel` which saves/loads the full piano roll session.
+**Add from Library** in the Piano Roll: the Library in pick mode over every project's chords, then a placement step that stacks the chosen one on the timeline. `PianoRollSavePanel` is the Library of whole rolls.
 
 ---
 
@@ -423,12 +433,12 @@ Stores app-wide preferences persisted to `SharedPreferences`:
 |---|---|---|
 | `suppressOutOfKeyAlert` | `false` | Suppress the out-of-key confirmation dialog |
 | `noteVolume` | `0.8` | Playback volume (0.0–1.0) |
-| `guitarTone` | `clean` | Device-local Clean or Distorted electric guitar, chosen in Fretboard's Sound menu; shared with Writer Harmony, Guitar Strum and legacy Melody guitar playback, but not explicit Melody lane sounds |
+| `guitarTone` | `clean` | Device-local Clean or Distorted electric guitar, chosen in Settings, in Fretboard's Sound menu or in a guitar track's sheet; shared with Writer Harmony, Guitar Strum and legacy Melody guitar playback, but not explicit Melody lane sounds |
 | `showNoteLabels` | `true` | Render note-name text on instrument canvases |
 | `noteSpelling` | `sharps` | Global musical-label spelling; **Prefer flat note names** selects `flats` |
 | `themeVariant` | `flowMint` | Device-local `flowMint` or `flowLime` palette |
 | `humSensitivity` | `balanced` | Hum-to-MIDI pitch sensitivity preset |
-| `metronomeEnabled` | `true` | Piano roll metronome toggle |
+| `metronomeEnabled` | `true` | Click on every beat in the Writer and the Piano Roll; one switch, shown in Settings, the Writer menu and Roll setup |
 
 Appearance and spelling are persisted in the existing settings JSON; missing or
 unknown theme values, including the retired `studio` and `studioMuzician`,

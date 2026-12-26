@@ -598,7 +598,7 @@ pattern and its linked placements. **Save** still commits a new pattern.
 
 A block crossing rows has continuation segments and one final-edge handle;
 drag to resize in whole bars,
-or use **Adjust placement** to move or resize without dragging. Resizing stops
+or use **Placement…** to move or resize without dragging. Resizing stops
 at the placement limit: the last-note bar for normalized melodies, or the
 rounded-up stored length for legacy non-bar-aligned patterns until their next
 save. An over-long legacy placement can shrink directly to a valid span, while

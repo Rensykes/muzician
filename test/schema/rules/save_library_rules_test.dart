@@ -237,6 +237,24 @@ void main() {
     });
   });
 
+  test('without a root the chosen folder is listed first', () {
+    const other = SaveFolder(id: 'q', name: 'Other', createdAt: 9, order: 1);
+    final state = _state([_save('a', 'p'), _save('b', 'q')]);
+    final both = state.copyWith(folders: [...state.folders, other]);
+    List<String> titles(String? first) => [
+      for (final group in buildSaveLibrary(
+        both,
+        rootFolderId: null,
+        firstFolderId: first,
+        accepts: (_) => true,
+      ))
+        group.title,
+    ];
+    expect(titles(null), ['Riva', 'Other']);
+    expect(titles('q'), ['Other', 'Riva']);
+    expect(titles('gone'), ['Riva', 'Other']);
+  });
+
   group('description', () {
     test('names the chord only when the save name does not', () {
       final am = _shape(const ['E', 'A', 'C']);

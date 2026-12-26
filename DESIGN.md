@@ -101,6 +101,8 @@ Words: *Project* (the container), *Section*, *Track* (called lane in the code), 
 | Mixer | `equalizer` |
 | Versions | `history` |
 | Library | `library_music_outlined` |
+| Add from Library, picking a save to use here | `library_add_outlined` |
+| Organise the Library | `folder_outlined` |
 | Played on guitar, chords or notes | `grid_on_rounded`, as the Fretboard tab |
 | Played on piano, chords or notes | `piano_outlined`, as the Piano tab |
 | Drum kit, Audio | `graphic_eq`, `mic` |

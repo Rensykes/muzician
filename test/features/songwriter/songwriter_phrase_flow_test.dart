@@ -171,7 +171,7 @@ void main() {
         }
         for (final label in [
           'Piano Roll help',
-          'Roll Settings',
+          'Roll setup',
           'Quick',
           'Hum recorder',
         ]) {

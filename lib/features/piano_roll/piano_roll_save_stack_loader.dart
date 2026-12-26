@@ -1,23 +1,60 @@
-/// PianoRollSaveStackLoader – folder browser that loads saved instrument
-/// snapshots as note stacks into the piano roll (exact or pitch-class mode).
+/// PianoRollSaveStackLoader – picks a save from the Library and stacks its
+/// notes in the piano roll.
 library;
 
 import 'dart:math';
-import 'package:material_ui/material_ui.dart';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../models/piano_roll.dart';
 import '../../models/save_system.dart';
-import '../../store/save_system_store.dart';
-import '../../store/piano_roll_store.dart';
-import '../../store/settings_store.dart';
-import '../../schema/rules/piano_roll_rules.dart' as rules;
+import '../../models/songwriter.dart' show SongwriterProjectSnapshot;
 import '../../schema/rules/piano_roll_import_rules.dart' as import_rules;
-import '../../schema/rules/save_system_rules.dart';
+import '../../schema/rules/piano_roll_rules.dart' as rules;
+import '../../schema/rules/save_library_rules.dart';
+import '../../store/piano_roll_store.dart';
+import '../../store/save_system_store.dart';
+import '../../store/settings_store.dart';
 import '../../theme/studio_theme.dart';
 import '../../ui/core/muzician_dialog.dart';
+import '../../ui/library_sheet.dart';
+import '../../ui/save_browser_panel.dart';
+import '../../ui/save_library_dialogs.dart' show LibraryChip;
+import '../../ui/save_previews/save_preview_thumbnail.dart';
+import '../../ui/transport_strip.dart' show tickToBarBeatDisplay;
 import '../../utils/note_utils.dart';
 
-// ── Widget ──────────────────────────────────────────────────────────────────
+const _stackTicks = 4;
+
+/// MIDI notes [save] adds between [lo] and [hi]: as saved when [exact],
+/// otherwise one of each note, moved inside the range.
+List<int> _stackMidis(
+  SaveEntry save, {
+  required bool exact,
+  int lo = 0,
+  int hi = 127,
+}) {
+  final snapshot = save.snapshot;
+  return import_rules.extractSnapshotImportMidis(
+        // A chord kept for Writer holds its shape one level down.
+        snapshot is HarmonyChordSnapshot ? snapshot.instrumentState : snapshot,
+        exactPitchClassMode: exact,
+        lo: lo,
+        hi: hi,
+      ) ??
+      const [];
+}
+
+/// Whether [save] is something to stack. Phrases are loaded whole from the
+/// Library, and a version is a whole song.
+bool _canStack(SaveEntry save) => switch (save.snapshot) {
+  PianoRollSnapshot() || SongwriterProjectSnapshot() => false,
+  final snapshot =>
+    snapshot.selectedNotes.isNotEmpty ||
+        _stackMidis(save, exact: true).isNotEmpty,
+};
 
 class PianoRollSaveStackLoader extends ConsumerStatefulWidget {
   final VoidCallback? onStackAdded;
@@ -30,623 +67,296 @@ class PianoRollSaveStackLoader extends ConsumerStatefulWidget {
 
 class _PianoRollSaveStackLoaderState
     extends ConsumerState<PianoRollSaveStackLoader> {
-  String? _currentFolderId;
-  String? _selectedSaveId;
-  String _placementMode = 'exact';
+  String? _pickedId;
+  bool _exact = true;
+
+  void _pick(SaveEntry save) {
+    HapticFeedback.selectionClick();
+    FocusScope.of(context).unfocus();
+    final roll = ref.read(pianoRollProvider);
+    setState(() {
+      _pickedId = save.id;
+      // Start from what works: a shape can lie outside the visible range.
+      _exact = _visibleMidis(save, roll, exact: true).isNotEmpty;
+    });
+  }
+
+  List<int> _visibleMidis(
+    SaveEntry save,
+    PianoRollState roll, {
+    required bool exact,
+  }) => _stackMidis(
+    save,
+    exact: exact,
+    lo: roll.pitchRangeStart,
+    hi: roll.pitchRangeEnd,
+  );
+
+  /// The selected column, else right after the last note.
+  int _startTick(PianoRollState roll) {
+    final selected = roll.selectedColumnTick;
+    if (selected != null) return selected;
+    final lastTick =
+        rules.totalTicks(roll.config.timeSignature, roll.config.totalMeasures) -
+        1;
+    final end = roll.notes.fold<int>(
+      0,
+      (acc, note) => max(acc, note.startTick + note.durationTicks),
+    );
+    return end.clamp(0, lastTick);
+  }
+
+  Future<void> _add(SaveEntry save) async {
+    final roll = ref.read(pianoRollProvider);
+    final notifier = ref.read(pianoRollProvider.notifier);
+    final midis = _visibleMidis(save, roll, exact: _exact);
+    if (midis.isEmpty) return;
+    final startTick = _startTick(roll);
+    final close = LibrarySheetScope.maybeOf(context)?.close;
+
+    final conflicting = [
+      for (final note in roll.notes)
+        if (note.startTick == startTick) note,
+    ];
+    if (conflicting.isNotEmpty) {
+      final overwrite = await _askAboutConflict(conflicting.length);
+      if (overwrite == null || !mounted) return;
+      if (overwrite) {
+        for (final note in conflicting) {
+          notifier.removeNote(note.id);
+        }
+      }
+    }
+
+    notifier.addNoteStack(midis, startTick, _stackTicks);
+    notifier.selectColumn(startTick);
+
+    // Centre the visible range on the added notes.
+    final center = ((midis.reduce(min) + midis.reduce(max)) / 2).round();
+    final span = roll.pitchRangeEnd - roll.pitchRangeStart;
+    final rangeStart = max(rules.minMidi, center - span ~/ 2);
+    notifier.setPitchRange(rangeStart, min(rules.maxMidi, rangeStart + span));
+
+    HapticFeedback.mediumImpact();
+    widget.onStackAdded?.call();
+    // The stack is what the user came for: show it.
+    if (close != null) {
+      close();
+    } else {
+      setState(() => _pickedId = null);
+    }
+  }
+
+  /// True to replace the notes already in the column, false to keep them, null
+  /// to add nothing.
+  Future<bool?> _askAboutConflict(int count) => showStudioDialog<bool>(
+    context: context,
+    builder: (ctx) => MuzicianDialog(
+      title: 'Notes already present',
+      content: Text(
+        '$count note${count == 1 ? '' : 's'} already exist at this column. '
+        'What would you like to do?',
+      ),
+      actions: [
+        MuzicianDialogButton('Cancel', onPressed: () => Navigator.pop(ctx)),
+        MuzicianDialogButton(
+          'Keep both',
+          emphasis: MuzicianDialogEmphasis.primary,
+          onPressed: () => Navigator.pop(ctx, false),
+        ),
+        MuzicianDialogButton(
+          'Overwrite',
+          color: StudioPalette.of(ctx).orange,
+          onPressed: () => Navigator.pop(ctx, true),
+        ),
+      ],
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
-    final ssState = ref.watch(saveSystemProvider);
-    final prState = ref.watch(pianoRollProvider);
-    final spelling = ref.watch(
-      settingsProvider.select((settings) => settings.noteSpelling),
+    final picked = ref.watch(
+      saveSystemProvider.select(
+        (state) => state.saves.where((s) => s.id == _pickedId).firstOrNull,
+      ),
     );
-    final prNotifier = ref.read(pianoRollProvider.notifier);
-
-    // Build breadcrumb
-    final breadcrumb = <SaveFolder>[];
-    String? walkId = _currentFolderId;
-    while (walkId != null) {
-      final folder = ssState.folders.where((f) => f.id == walkId).firstOrNull;
-      if (folder == null) break;
-      breadcrumb.insert(0, folder);
-      walkId = folder.parentId;
-    }
-
-    // Items at current level
-    final subFolders = getChildFolders(ssState.folders, _currentFolderId)
-      ..sort((a, b) => a.order.compareTo(b.order));
-    final saves = getSavesInFolder(ssState.saves, _currentFolderId ?? '')
-      ..sort((a, b) => a.order.compareTo(b.order));
-
-    // Filter out full piano roll snapshots — this loader only imports
-    // fretboard + piano snapshots as note stacks.
-    final filteredSaves = saves
-        .where((s) => s.snapshot is! PianoRollSnapshot)
-        .toList();
-
-    // Resolve saves at root when no folder selected
-    final rootSaves = _currentFolderId == null ? <SaveEntry>[] : filteredSaves;
-
-    final selectedSave = _selectedSaveId != null
-        ? ssState.saves.where((s) => s.id == _selectedSaveId).firstOrNull
-        : null;
-
-    final previewMidis = selectedSave != null
-        ? import_rules.extractSnapshotImportMidis(
-                selectedSave.snapshot,
-                exactPitchClassMode: _placementMode == 'exact',
-                lo: prState.pitchRangeStart,
-                hi: prState.pitchRangeEnd,
-              ) ??
-              <int>[]
-        : <int>[];
-
-    Future<void> handleAddStack() async {
-      if (previewMidis.isEmpty) return;
-      final maxTicks = rules.totalTicks(
-        prState.config.timeSignature,
-        prState.config.totalMeasures,
-      );
-      final fallbackStart = min(
-        maxTicks - 1,
-        prState.notes.fold<int>(
-          0,
-          (acc, n) => max(acc, n.startTick + n.durationTicks),
+    return Stack(
+      fit: StackFit.passthrough,
+      children: [
+        // Kept while a save is placed, so that going back finds the same list.
+        Offstage(
+          offstage: picked != null,
+          child: SaveBrowserPanel(
+            title: 'Add from Library',
+            accepts: _canStack,
+            emptyMessage:
+                'No chords to add yet.\n'
+                'Save one on Fretboard or Piano to find it here.',
+            onPick: _pick,
+          ),
         ),
-      ).clamp(0, maxTicks - 1);
-      final startTick = prState.selectedColumnTick ?? fallbackStart;
-
-      // Conflict check: notes already present at the target column.
-      final conflicting = prState.notes
-          .where((n) => n.startTick == startTick)
-          .toList();
-      if (conflicting.isNotEmpty) {
-        final action = await showStudioDialog<String>(
-          context: context,
-          builder: (ctx) => MuzicianDialog(
-            title: 'Notes already present',
-            content: Text(
-              '${conflicting.length} note${conflicting.length != 1 ? 's' : ''} '
-              'already exist at this column. What would you like to do?',
-            ),
-            actions: [
-              MuzicianDialogButton(
-                'Cancel',
-                onPressed: () => Navigator.pop(ctx, 'cancel'),
-              ),
-              MuzicianDialogButton(
-                'Keep both',
-                emphasis: MuzicianDialogEmphasis.primary,
-                onPressed: () => Navigator.pop(ctx, 'merge'),
-              ),
-              MuzicianDialogButton(
-                'Overwrite',
-                color: StudioPalette.of(ctx).orange,
-                onPressed: () => Navigator.pop(ctx, 'overwrite'),
-              ),
-            ],
-          ),
-        );
-        if (action == null || action == 'cancel') return;
-        if (action == 'overwrite') {
-          for (final n in conflicting) {
-            prNotifier.removeNote(n.id);
-          }
-        }
-        // 'merge' simply falls through and adds on top.
-      }
-
-      prNotifier.addNoteStack(previewMidis, startTick, 4);
-      prNotifier.selectColumn(startTick);
-
-      // Centre pitch range on added notes.
-      final minM = previewMidis.reduce(min);
-      final maxM = previewMidis.reduce(max);
-      final midCenter = ((minM + maxM) / 2).round();
-      final span = prState.pitchRangeEnd - prState.pitchRangeStart;
-      final newStart = max(21, midCenter - span ~/ 2);
-      final newEnd = min(108, newStart + span);
-      prNotifier.setPitchRange(newStart, newEnd);
-
-      HapticFeedback.mediumImpact();
-      widget.onStackAdded?.call();
-    }
-
-    return Container(
-      decoration: BoxDecoration(
-        color: StudioPalette.of(context).glassBg,
-        border: Border.all(
-          color: StudioPalette.of(context).glassBorder,
-          width: 0.5,
-        ),
-        borderRadius: BorderRadius.circular(16),
-      ),
-      padding: const EdgeInsets.all(12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            'Load from Saves',
-            style: TextStyle(
-              color: StudioPalette.of(context).textSecondary,
-              fontSize: 13,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-
-          // ── Breadcrumb ──
-          if (_currentFolderId != null) ...[
-            const SizedBox(height: 8),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  GestureDetector(
-                    onTap: () => setState(() {
-                      _currentFolderId = null;
-                      _selectedSaveId = null;
-                    }),
-                    child: Text(
-                      '⌂',
-                      style: TextStyle(
-                        color: StudioPalette.of(context).sky,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                  ...breadcrumb.asMap().entries.expand(
-                    (e) => [
-                      Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 4),
-                        child: Text(
-                          '›',
-                          style: TextStyle(
-                            color: StudioPalette.of(context).textMuted,
-                            fontSize: 12,
-                          ),
-                        ),
-                      ),
-                      GestureDetector(
-                        onTap: () => setState(() {
-                          _currentFolderId = e.value.id;
-                          _selectedSaveId = null;
-                        }),
-                        child: Text(
-                          e.value.name,
-                          style: TextStyle(
-                            color: e.key == breadcrumb.length - 1
-                                ? StudioPalette.of(context).textPrimary
-                                : StudioPalette.of(context).textSecondary,
-                            fontSize: 12,
-                            fontWeight: e.key == breadcrumb.length - 1
-                                ? FontWeight.w600
-                                : FontWeight.normal,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 4),
-            // Back button
-            GestureDetector(
-              onTap: () => setState(() {
-                _currentFolderId = breadcrumb.length > 1
-                    ? breadcrumb[breadcrumb.length - 2].id
-                    : null;
-                _selectedSaveId = null;
-              }),
-              child: Container(
-                padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 8),
-                decoration: BoxDecoration(
-                  color:
-                      (StudioPalette.of(context).isStudio
-                              ? StudioPalette.of(context).textPrimary
-                              : Colors.white)
-                          .withValues(alpha: 0.06),
-                  border: Border.all(
-                    color:
-                        (StudioPalette.of(context).isStudio
-                                ? StudioPalette.of(context).textPrimary
-                                : Colors.white)
-                            .withValues(alpha: 0.12),
-                    width: 0.5,
-                  ),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  '← Back',
-                  style: TextStyle(
-                    color: StudioPalette.of(context).textSecondary,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ),
-          ],
-
-          const SizedBox(height: 8),
-
-          // ── List ──
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxHeight: 200),
-            child: SingleChildScrollView(
-              child: Column(
-                children: [
-                  if (_currentFolderId == null && subFolders.isEmpty)
-                    Padding(
-                      padding: EdgeInsets.symmetric(vertical: 8),
-                      child: Text(
-                        'No folders yet. Create saves in the Fretboard or Piano tab first.',
-                        style: TextStyle(
-                          color: StudioPalette.of(context).textMuted,
-                          fontSize: 12,
-                        ),
-                        textAlign: TextAlign.center,
-                      ),
-                    ),
-                  // Folders
-                  ...subFolders.map(
-                    (folder) => GestureDetector(
-                      onTap: () {
-                        setState(() {
-                          _currentFolderId = folder.id;
-                          _selectedSaveId = null;
-                        });
-                        HapticFeedback.selectionClick();
-                      },
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          vertical: 4,
-                          horizontal: 4,
-                        ),
-                        child: Row(
-                          children: [
-                            Text(
-                              folder.progressionMeta != null ? '🎼' : '📁',
-                              style: const TextStyle(fontSize: 16),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                folder.name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: StudioPalette.of(
-                                    context,
-                                  ).textSecondary,
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                            ),
-                            Text(
-                              '›',
-                              style: TextStyle(
-                                color: StudioPalette.of(context).textMuted,
-                                fontSize: 16,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                  // Saves
-                  if (_currentFolderId != null &&
-                      rootSaves.isEmpty &&
-                      subFolders.isEmpty)
-                    Padding(
-                      padding: EdgeInsets.symmetric(vertical: 8),
-                      child: Text(
-                        'No saves in this folder.',
-                        style: TextStyle(
-                          color: StudioPalette.of(context).textMuted,
-                          fontSize: 12,
-                        ),
-                        textAlign: TextAlign.center,
-                      ),
-                    ),
-                  ...rootSaves.map((save) {
-                    final isSelected = _selectedSaveId == save.id;
-                    final icon = save.snapshot.instrument == 'piano'
-                        ? '🎹'
-                        : '🎸';
-                    return GestureDetector(
-                      onTap: () {
-                        setState(() {
-                          _selectedSaveId = isSelected ? null : save.id;
-                        });
-                        HapticFeedback.selectionClick();
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          vertical: 8,
-                          horizontal: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: isSelected
-                              ? StudioPalette.of(
-                                  context,
-                                ).sky.withValues(alpha: 0.12)
-                              : Colors.transparent,
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Row(
-                          children: [
-                            Text(icon, style: const TextStyle(fontSize: 16)),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                save.name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: isSelected
-                                      ? StudioPalette.of(context).sky
-                                      : StudioPalette.of(context).textSecondary,
-                                  fontSize: 13,
-                                  fontWeight: isSelected
-                                      ? FontWeight.w700
-                                      : FontWeight.w500,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
-                  }),
-                ],
-              ),
-            ),
-          ),
-
-          // ── Selected save controls ──
-          if (selectedSave != null) ...[
-            Divider(
-              color: StudioPalette.of(context).glassBorder,
-              height: 16,
-              thickness: 0.5,
-            ),
-            // Note preview
-            Row(
-              children: [
-                Text(
-                  'Notes:',
-                  style: TextStyle(
-                    color: StudioPalette.of(context).textSecondary,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: selectedSave.snapshot.selectedNotes.isNotEmpty
-                          ? selectedSave.snapshot.selectedNotes
-                                .map(
-                                  (note) => Container(
-                                    margin: const EdgeInsets.only(right: 6),
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 3,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: StudioPalette.of(
-                                        context,
-                                      ).sky.withValues(alpha: 0.15),
-                                      border: Border.all(
-                                        color: StudioPalette.of(
-                                          context,
-                                        ).sky.withValues(alpha: 0.35),
-                                        width: 0.5,
-                                      ),
-                                      borderRadius: BorderRadius.circular(6),
-                                    ),
-                                    child: Text(
-                                      formatRootChoiceLabel(
-                                        note,
-                                        spelling: spelling,
-                                      ),
-                                      style: TextStyle(
-                                        color: StudioPalette.of(context).sky,
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                  ),
-                                )
-                                .toList()
-                          : [
-                              Text(
-                                'No pitch classes saved.',
-                                style: TextStyle(
-                                  color: StudioPalette.of(context).textMuted,
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            // Chord/scale context
-            if (selectedSave.snapshot.pendingChord != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text(
-                  'Chord: ${formatRecognizedChordLabel(symbol: selectedSave.snapshot.pendingChord!.symbol, rootPc: noteToPC[toSharp(selectedSave.snapshot.pendingChord!.root)] ?? -1, quality: selectedSave.snapshot.pendingChord!.quality, spelling: spelling)}',
-                  style: TextStyle(
-                    color: StudioPalette.of(context).violet,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ),
-            if (selectedSave.snapshot.pendingScale != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text(
-                  'Scale: ${formatRootChoiceLabel(selectedSave.snapshot.pendingScale!.root, spelling: spelling)} ${selectedSave.snapshot.pendingScale!.scaleName}',
-                  style: TextStyle(
-                    color: StudioPalette.of(context).violet,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ),
-
-            const SizedBox(height: 8),
-
-            // Placement mode toggle
-            Row(
-              children: [
-                Text(
-                  'Placement:',
-                  style: TextStyle(
-                    color: StudioPalette.of(context).textSecondary,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                _ModePill(
-                  label: 'Exact MIDI',
-                  active: _placementMode == 'exact',
-                  onTap: () => setState(() => _placementMode = 'exact'),
-                ),
-                const SizedBox(width: 8),
-                _ModePill(
-                  label: 'Pitch Class',
-                  active: _placementMode == 'pitch-class',
-                  onTap: () => setState(() => _placementMode = 'pitch-class'),
-                ),
-              ],
-            ),
-
-            const SizedBox(height: 6),
-
-            // MIDI preview / warning
-            if (previewMidis.isNotEmpty)
-              Text(
-                '${previewMidis.length} MIDI note${previewMidis.length != 1 ? 's' : ''} · MIDI [${previewMidis.join(', ')}]',
-                style: TextStyle(
-                  color: StudioPalette.of(context).textMuted,
-                  fontSize: 11,
-                  fontStyle: FontStyle.italic,
-                ),
-              )
-            else
-              Text(
-                _placementMode == 'exact'
-                    ? 'No exact positions saved. Try Pitch Class mode.'
-                    : 'No pitch classes could be mapped to the current range.',
-                style: TextStyle(
-                  color: StudioPalette.of(context).orange,
-                  fontSize: 11,
-                ),
-              ),
-
-            const SizedBox(height: 8),
-
-            // Add Stack button
-            GestureDetector(
-              onTap: previewMidis.isNotEmpty ? handleAddStack : null,
-              child: AnimatedOpacity(
-                opacity: previewMidis.isNotEmpty ? 1.0 : 0.4,
-                duration: const Duration(milliseconds: 150),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(vertical: 10),
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: StudioPalette.of(
-                      context,
-                    ).sky.withValues(alpha: 0.18),
-                    border: Border.all(
-                      color: StudioPalette.of(
-                        context,
-                      ).sky.withValues(alpha: 0.45),
-                      width: 0.5,
-                    ),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Text(
-                    '＋ Add Stack${prState.selectedColumnTick != null ? ' at beat ${prState.selectedColumnTick! + 1}' : ''}',
-                    style: TextStyle(
-                      color: StudioPalette.of(context).sky,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ],
-      ),
+        if (picked != null) _buildPlacement(context, picked),
+      ],
     );
   }
-}
 
-// ── Mode Pill ───────────────────────────────────────────────────────────────
-
-class _ModePill extends StatelessWidget {
-  final String label;
-  final bool active;
-  final VoidCallback onTap;
-
-  const _ModePill({
-    required this.label,
-    required this.active,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 12),
-        decoration: BoxDecoration(
-          color: active
-              ? StudioPalette.of(context).sky.withValues(alpha: 0.2)
-              : (StudioPalette.of(context).isStudio
-                        ? StudioPalette.of(context).textPrimary
-                        : Colors.white)
-                    .withValues(alpha: 0.05),
-          border: Border.all(
-            color: active
-                ? StudioPalette.of(context).sky
-                : (StudioPalette.of(context).isStudio
-                          ? StudioPalette.of(context).textPrimary
-                          : Colors.white)
-                      .withValues(alpha: 0.14),
-            width: 0.5,
+  Widget _buildPlacement(BuildContext context, SaveEntry save) {
+    final palette = StudioPalette.of(context);
+    final roll = ref.watch(pianoRollProvider);
+    final spelling = ref.watch(settingsProvider.select((s) => s.noteSpelling));
+    final midis = _visibleMidis(save, roll, exact: _exact);
+    final left = _exact
+        ? _stackMidis(save, exact: true).length - midis.length
+        : 0;
+    final scale = save.snapshot.pendingScale;
+    final muted = TextStyle(color: palette.textMuted, fontSize: 13);
+    final warning = TextStyle(color: palette.orange, fontSize: 13);
+    Widget content({required bool short}) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // A short sheet keeps its height for the choices.
+        if (!short) ...[
+          SavePreviewThumbnail(
+            snapshot: save.snapshot,
+            width: double.infinity,
+            height: 120,
           ),
-          borderRadius: BorderRadius.circular(8),
+          const SizedBox(height: 12),
+        ],
+        Text(
+          saveSubtitle(save, spelling),
+          style: TextStyle(color: palette.textSecondary, fontSize: 15),
         ),
-        child: Text(
-          label,
-          style: TextStyle(
-            color: active
-                ? StudioPalette.of(context).sky
-                : StudioPalette.of(context).textMuted,
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
+        if (scale != null)
+          Text(
+            'Scale: ${formatRootChoiceLabel(scale.root, spelling: spelling)} '
+            '${scale.scaleName}',
+            style: muted,
+          ),
+        const SizedBox(height: 16),
+        Semantics(
+          header: true,
+          child: Text(
+            'Placement',
+            style: TextStyle(
+              color: palette.textPrimary,
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+            ),
           ),
         ),
-      ),
+        const SizedBox(height: 4),
+        Wrap(
+          spacing: 8,
+          children: [
+            for (final (label, exact) in const [
+              ('Exact MIDI', true),
+              ('Pitch Class', false),
+            ])
+              LibraryChip(
+                label: label,
+                selected: _exact == exact,
+                onTap: () => setState(() => _exact = exact),
+              ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Text(
+          _exact
+              ? 'The notes as they were saved, octaves included.'
+              : 'One of each note, inside the visible range.',
+          style: muted,
+        ),
+        const SizedBox(height: 12),
+        if (midis.isEmpty)
+          Text(
+            _exact
+                ? 'No exact positions in the visible range. Try Pitch Class.'
+                : 'No notes fit the visible range.',
+            style: warning,
+          )
+        else
+          Text(
+            [
+              for (final midi in midis)
+                formatMidiNoteLabel(midi, spelling: spelling),
+            ].join(' · '),
+            style: TextStyle(color: palette.textPrimary, fontSize: 15),
+          ),
+        if (midis.isNotEmpty && left > 0)
+          Text(
+            '$left note${left == 1 ? '' : 's'} outside the visible range will '
+            'be left out.',
+            style: warning,
+          ),
+      ],
+    );
+    final position = tickToBarBeatDisplay(
+      _startTick(roll),
+      roll.config.timeSignature,
+    );
+    return LayoutBuilder(
+      builder: (context, box) {
+        Widget centred(Widget child) => Center(
+          heightFactor: 1,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: child,
+          ),
+        );
+        final body = Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+          child: centred(
+            content(short: box.hasBoundedHeight && box.maxHeight < 420),
+          ),
+        );
+        return Column(
+          mainAxisSize: box.hasBoundedHeight
+              ? MainAxisSize.max
+              : MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                const SizedBox(width: 6),
+                IconButton(
+                  key: const Key('rollStackBack'),
+                  tooltip: 'Back to the Library',
+                  onPressed: () => setState(() => _pickedId = null),
+                  icon: Icon(
+                    Icons.arrow_back_rounded,
+                    size: 22,
+                    color: palette.textSecondary,
+                  ),
+                ),
+                Expanded(child: LibraryHeader(title: save.name)),
+              ],
+            ),
+            if (box.hasBoundedHeight)
+              Expanded(child: SingleChildScrollView(child: body))
+            else
+              body,
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                16,
+                8,
+                16,
+                max(12, MediaQuery.paddingOf(context).bottom),
+              ),
+              child: centred(
+                FilledButton(
+                  key: const Key('rollStackAdd'),
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size.fromHeight(46),
+                  ),
+                  onPressed: midis.isEmpty ? null : () => _add(save),
+                  child: Text('Add stack at $position'),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }

@@ -8,14 +8,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 /// The shell's tabs, in navigation order: the index is the tab's.
 enum AppWorkspace { fretboard, piano, roll, writer, settings }
 
-/// One request to show [workspace]. Compared by identity, so asking twice for
-/// the same workspace is two requests.
+/// One request to show [workspace], and its guided tour when [tour] is set.
+/// Compared by identity, so asking twice for the same workspace is two requests.
 @immutable
 class WorkspaceRequest {
   // Not const: equal constants are one instance, and would be one request.
   // ignore: prefer_const_constructors_in_immutables
-  WorkspaceRequest(this.workspace);
+  WorkspaceRequest(this.workspace, {this.tour = false});
   final AppWorkspace workspace;
+
+  /// Only the Writer has a tour, and starts it itself.
+  final bool tour;
 }
 
 /// The latest request, null until the first one. It says what was asked for,
@@ -26,7 +29,8 @@ class WorkspaceNavigationNotifier extends Notifier<WorkspaceRequest?> {
 
   /// Shows [workspace] exactly as tapping its tab does. Ignored while the app
   /// is still starting, when no workspace is on screen.
-  void open(AppWorkspace workspace) => state = WorkspaceRequest(workspace);
+  void open(AppWorkspace workspace, {bool tour = false}) =>
+      state = WorkspaceRequest(workspace, tour: tour);
 }
 
 final workspaceNavigationProvider =

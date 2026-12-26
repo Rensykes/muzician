@@ -29,7 +29,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Writer: imported chords are saved to the project's Harmony library as Fretboard and Piano shapes, and each chord of an imported bar, including sub-bar ones, opens in the Fretboard (with its tuning, capo and frets) or the Piano.
 - Feedback capture: a composer in Settings, or a shake on a phone or tablet, sending the message with app version, platform, OS version, screen, locale and the tab you were on. Delivery goes through Firestore with create-only rules; nothing is readable back.
 - Feedback is available on web, Android, iOS, macOS and Windows.
-- Piano Roll: each roll keeps its own playback sound, with organ, synth lead and bell timbres, chosen in Roll Settings.
+- Piano Roll: each roll keeps its own playback sound, with organ, synth lead and bell timbres, chosen in **Roll setup**.
 - Hum to notes now works on web and desktop as well as mobile, with 16 ms PCM framing and an adaptive noise gate.
 
 ### Changed
@@ -77,6 +77,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Fretboard and Piano: tuning, capo and range are only in the **Setup** tab; the icon beside **Library** that repeated it is gone. The **?** button has a name for screen readers.
 - Fretboard and Piano: when a chord is used more than once in Writer, **Save a copy to Library…** replaces **Create standalone Save**.
 - Writer: adding a section block from the Library uses the same sheet, with the bars to choose from instead of a number to type, and says before confirming when a rhythm has no guitar chords to play.
+- Piano Roll: **Library** (previously **Save**) keeps whole rolls, **Add from Library** (previously **Import**) stacks a chord saved on Fretboard or Piano, and **Roll setup** (previously **Roll Settings**) has the metronome and the sound. *Import* now always means a file.
+- Piano Roll: **Add from Library** opens the same Library as everywhere else, with search, filters and previews, the open project first. It says which notes the visible range leaves out, and closes once the notes are added.
+- Library: browsing no longer edits. A save's **⋯** is now **Organise…**, which opens Organise with that save already ticked; a folder's actions are in a sheet named after it.
+- Settings: grouped as **Appearance**, **Music**, **Sound**, **Display** and **Data & feedback**, with the guitar sound and the metronome added. They are the same preferences as on Fretboard, in the Writer and in the Piano Roll.
+- Navigation: the Writer tab is a page instead of a pencil, which now only means *rename*.
+- Help: a **Writer** page, with a button that starts the Writer tour.
 
 ### Fixed
 
