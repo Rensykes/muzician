@@ -31,6 +31,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Feedback is available on web, Android, iOS, macOS and Windows.
 - Piano Roll: each roll keeps its own playback sound, with organ, synth lead and bell timbres, chosen in **Roll setup**.
 - Hum to notes now works on web and desktop as well as mobile, with 16 ms PCM framing and an adaptive noise gate.
+- Writer: a piano chord track can have a **rhythm** too, from **Add rhythm…** in its sheet, from **Plays…** on a rhythm without chords, or with **Add to Writer** on a saved one: the strokes are whole chords that take the place of the once-a-bar strike.
 
 ### Changed
 
@@ -83,6 +84,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Settings: grouped as **Appearance**, **Music**, **Sound**, **Display** and **Data & feedback**, with the guitar sound and the metronome added. They are the same preferences as on Fretboard, in the Writer and in the Piano Roll.
 - Navigation: the Writer tab is a page instead of a pencil, which now only means *rename*.
 - Help: a **Writer** page, with a button that starts the Writer tour.
+- Writer: adding a section block from the Library uses the same sheet, with the bars to choose from instead of a number to type, and says before confirming when a rhythm has no chords to play.
+- Writer: bass tracks imported from MIDI and Guitar Pro files play on the clean guitar, as a plucked string, instead of the piano. Songs already imported keep their sound.
+- Writer: **Duplicate** on a chord track copies its rhythm with the chords.
+- Writer: a track without a name of its own is called **Chords**, **Drums** or **Audio** (previously **Harmony**, **Beat** and **Sample**), numbered when the section has several, and the reasons given when a track cannot move or a section cannot merge speak of tracks and rhythms instead of lanes.
+- Writer: **Merge with next section…** no longer refuses two sections whose chord tracks have different rhythms: each stays a track of its own.
 
 ### Fixed
 
@@ -115,6 +121,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Writer: a song written before any project was open is no longer replaced without a word when you open a project from the Writer: you can keep it in a new project first. **Save version** without a project now explains why it needs one instead of doing nothing.
 - A song written with no project open was still replaced without a word when a project was chosen from Fretboard, Piano or Piano Roll, or when a song was imported: every screen now offers to keep it in a new project first.
 - Menus: a long value, such as a sound's name with large text, is shown in full under its label instead of being cut.
+- Writer: **Move bars to new section…** keeps rhythms and drum loops playing in every bar. When a block was split, a pattern shorter than the block used to play only the first time through and leave the bars after it without rhythm or drums.
 
 ## [2.0.0] - 2026-10-28
 

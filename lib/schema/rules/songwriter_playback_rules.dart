@@ -21,6 +21,7 @@ import 'fretboard_rules.dart';
 import 'piano_roll_playback_rules.dart' as timing;
 import 'save_system_rules.dart' show getProjectIdForFolder;
 import 'songwriter_bar_split_rules.dart' show continuesPreviousChord;
+import 'songwriter_rhythm_rules.dart' show barsWithoutChordHit;
 import 'songwriter_rules.dart';
 
 /// Looping bed shape for the audio-clip audition's "with section" mode: the
@@ -33,11 +34,14 @@ typedef SongwriterAuditionBed = ({
   Map<int, List<DrumLaneId>> drumByTick,
 });
 
-/// Same-tick notes bucketed by instrument and lane (volume, pan) settings.
+/// Same-tick notes bucketed by instrument, sound and lane (volume, pan)
+/// settings.
+/// A guitar group with no tone of its own follows the shared preference.
 typedef SongwriterNoteGroup = ({
   double volume,
   double pan,
   bool isGuitar,
+  GuitarTone? guitarTone,
   List<int> midiNotes,
 });
 
@@ -58,12 +62,15 @@ typedef SongwriterSequencedNoteGroup = ({
   List<NotePatternNote> notes,
 });
 
-/// One guitar strum stroke: its [notes] are in stroke order, each carrying its
-/// own onset offset and clipped duration. It sounds as a single voice at the
-/// shared guitar tone, so there is no per-group sound.
+/// One stroke of a rhythm, sounding as a single voice. On guitar its [notes]
+/// are in stroke order, each carrying its own onset offset and clipped
+/// duration, and a null tone follows the shared preference. On piano they are
+/// one chord: every note starts and ends with the first ([strokeDuration]).
 typedef SongwriterStrokeGroup = ({
   double volume,
   double pan,
+  bool isGuitar,
+  GuitarTone? guitarTone,
   List<NotePatternNote> notes,
 });
 
@@ -111,6 +118,10 @@ List<GuitarStrokeString> strokeStrings(
       ),
     ),
 ];
+
+/// How long a stroke on piano is held.
+Duration strokeDuration(SongwriterStrokeGroup group, Duration tickDuration) =>
+    timing.effectiveSequencedNoteDuration(tickDuration, group.notes.first);
 
 /// Midi pitches for a chord annotation: [midiNotes] when present, otherwise
 /// the pitch classes stacked upward from octave 4, falling back to root +
@@ -381,6 +392,7 @@ List<int> _harmonyAtTick(
   List<SaveEntry> saves,
   String? projectId,
   List<SaveFolder> folders,
+  HarmonyLaneInstrument projectDefault,
 ) {
   if (harmonyLane == null || sectionTick < 0) return const [];
   final bar = sectionTick ~/ measureTicks;
@@ -402,6 +414,10 @@ List<int> _harmonyAtTick(
                     saves,
                     projectId: projectId,
                     folders: folders,
+                    instrument: effectiveHarmonyInstrument(
+                      harmonyLane,
+                      projectDefault,
+                    ),
                   );
           }
         }
@@ -436,6 +452,62 @@ List<int> _harmonyAtTick(
   return const [];
 }
 
+/// The end, in section ticks, of the unbroken stretch of chords that [tick]
+/// falls in, as [pitchesAt] sounds them; [tick] itself outside any chord.
+int _chordsEnd(
+  SongLane harmonyLane,
+  SongSection section,
+  int tick,
+  int measureTicks,
+  List<int> Function(int tick) pitchesAt,
+) {
+  final spans = <(int, int)>[
+    for (final block in tileLaneBlocks(
+      harmonyLane,
+      sectionLengthBars: section.lengthBars,
+    ))
+      if (block.startBar * measureTicks case final start)
+        if (block.chordSegments.isEmpty)
+          (start, block.endBar * measureTicks)
+        else
+          for (final segment in block.chordSegments)
+            (
+              start + segment.startTick,
+              start + segment.startTick + segment.spanTicks,
+            ),
+  ]..sort((a, b) => a.$1.compareTo(b.$1));
+  var end = tick;
+  for (final (from, to) in spans) {
+    if (from > end) break;
+    if (to > end && pitchesAt(math.max(from, tick)).isNotEmpty) end = to;
+  }
+  return end;
+}
+
+/// The section ticks of a rhythm's strokes, each with that of the next one, as
+/// [blocks] play them.
+Map<int, int> _strokeAfterEach(
+  List<SongBlock> blocks,
+  SongSection section,
+  Map<String, GuitarStrumPattern> patterns,
+  int measureTicks,
+) {
+  final ticks = <int>{
+    for (final block in blocks)
+      if (patterns[block.patternId] case final pattern?
+          when pattern.lengthTicks > 0)
+        for (final stroke in pattern.events)
+          if (stroke.tick >= 0 && stroke.tick < pattern.lengthTicks)
+            for (
+              var tick = block.startBar * measureTicks + stroke.tick;
+              tick < math.min(block.endBar, section.lengthBars) * measureTicks;
+              tick += pattern.lengthTicks
+            )
+              tick,
+  }.toList()..sort();
+  return {for (var i = 1; i < ticks.length; i++) ticks[i - 1]: ticks[i]};
+}
+
 /// Tiles [pattern]'s hits across `[startTick, endTick)` into [drumsAt]
 /// (tick → lane-id set), repeating the pattern every [DrumPattern.lengthTicks].
 void _tileDrumHits(
@@ -465,8 +537,9 @@ void _tileDrumHits(
 /// by lane repeat (via [tileLaneBlocks]). Harmony and save blocks fire their
 /// pitches at the block's start bar and every later bar boundary inside the
 /// block (clipped to the section), or once per [SongBlock.chordSegments] entry
-/// on that segment's own tick when the block carries sub-bar chords; drum
-/// blocks fire their referenced [DrumPattern] hits at native tick resolution,
+/// on that segment's own tick when the block carries sub-bar chords. The bars
+/// where a rhythm takes the place of the hit ([barsWithoutChordHit]) have only
+/// its strokes. Drum blocks fire their referenced [DrumPattern] hits at native tick resolution,
 /// tiled across the block span. Melody blocks play their pattern once from the
 /// block start and stay silent after the pattern or placement end; lane repeats
 /// still tile placements. Events sharing a tick are merged. Save references
@@ -487,8 +560,9 @@ List<SongwriterPlaybackEvent> flattenPlaybackEvents(
   final patterns = {for (final p in project.drumPatterns) p.id: p};
   final melodyPatterns = {for (final p in project.melodyPatterns) p.id: p};
   final strumPatterns = {for (final p in project.guitarStrumPatterns) p.id: p};
-  // Keep guitar and piano voices separate even when their lane mix matches.
-  final notesAt = <int, Map<(double, double, bool), List<int>>>{};
+  // Keep guitar and piano voices, and guitars that do not sound alike,
+  // separate even when their lane mix matches.
+  final notesAt = <int, Map<(double, double, bool, GuitarTone?), List<int>>>{};
   final drumsAt = <int, Map<(double, double), Set<DrumLaneId>>>{};
   final sequencedAt =
       <
@@ -553,23 +627,48 @@ List<SongwriterPlaybackEvent> flattenPlaybackEvents(
   for (final exp in expandSections(project.sections)) {
     final section = byId[exp.sectionId];
     if (section == null) continue;
+    // Per Guitar Strum lane, the bars its strokes play instead of the hit.
+    final strokeBars = {
+      for (final lane in section.lanes)
+        if (lane.kind == SongLaneKind.guitarStrum)
+          lane.id: barsWithoutChordHit(section, lane, strumPatterns),
+    };
     for (final lane in section.lanes) {
       final mix = mixGoverningLane(section, lane);
       if (mix.muted) continue;
       final mixKey = (mix.volume, mix.pan);
+      final barsWithoutHit = {
+        if (lane.kind == SongLaneKind.harmony)
+          for (final rhythm in section.lanes)
+            if (rhythm.anchorLaneId == lane.id) ...?strokeBars[rhythm.id],
+      };
       final blocks = tileLaneBlocks(
         lane,
         sectionLengthBars: section.lengthBars,
+      );
+      late final strokeAfter = _strokeAfterEach(
+        blocks,
+        section,
+        strumPatterns,
+        measureTicks,
       );
       for (final block in blocks) {
         final clippedEnd = math.min(block.endBar, section.lengthBars);
         switch (lane.kind) {
           case SongLaneKind.harmony:
           case SongLaneKind.save:
+            final isGuitar = _blockUsesGuitar(
+              lane,
+              block,
+              saves,
+              projectId,
+              folders,
+            );
             final noteKey = (
               mix.volume,
               mix.pan,
-              _blockUsesGuitar(lane, block, saves, projectId, folders),
+              isGuitar,
+              isGuitar ? mix.guitarTone : null,
             );
             if (block.chordSegments.isNotEmpty) {
               // Sub-bar chords: one stab per segment, on its own beat; a
@@ -601,6 +700,11 @@ List<SongwriterPlaybackEvent> flattenPlaybackEvents(
                 if (pitches.isEmpty) continue;
                 final tick = blockStartTick + segment.startTick;
                 if (tick < blockStartTick || tick >= blockEndTick) continue;
+                if (barsWithoutHit.contains(
+                  tick ~/ measureTicks - exp.globalStartBar,
+                )) {
+                  continue;
+                }
                 ((notesAt[tick] ??= {})[noteKey] ??= []).addAll(pitches);
               }
               break;
@@ -614,6 +718,7 @@ List<SongwriterPlaybackEvent> flattenPlaybackEvents(
             );
             if (pitches.isEmpty) break;
             for (var bar = block.startBar; bar < clippedEnd; bar++) {
+              if (barsWithoutHit.contains(bar)) continue;
               final tick = (exp.globalStartBar + bar) * measureTicks;
               ((notesAt[tick] ??= {})[noteKey] ??= []).addAll(pitches);
             }
@@ -700,6 +805,45 @@ List<SongwriterPlaybackEvent> flattenPlaybackEvents(
               lane,
               projectDefault: projectDefaultHarmonyInstrument,
             );
+            if (harmonyLane == null) break;
+            final onGuitar =
+                effectiveHarmonyInstrument(
+                  harmonyLane,
+                  projectDefaultHarmonyInstrument,
+                ) ==
+                HarmonyLaneInstrument.fretboard;
+            List<int> pitchesAt(int sectionTick) => _harmonyAtTick(
+              harmonyLane,
+              section,
+              sectionTick,
+              measureTicks,
+              saves,
+              projectId,
+              folders,
+              projectDefaultHarmonyInstrument,
+            );
+            // Strokes that replace the hit ring until the next one, for a bar
+            // at most: never over a hit that comes back, nor past the chords.
+            int ringTicks(int sectionTick) {
+              var hitBar = sectionTick ~/ measureTicks;
+              while (strokeBars[lane.id]!.contains(hitBar)) {
+                hitBar++;
+              }
+              return [
+                    sectionTick + measureTicks,
+                    ?strokeAfter[sectionTick],
+                    hitBar * measureTicks,
+                    _chordsEnd(
+                      harmonyLane,
+                      section,
+                      sectionTick,
+                      measureTicks,
+                      pitchesAt,
+                    ),
+                  ].reduce(math.min) -
+                  sectionTick;
+            }
+
             final gateTicks = math.max(1, cfg.ticksPerBeat ~/ 2);
             for (
               var loopOffset = 0;
@@ -729,37 +873,41 @@ List<SongwriterPlaybackEvent> flattenPlaybackEvents(
                     block.startBar * measureTicks +
                     loopOffset +
                     strumEvent.tick;
-                final pitches = _harmonyAtTick(
-                  harmonyLane,
-                  section,
-                  sectionTick,
-                  measureTicks,
-                  saves,
-                  projectId,
-                  folders,
-                );
+                final pitches = pitchesAt(sectionTick);
                 if (pitches.isEmpty) continue;
+                // A piano plays the whole chord at once, whatever the
+                // direction.
                 final orderedPitches =
-                    strumEvent.direction == GuitarStrumDirection.down
+                    !onGuitar ||
+                        strumEvent.direction == GuitarStrumDirection.down
                     ? pitches
                     : pitches.reversed.toList();
-                final duration = math.min(
-                  gateTicks,
-                  math.min(loopEnd - tick, endTick - tick),
-                );
+                final ring = lane.rhythmReplacesHit == true
+                    ? ringTicks(sectionTick)
+                    : null;
+                final duration =
+                    ring ??
+                    math.min(
+                      gateTicks,
+                      math.min(loopEnd - tick, endTick - tick),
+                    );
                 final nextStrokeTick = strokes
                     .skip(strokeIndex + 1)
                     .where((stroke) => stroke.tick > strumEvent.tick)
                     .map((stroke) => loopStart + stroke.tick)
                     .firstOrNull;
-                final availableTicks = math.min(
-                  math.min(loopEnd - tick, endTick - tick),
-                  nextStrokeTick == null ? gateTicks : nextStrokeTick - tick,
-                );
+                final availableTicks =
+                    ring ??
+                    math.min(
+                      math.min(loopEnd - tick, endTick - tick),
+                      nextStrokeTick == null
+                          ? gateTicks
+                          : nextStrokeTick - tick,
+                    );
                 if (duration <= 0) continue;
                 final stroke = <NotePatternNote>[];
                 for (var i = 0; i < orderedPitches.length; i++) {
-                  final onsetOffsetMs = i * 12;
+                  final onsetOffsetMs = onGuitar ? i * 12 : 0;
                   stroke.add(
                     NotePatternNote(
                       id: 'strum_${block.id}_${tick}_$i',
@@ -778,6 +926,8 @@ List<SongwriterPlaybackEvent> flattenPlaybackEvents(
                 (strokesAt[tick] ??= []).add((
                   volume: mix.volume,
                   pan: mix.pan,
+                  isGuitar: onGuitar,
+                  guitarTone: onGuitar ? harmonyLane.guitarTone : null,
                   notes: stroke,
                 ));
               }
@@ -807,6 +957,7 @@ List<SongwriterPlaybackEvent> flattenPlaybackEvents(
               volume: e.key.$1,
               pan: e.key.$2,
               isGuitar: e.key.$3,
+              guitarTone: e.key.$4,
               midiNotes: e.value,
             ),
         ],
@@ -881,7 +1032,9 @@ SongwriterVoicePlan playbackVoicePlan(
         PlaybackVoiceSpec.sequencedChord(
           group.midiNotes,
           duration: gate,
-          guitarTone: group.isGuitar ? defaultGuitarTone : null,
+          guitarTone: group.isGuitar
+              ? group.guitarTone ?? defaultGuitarTone
+              : null,
         ),
       );
       hold(tickUs, gate);
@@ -906,10 +1059,14 @@ SongwriterVoicePlan playbackVoicePlan(
       }
     }
     for (final group in event.strokeGroups) {
-      final stroke = PlaybackVoiceSpec.guitarStroke(
-        strokeStrings(group, tickDuration),
-        guitarTone: defaultGuitarTone,
-      );
+      final stroke = group.isGuitar
+          ? PlaybackVoiceSpec.guitarStroke(
+              strokeStrings(group, tickDuration),
+              guitarTone: group.guitarTone ?? defaultGuitarTone,
+            )
+          : PlaybackVoiceSpec.sequencedChord([
+              for (final note in group.notes) note.midiNote,
+            ], duration: strokeDuration(group, tickDuration));
       voices.add(stroke);
       hold(tickUs, Duration(milliseconds: stroke.durationMs));
     }
@@ -1058,9 +1215,9 @@ int sectionBarGlobalTick(
   int instanceIndex = 0,
 }) {
   final measureTicks = config.measureTicks;
-  final occurrences = expandSections(
-    sections,
-  ).where((e) => e.sectionId == sectionId).toList();
+  final occurrences = expandSections(sections)
+      .where((e) => e.sectionId == sectionId)
+      .toList();
   if (occurrences.isEmpty) return 0;
   final occ = (instanceIndex >= 0 && instanceIndex < occurrences.length)
       ? occurrences[instanceIndex]

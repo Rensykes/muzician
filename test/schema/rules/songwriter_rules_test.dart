@@ -507,7 +507,6 @@ void main() {
         expect(
           availableGuitarStrumHarmonyLanes(
             section,
-            projectDefault: projectDefault,
             excludingLaneId: firstStrum.id,
           ).map((lane) => lane.id),
           ['primary'],
@@ -515,7 +514,6 @@ void main() {
         expect(
           availableGuitarStrumHarmonyLanes(
             section,
-            projectDefault: projectDefault,
             excludingLaneId: secondStrum.id,
           ).map((lane) => lane.id),
           ['secondary'],
@@ -523,7 +521,7 @@ void main() {
       },
     );
 
-    test('Unassigned, stale and Piano anchors reserve no Fretboard source', () {
+    test('Unassigned, stale and silent Piano anchors stay unresolved', () {
       const fretboard = SongLane(
         id: 'fretboard',
         kind: SongLaneKind.harmony,
@@ -572,13 +570,12 @@ void main() {
         ],
       );
 
-      expect(
-        availableGuitarStrumHarmonyLanes(
-          section,
-          projectDefault: projectDefault,
-        ).map((lane) => lane.id),
-        ['fretboard'],
-      );
+      expect(availableGuitarStrumHarmonyLanes(section).map((lane) => lane.id), [
+        'fretboard',
+      ]);
+      for (final lane in [unassignedA, stale, pianoAnchored]) {
+        expect(guitarStrumAnchorLane(section, lane), isNull);
+      }
       expect(
         hasUniqueGuitarStrumHarmonyAnchors(
           section,
@@ -586,6 +583,47 @@ void main() {
         ),
         isTrue,
       );
+    });
+
+    test('a rhythm on Piano resolves once it says how it plays', () {
+      const guitar = SongLane(
+        id: 'guitar',
+        kind: SongLaneKind.harmony,
+        order: 0,
+        harmonyInstrument: HarmonyLaneInstrument.fretboard,
+      );
+      const piano = SongLane(
+        id: 'piano',
+        kind: SongLaneKind.harmony,
+        order: 1,
+        harmonyInstrument: HarmonyLaneInstrument.piano,
+      );
+      const free = SongSection(
+        id: 'section',
+        lengthBars: 4,
+        order: 0,
+        lanes: [guitar, piano],
+      );
+      expect(availableGuitarStrumHarmonyLanes(free).map((lane) => lane.id), [
+        'guitar',
+        'piano',
+      ]);
+
+      for (final replaces in [true, false]) {
+        final rhythm = SongLane(
+          id: 'rhythm',
+          kind: SongLaneKind.guitarStrum,
+          order: 2,
+          anchorLaneId: 'piano',
+          rhythmReplacesHit: replaces,
+        );
+        final section = free.copyWith(lanes: [guitar, piano, rhythm]);
+        expect(guitarStrumAnchorLane(section, rhythm)?.id, 'piano');
+        expect(
+          availableGuitarStrumHarmonyLanes(section).map((lane) => lane.id),
+          ['guitar'],
+        );
+      }
     });
 
     test(
@@ -624,16 +662,13 @@ void main() {
         expect(
           availableGuitarStrumHarmonyLanes(
             firstSection,
-            projectDefault: projectDefault,
             excludingLaneId: assigned.id,
           ).map((lane) => lane.id),
           ['source'],
         );
         expect(
-          availableGuitarStrumHarmonyLanes(
-            secondSection,
-            projectDefault: projectDefault,
-          ).map((lane) => lane.id),
+          availableGuitarStrumHarmonyLanes(secondSection)
+              .map((lane) => lane.id),
           ['source'],
         );
         expect(

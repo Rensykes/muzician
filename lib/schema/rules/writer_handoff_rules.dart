@@ -1,7 +1,6 @@
 /// Pure rules for placing an idea from outside Writer on one of its tracks.
 library;
 
-import '../../models/harmony_lane_instrument.dart';
 import '../../models/songwriter.dart';
 import 'songwriter_rules.dart';
 
@@ -26,14 +25,6 @@ int? firstFreeBar(SongSection section, SongLane? lane, {int from = 0}) {
 }
 
 /// Whether a new Guitar Strum lane would have chords to play in [section]:
-/// null stands for a new section, which starts with one chord track on
-/// [projectDefault].
-bool canStartGuitarStrumLane(
-  SongSection? section, {
-  required HarmonyLaneInstrument projectDefault,
-}) => section == null
-    ? projectDefault == HarmonyLaneInstrument.fretboard
-    : availableGuitarStrumHarmonyLanes(
-        section,
-        projectDefault: projectDefault,
-      ).isNotEmpty;
+/// null stands for a new section, which starts with one chord track.
+bool canStartGuitarStrumLane(SongSection? section) =>
+    section == null || availableGuitarStrumHarmonyLanes(section).isNotEmpty;

@@ -1022,9 +1022,7 @@ GuitarProImport mapGuitarProScore(GuitarProScore score, String name) {
         ImportedNoteTrack(
           label: track.label,
           notes: notes,
-          sound: track.program == null
-              ? MelodyLaneSound.piano
-              : writerSoundForGmProgram(track.program!),
+          program: track.program,
         ),
       );
     }

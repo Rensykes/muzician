@@ -257,7 +257,7 @@ void main() {
     expect(find.text('Rhythm'), findsOneWidget);
     expect(find.text('Rhythm blocks'), findsOneWidget);
     expect(find.text('Fixed: the track has chords'), findsOneWidget);
-    expect(find.text('The chords only, without the rhythm'), findsOneWidget);
+    expect(find.text('With its rhythm'), findsOneWidget);
     final before = writer.project;
     await writer.tapKey('trackRemoveRhythm_$chords');
     expect(find.text('Rhythm removed'), findsOneWidget);
@@ -313,16 +313,34 @@ void main() {
 
     await writer.openTrack(only);
     expect(find.text('Chords · Piano · Verse'), findsOneWidget);
-    expect(writer.enabled('trackRhythm_$only'), isFalse);
-    expect(
-      find.text('Only guitar chords can have a rhythm for now'),
-      findsOneWidget,
-    );
     expect(find.byKey(Key('trackSound_$only')), findsNothing);
     expect(find.text('The only chord track here'), findsNWidgets(2));
     expect(find.text('There is only one section'), findsOneWidget);
     expect(writer.enabled('deleteHarmonyLane_$only'), isFalse);
     expect(find.text('A section keeps its first chord track'), findsOneWidget);
+  });
+
+  testWidgets('a piano track can have a rhythm', (tester) async {
+    final writer = _Writer(tester);
+    await writer.seed(instrument: HarmonyLaneInstrument.piano);
+    final chords = writer.section.lanes.first.id;
+    // A new lane would take the guitar without being told.
+    writer.store.addLane(
+      sectionId: writer.section.id,
+      kind: SongLaneKind.harmony,
+      label: 'Guitar',
+      harmonyInstrument: HarmonyLaneInstrument.fretboard,
+    );
+    await writer.show();
+
+    await writer.openTrack(chords);
+    await writer.tapKey('trackRhythm_$chords');
+    final rhythm = writer.section.lanes.singleWhere(
+      (lane) => lane.kind == SongLaneKind.guitarStrum,
+    );
+    expect(rhythm.anchorLaneId, chords);
+    expect(rhythm.rhythmReplacesHit, isTrue);
+    expect(rhythm.blocks.single.spanBars, 4);
   });
 
   testWidgets('a chord track with a rhythm or voicings stays in its section', (
@@ -578,7 +596,7 @@ void main() {
     await writer.openTrack(strum);
     expect(find.text('Rhythm · No chord track to play'), findsOneWidget);
     await writer.tapKey('strumAnchor_$strum');
-    await writer.tapKey('choice_Harmony');
+    await writer.tapKey('choice_Chords');
 
     expect(writer.lane(strum).anchorLaneId, chords);
     expect(find.byKey(Key('trackActions_${strum}_0')), findsNothing);
@@ -595,7 +613,7 @@ void main() {
 
     await writer.openTrack(strum);
     await writer.tapKey('strumAnchor_$strum');
-    expect(find.byKey(const Key('choice_Harmony')), findsOneWidget);
+    expect(find.byKey(const Key('choice_Chords')), findsOneWidget);
     expect(find.byKey(const Key('choice_Guitar (2)')), findsOneWidget);
     await writer.tapKey('choice_Guitar (3)');
     expect(writer.lane(strum).anchorLaneId, third);

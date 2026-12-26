@@ -44,6 +44,7 @@ void main() {
       'drums_metronome': 160,
       'strum_drums': 976,
       'strum_drums_metronome': 976,
+      'two_guitars_piano': 1024,
       'melody': 64,
       'recorded_clip': 4,
     });
@@ -60,6 +61,8 @@ void main() {
       'drums_metronome': 160,
       'strum_drums': 336,
       'strum_drums_metronome': 336,
+      // 8 bars x 8 strokes on three tracks.
+      'two_guitars_piano': 192,
       'melody': 64,
       'recorded_clip': 4,
     });
@@ -95,6 +98,31 @@ void main() {
 
     final noClick = buildWriterPlaybackProfileManifest(scenario: 'strum_drums');
     expect(noClick['metronome_enabled'], isFalse);
+  });
+
+  test('two guitars and a piano in eighths ring from stroke to stroke', () {
+    final manifest = buildWriterPlaybackProfileManifest(
+      scenario: 'two_guitars_piano',
+      tempo: 120,
+    );
+    expect(manifest['expected_event_count'], 8 * 8);
+    expect(manifest['expected_stroke_count'], 8 * 24);
+    // No harmony stab is left under them.
+    expect(manifest['expected_voice_count'], 8 * 24);
+    final voices = manifest['scheduled_voices']! as List<Map<String, Object?>>;
+    expect(voices.map((voice) => voice['kind']).toSet(), {
+      'strum_string',
+      'stroke_note',
+    });
+    // An eighth at 120 BPM.
+    expect(
+      {
+        for (final voice in voices)
+          if (voice['kind'] == 'stroke_note')
+            (voice['onset_offset_us'], voice['duration_us']),
+      },
+      {(0, 250000)},
+    );
   });
 
   test('60-second schedule manifest records exact score and voice counts', () {

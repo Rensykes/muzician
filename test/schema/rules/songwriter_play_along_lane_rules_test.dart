@@ -85,7 +85,7 @@ void main() {
     expect(
       [for (final o in options) (o.index, o.label, o.instrument)],
       [
-        (0, 'Harmony', HarmonyLaneInstrument.fretboard),
+        (0, 'Chords', HarmonyLaneInstrument.fretboard),
         (1, 'Keys', HarmonyLaneInstrument.piano),
       ],
     );
@@ -110,7 +110,7 @@ void main() {
       verse,
       bridge,
     ], defaultInstrument: HarmonyLaneInstrument.fretboard);
-    expect(mixed[1].label, 'Harmony 2');
+    expect(mixed[1].label, 'Chords 2');
     expect(mixed[1].instrument, isNull);
   });
 

@@ -169,7 +169,7 @@ class PlayAlongLaneOption {
 
 /// The Harmony lanes play along can follow, by position: one option per
 /// position some section has. A position keeps its lanes' shared name, or
-/// `Harmony 2` when sections name it differently; [defaultInstrument] stands
+/// `Chords 2` when sections name it differently; [defaultInstrument] stands
 /// for lanes without one of their own.
 List<PlayAlongLaneOption> playAlongLaneOptions(
   List<SongSection> sections, {

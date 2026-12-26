@@ -47,18 +47,22 @@ void main() {
     expect(firstFreeBar(section, null, from: 2), 2);
   });
 
-  test('a rhythm needs guitar chords to play', () {
-    const guitar = HarmonyLaneInstrument.fretboard;
-    const piano = HarmonyLaneInstrument.piano;
-    expect(canStartGuitarStrumLane(null, projectDefault: guitar), isTrue);
-    expect(canStartGuitarStrumLane(null, projectDefault: piano), isFalse);
-    final guitars = _section([_lane(const [], instrument: guitar)]);
-    final pianos = _section([_lane(const [], instrument: piano)]);
-    expect(canStartGuitarStrumLane(guitars, projectDefault: piano), isTrue);
-    expect(canStartGuitarStrumLane(pianos, projectDefault: guitar), isFalse);
-    expect(
-      canStartGuitarStrumLane(_section(const []), projectDefault: guitar),
-      isFalse,
-    );
+  test('a rhythm needs a chord track of its own to play', () {
+    expect(canStartGuitarStrumLane(null), isTrue);
+    for (final instrument in HarmonyLaneInstrument.values) {
+      final chords = _lane(const [], instrument: instrument);
+      expect(canStartGuitarStrumLane(_section([chords])), isTrue);
+      final taken = _section([
+        chords,
+        SongLane(
+          id: 'rhythm',
+          kind: SongLaneKind.guitarStrum,
+          order: 1,
+          anchorLaneId: chords.id,
+        ),
+      ]);
+      expect(canStartGuitarStrumLane(taken), isFalse);
+    }
+    expect(canStartGuitarStrumLane(_section(const [])), isFalse);
   });
 }

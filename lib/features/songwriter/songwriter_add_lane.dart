@@ -9,7 +9,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/songwriter.dart';
 import '../../models/harmony_lane_instrument.dart';
-import '../../schema/rules/songwriter_rules.dart';
 import '../../store/songwriter_store.dart';
 import '../../theme/studio_theme.dart';
 import '../../ui/action_sheet.dart';
@@ -65,11 +64,7 @@ Future<void> showAddTrackSheet(
           value: 'record or import',
           onTap: () => ref
               .read(songwriterProvider.notifier)
-              .addLane(
-                sectionId: sectionId,
-                kind: SongLaneKind.audio,
-                label: 'Sample',
-              ),
+              .addLane(sectionId: sectionId, kind: SongLaneKind.audio),
         ),
       ]),
     ],
@@ -88,18 +83,13 @@ void _addChordTrack(
   String sectionId,
   HarmonyLaneInstrument instrument,
 ) {
-  final section = _section(ref, sectionId);
-  if (section == null) return;
-  final chordTracks = section.lanes
-      .where((lane) => lane.kind == SongLaneKind.harmony)
-      .length;
+  if (_section(ref, sectionId) == null) return;
   ref
       .read(songwriterProvider.notifier)
       .addLane(
         sectionId: sectionId,
         kind: SongLaneKind.harmony,
         harmonyInstrument: instrument,
-        label: harmonyLaneFallbackLabel(chordTracks),
       );
 }
 
@@ -115,7 +105,6 @@ void _addNoteTrack(
     final laneId = notifier.addLane(
       sectionId: sectionId,
       kind: SongLaneKind.melody,
-      label: 'Melody',
     );
     if (laneId.isEmpty) return;
     if (instrument == HarmonyLaneInstrument.fretboard) {
@@ -147,7 +136,6 @@ void _addDrumTrack(WidgetRef ref, String sectionId) {
     final laneId = notifier.addLane(
       sectionId: sectionId,
       kind: SongLaneKind.drum,
-      label: 'Beat',
     );
     if (laneId.isEmpty) return;
     notifier.addDrumBlock(

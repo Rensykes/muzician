@@ -5,10 +5,10 @@
 /// `WRITER_PROFILE_AUTOSTART=true`, and optionally
 /// `WRITER_PROFILE_EXIT_ON_COMPLETE=true` to print one `WRITER_PROFILE_RESULT`
 /// JSON line and quit. Load scenarios: `strum_metronome`, `drums_metronome`,
-/// `strum_drums`, `strum_drums_metronome`. It
-/// replaces Writer/settings providers with synthetic in-memory state and puts
-/// its controlled clip under the app's temporary directory. It never hydrates
-/// or writes a user project or saved audio file.
+/// `strum_drums`, `strum_drums_metronome`, `two_guitars_piano`. It replaces
+/// Writer/settings providers with synthetic in-memory state and puts its
+/// controlled clip under the app's temporary directory. It never hydrates or
+/// writes a user project or saved audio file.
 library;
 
 import 'dart:async';
@@ -24,6 +24,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import 'models/fretboard.dart';
+import 'models/guitar_sound.dart' show GuitarTone;
 import 'models/harmony_lane_instrument.dart';
 import 'models/piano.dart';
 import 'models/project_config.dart';
@@ -41,6 +42,7 @@ import 'features/songwriter/songwriter_screen.dart' show SongwriterScreen;
 import 'schema/rules/songwriter_audio_rules.dart';
 import 'schema/rules/songwriter_playback_rules.dart';
 import 'schema/rules/piano_roll_playback_rules.dart' as pr_rules;
+import 'schema/rules/songwriter_rhythm_rules.dart';
 import 'schema/rules/songwriter_rules.dart';
 import 'store/fretboard_store.dart';
 import 'store/piano_store.dart';
@@ -148,6 +150,14 @@ const _loadDrumPatternId = 'qa_sixteenth_hat_pattern';
 const _loadDrumHitsPerBar = 20;
 const _loadStrumVoicesPerBar = 16 * 6;
 const _loadHarmonyStabVoicesPerBar = 6;
+
+// Three chord tracks, a clean guitar, a distorted one and a piano, each with a
+// rhythm in eighths that takes the place of the hit. Every stroke rings until
+// the next one, so these voices are longer than those of the strum scenarios,
+// and the guitars share none.
+const _twoGuitarsPiano = 'two_guitars_piano';
+const _rhythmStrokesPerBar = 3 * 8;
+const _rhythmNotesPerBar = 8 * (6 + 6 + 4);
 
 const _qaAsset = AudioAsset(
   id: _qaAssetId,
@@ -428,7 +438,75 @@ SongwriterProjectSnapshot _fixtureFor(
     ],
   );
 
+  final config = SongwriterConfig(
+    tempo: tempo,
+    beatsPerBar: _beatsPerBar,
+    beatUnit: 4,
+    keyRoot: 0,
+    keyScaleName: 'major',
+  );
+  final eighths = starterRhythms(config)
+      .singleWhere((pattern) => pattern.name == 'Eighths');
+  List<SongLane> trackWithRhythm(
+    String id, {
+    GuitarTone? tone,
+    required double pan,
+  }) => [
+    SongLane(
+      id: id,
+      kind: SongLaneKind.harmony,
+      order: 0,
+      harmonyInstrument: tone == null
+          ? HarmonyLaneInstrument.piano
+          : HarmonyLaneInstrument.fretboard,
+      guitarTone: tone,
+      pan: pan,
+      blocks: [
+        for (var bar = 0; bar < bars; bar++)
+          if (tone == null)
+            SongBlock(
+              id: '${id}_chord_$bar',
+              startBar: bar,
+              spanBars: 1,
+              chordRootPc: const [0, 9, 5, 7][bar % 4],
+              chordQuality: const ['maj7', 'm7', 'maj7', '7'][bar % 4],
+            )
+          else
+            SongBlock(
+              id: '${id}_chord_$bar',
+              startBar: bar,
+              spanBars: 1,
+              saveId: _qaProgressionSaveIds[bar % _qaProgressionSaveIds.length],
+            ),
+      ],
+    ),
+    SongLane(
+      id: '${id}_rhythm',
+      kind: SongLaneKind.guitarStrum,
+      order: 0,
+      anchorLaneId: id,
+      rhythmReplacesHit: true,
+      pan: pan,
+      blocks: [
+        SongBlock(
+          id: '${id}_rhythm_block',
+          startBar: 0,
+          spanBars: bars,
+          patternId: eighths.id,
+        ),
+      ],
+    ),
+  ];
+
   final lanes = switch (scenario) {
+    _twoGuitarsPiano => [
+      for (final (order, lane) in [
+        ...trackWithRhythm('qa_clean', tone: GuitarTone.clean, pan: -0.5),
+        ...trackWithRhythm('qa_drive', tone: GuitarTone.distorted, pan: 0.5),
+        ...trackWithRhythm('qa_piano', pan: 0),
+      ].indexed)
+        lane.copyWith(order: order),
+    ],
     'strum_metronome' => [harmonyLane, strumLane],
     'strum_drums' ||
     'strum_drums_metronome' => [harmonyLane, strumLane, drumLane],
@@ -496,13 +574,7 @@ SongwriterProjectSnapshot _fixtureFor(
 
   return SongwriterProjectSnapshot(
     name: 'Isolated playback profile fixture',
-    config: SongwriterConfig(
-      tempo: tempo,
-      beatsPerBar: _beatsPerBar,
-      beatUnit: 4,
-      keyRoot: 0,
-      keyScaleName: 'major',
-    ),
+    config: config,
     sections: [
       SongSection(
         id: 'qa_section',
@@ -524,6 +596,8 @@ SongwriterProjectSnapshot _fixtureFor(
               ],
             ),
           ]
+        : scenario == _twoGuitarsPiano
+        ? [eighths]
         : progression
         ? [
             GuitarStrumPattern(
@@ -678,9 +752,9 @@ List<Override> buildWriterPlaybackProfileProviderOverrides({
   ),
 ];
 
-/// Per fixture: [notes] counts every pitched note and drum hit with each strum
-/// stroke expanded into its strings; [voices] counts a stroke as one voice, the
-/// way the transport now requests it.
+/// Per fixture: [notes] counts every pitched note and drum hit with each stroke
+/// of a rhythm expanded into its notes; [voices] counts a stroke as one voice,
+/// the way the transport now requests it.
 typedef _FixtureCounts = ({Map<String, int> notes, Map<String, int> voices});
 
 _FixtureCounts _verifyFixtures(
@@ -710,6 +784,8 @@ _FixtureCounts _verifyFixtures(
         (_loadHarmonyStabVoicesPerBar +
             _loadStrumVoicesPerBar +
             _loadDrumHitsPerBar),
+    // Strokes only: they take the place of the harmony stabs.
+    _twoGuitarsPiano: bars * _rhythmNotesPerBar,
     // A melody stops at its last bar, which the editor caps.
     'melody': math.min(bars, melodyMaxBars) * 8,
     'recorded_clip': 4,
@@ -786,6 +862,10 @@ _FixtureCounts _verifyFixtures(
         throw StateError('Six-note strum fixture needs one assigned source.');
       }
     }
+    if (fixture.key == _twoGuitarsPiano &&
+        strokeCount != bars * _rhythmStrokesPerBar) {
+      throw StateError('Every chord track needs a rhythm in eighths.');
+    }
     results[fixture.key] = voiceCount;
     voices[fixture.key] = voiceCount - stringNoteCount + strokeCount;
   }
@@ -847,6 +927,7 @@ Map<String, Object?> buildWriterPlaybackProfileManifest({
     'drums_metronome',
     'strum_drums',
     'strum_drums_metronome',
+    _twoGuitarsPiano,
     'melody',
     'recorded_clip',
   }.contains(scenario)) {
@@ -943,7 +1024,7 @@ Map<String, Object?> buildWriterPlaybackProfileManifest({
           durationUs: pr_rules
               .effectiveSequencedNoteDuration(tickDuration, note)
               .inMicroseconds,
-          kind: 'strum_string',
+          kind: group.isGuitar ? 'strum_string' : 'stroke_note',
         );
       }
     }
@@ -981,7 +1062,7 @@ Map<String, Object?> buildWriterPlaybackProfileManifest({
     'score_duration_us': actualDurationUs,
     'score_tick_count': scoreTickCount,
     'expected_event_count': scheduledEvents.length,
-    // Every scheduled note below, with each strum stroke's strings counted
+    // Every scheduled note below, with the notes of each stroke counted
     // individually; the transport sounds a stroke as one voice.
     'expected_note_count': schedule.length,
     'expected_stroke_count': strokeCount,
@@ -1278,9 +1359,15 @@ List<Override> buildWriterPlaybackProfileSinkProbeOverrides({
     }),
     songwriterGuitarNoteSinkProvider.overrideWith((ref) {
       final inner = innerGuitarChord;
-      return (midiNotes, volume, pan, {duration}) {
+      return (midiNotes, volume, pan, {duration, guitarTone}) {
         _dispatchProbe.observeSink('guitar_chord', currentTick(ref));
-        inner(midiNotes, volume, pan, duration: duration);
+        inner(
+          midiNotes,
+          volume,
+          pan,
+          duration: duration,
+          guitarTone: guitarTone,
+        );
       };
     }),
     songwriterSequencedNoteSinkProvider.overrideWith((ref) {
@@ -1477,10 +1564,8 @@ class _ProfilePageState extends ConsumerState<_ProfilePage> {
       'build_mode': kProfileMode ? 'profile' : 'debug',
       'profile_run_registered_utc': registeredAt.toUtc().toIso8601String(),
       'fixture_schedule_manifest': 'fixture_schedule_manifest.json',
-      'timing_scope':
-          'FrameTiming build/raster samples accepted only while this explicit transport or audition window is active. This is not an audible-onset measurement.',
-      'frame_timing_clock_provenance':
-          'Window bounds use DateTime system-clock epoch and are compared only with FramePhase.rasterFinishWallTime, which Flutter documents as correlatable with system time. Build and raster costs use duration differences.',
+      'timing_scope': 'FrameTiming build/raster samples accepted only while this explicit transport or audition window is active. This is not an audible-onset measurement.',
+      'frame_timing_clock_provenance': 'Window bounds use DateTime system-clock epoch and are compared only with FramePhase.rasterFinishWallTime, which Flutter documents as correlatable with system time. Build and raster costs use duration differences.',
       ...additionalMetadata,
     };
     return attempt;
@@ -1628,8 +1713,7 @@ class _ProfilePageState extends ConsumerState<_ProfilePage> {
               : 'transport_never_entered_playing_window'),
       'sample_ended_utc': sampleEnded.toUtc().toIso8601String(),
       'sample_end_reason': reason,
-      'late_timing_callback_policy':
-          'FrameTiming batches are accepted through the ordered post-window frame fence only when raster-finish wall time is within the closed active sample window. The fence frame and all later frames are excluded. Timeout exports an incomplete capture and disables frame-budget evaluation.',
+      'late_timing_callback_policy': 'FrameTiming batches are accepted through the ordered post-window frame fence only when raster-finish wall time is within the closed active sample window. The fence frame and all later frames are excluded. Timeout exports an incomplete capture and disables frame-budget evaluation.',
       'frame_timing': summary.toJson(),
       'writer_voice_outcomes': ?attempt.writerRun?.toJson(),
     };
@@ -1673,9 +1757,8 @@ class _ProfilePageState extends ConsumerState<_ProfilePage> {
     final kind = report['sample_kind'] as String? ?? 'sample';
     final fileName = 'frame_timing_${kind}_$attemptId.json';
     try {
-      await File(
-        p.join(runDirectory.path, fileName),
-      ).writeAsString(const JsonEncoder.withIndent('  ').convert(report));
+      await File(p.join(runDirectory.path, fileName))
+          .writeAsString(const JsonEncoder.withIndent('  ').convert(report));
       playbackProfileInstant(
         'writer.qa.frame_report_exported',
         arguments: {
@@ -1701,8 +1784,7 @@ class _ProfilePageState extends ConsumerState<_ProfilePage> {
       additionalMetadata: {
         'midi_notes': midiNotes,
         'midi_note_count': midiNotes.length,
-        'note_launch_path':
-            'shared NotePlayer.previewNote path used by production Fretboard and Piano boards',
+        'note_launch_path': 'shared NotePlayer.previewNote path used by production Fretboard and Piano boards',
         'audition_window_ms': _auditionDurationMs,
         'fixture_voice_schedule_matches': true,
       },
@@ -1813,20 +1895,17 @@ class _ProfilePageState extends ConsumerState<_ProfilePage> {
         'profile_attempt_id': attempt?.id,
         'scenario': scenario,
         'build_mode': kProfileMode ? 'profile' : 'debug',
-        'profile_boundary_note':
-            'AudioPlayer play and clip resume futures are platform API observations, not audible onset.',
+        'profile_boundary_note': 'AudioPlayer play and clip resume futures are platform API observations, not audible onset.',
         'playback_error_type': playbackError?.runtimeType.toString(),
         'voice_outcomes': stats?.toJson(),
         'harness_dispatch_probe': _dispatchProbe.summary(),
         'frame_capture_status': frameCaptureStatus,
         'frame_timing': frameTiming,
-        'timeline_trace_export':
-            'Export the matching DevTools Timeline. Its run_id and per-voice IDs match this report.',
+        'timeline_trace_export': 'Export the matching DevTools Timeline. Its run_id and per-voice IDs match this report.',
       };
       final fileName = 'playback_run_${stats?.runId ?? attempt?.id ?? 0}.json';
-      await File(
-        p.join(runDirectory.path, fileName),
-      ).writeAsString(const JsonEncoder.withIndent('  ').convert(report));
+      await File(p.join(runDirectory.path, fileName))
+          .writeAsString(const JsonEncoder.withIndent('  ').convert(report));
       playbackProfileInstant(
         'writer.qa.run_report_exported',
         arguments: {

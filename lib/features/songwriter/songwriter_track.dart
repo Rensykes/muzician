@@ -24,6 +24,9 @@ import '../../store/songwriter_practice_store.dart';
 import '../../store/songwriter_store.dart';
 import 'songwriter_undo.dart';
 
+export '../../schema/rules/songwriter_rules.dart'
+    show laneDisplayName, rhythmCustomName;
+
 class SongTrack {
   SongTrack({
     required this.section,
@@ -187,32 +190,6 @@ HarmonyLaneInstrument watchDefaultHarmonyInstrument(WidgetRef ref) {
   return ref
       .read(songwriterProvider.notifier)
       .projectDefaultHarmonyInstrumentForSelectedProject;
-}
-
-/// The name [lane] goes by. Lanes the user never named are numbered within
-/// their kind.
-String laneDisplayName(SongSection section, SongLane lane) {
-  final label = lane.label?.trim() ?? '';
-  final index = section.lanes
-      .where((candidate) => candidate.kind == lane.kind)
-      .toList()
-      .indexWhere((candidate) => candidate.id == lane.id);
-  final number = index <= 0 ? '' : ' ${index + 1}';
-  return switch (lane.kind) {
-    // Older projects wrote these kinds' first names as labels.
-    SongLaneKind.guitarStrum => rhythmCustomName(lane) ?? 'Rhythm$number',
-    SongLaneKind.save =>
-      label.isEmpty || label.toLowerCase() == 'save' ? 'Voicing$number' : label,
-    _ when label.isNotEmpty => label,
-    SongLaneKind.harmony => harmonyLaneFallbackLabel(index < 0 ? 0 : index),
-    _ => '${laneKindFallbackLabel(lane.kind)}$number',
-  };
-}
-
-/// The name the user gave a Guitar Strum lane, or null.
-String? rhythmCustomName(SongLane lane) {
-  final label = lane.label?.trim() ?? '';
-  return label.isEmpty || label.toLowerCase() == 'guitar strum' ? null : label;
 }
 
 String sectionDisplayName(SongSection section, int index) =>
@@ -405,7 +382,8 @@ String? addTrackRhythm(WidgetRef ref, SongTrack track) {
         kind: SongLaneKind.guitarStrum,
       );
       if (laneId.isEmpty) return;
-      // The store assigns a new lane to the first free guitar chord track.
+      // The store assigns a new lane to the first free chord track, guitars
+      // before pianos.
       notifier.setLaneAnchorLane(
         sectionId: sectionId,
         laneId: laneId,

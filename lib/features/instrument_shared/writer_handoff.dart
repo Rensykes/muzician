@@ -130,10 +130,9 @@ List<WriterSource> _liveSources(
     ChordDetectionResult? chord,
   }) => changed()
       ? _sourceChanged
-      : _insertHarmony(
-          ref,
-          placement,
-          () => notifier.insertInstrumentSelectionAtBar(
+      : _reason(
+          notifier,
+          notifier.insertInstrumentSelectionAtBar(
             sectionId: placement.sectionId,
             startBar: placement.startBar,
             snapshot: chord == null ? snapshot : null,
@@ -234,10 +233,9 @@ WriterSource _savedSource(WidgetRef ref, SaveEntry save) {
     canReplace: true,
     add: (placement, _) => changed(placement)
         ? _saveChanged
-        : _insertHarmony(
-            ref,
-            placement,
-            () => notifier.insertInstrumentSelectionAtBar(
+        : _reason(
+            notifier,
+            notifier.insertInstrumentSelectionAtBar(
               sectionId: placement.sectionId,
               startBar: placement.startBar,
               snapshot: snapshot,
@@ -254,39 +252,6 @@ WriterSource _savedSource(WidgetRef ref, SaveEntry save) {
             ),
           ),
   );
-}
-
-/// Runs [insert] and, when it replaces a bar read from a file, drops the
-/// chord part that bar still holds: it would keep playing the old chord.
-String? _insertHarmony(
-  WidgetRef ref,
-  WriterPlacement placement,
-  bool Function() insert,
-) {
-  final notifier = ref.read(songwriterProvider.notifier);
-  return notifier.runHistoryGroup(() {
-    if (!insert()) return _reason(notifier, false);
-    final replaced = placement.replaced;
-    if (replaced == null || replaced.chordSegments.isEmpty) return null;
-    final block = ref
-        .read(songwriterProvider)
-        .sections
-        .where((section) => section.id == placement.sectionId)
-        .expand((section) => section.lanes)
-        .where((lane) => lane.id == placement.laneId)
-        .expand((lane) => lane.blocks)
-        .where((block) => block.id == replaced.id)
-        .firstOrNull;
-    if (block != null) {
-      notifier.updateHarmonyBlock(
-        sectionId: placement.sectionId!,
-        laneId: placement.laneId!,
-        blockId: block.id,
-        content: block,
-      );
-    }
-    return null;
-  });
 }
 
 String? _reason(SongwriterNotifier notifier, bool inserted) => inserted

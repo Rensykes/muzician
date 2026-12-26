@@ -16,7 +16,8 @@
 /// * **Length:** at most 32 bars per section (longer songs become several
 ///   sections) and 256 bars per song.
 /// * **Instruments:** the first General MIDI program of a channel picks the
-///   lane sound (guitars → clean/distorted guitar, everything else → piano).
+///   lane sound (guitars → clean/distorted guitar, basses → clean guitar,
+///   everything else → piano) and stays on the lane.
 ///
 /// Key signature → project key, marker → section name, track name → lane
 /// label, channel 10 (index 9) → the Drum lane. Chords are not in a MIDI file
@@ -282,7 +283,7 @@ MidiImport importMidiFile(List<int> bytes, {String name = 'Imported MIDI'}) {
         ImportedNoteTrack(
           label: group.label,
           notes: notes,
-          sound: writerSoundForGmProgram(group.program),
+          program: group.program,
           volume: group.volume,
           pan: group.pan,
         ),
@@ -354,7 +355,9 @@ class _Group {
   final int trackIndex;
   final int channel;
   final notes = <_RawNote>[];
-  int program = 0;
+
+  /// Null when the channel never says: it is the first of the bank then.
+  int? program;
   double volume = 1.0;
   double pan = 0.0;
   String label = '';
@@ -488,7 +491,7 @@ _RawFile _readEvents(MidiFile file) {
       } else {
         final base = fallback ?? 'Track ${t + 1}';
         group.label = clipWriterLabel(
-          pitched > 1 ? '$base · ${_gmFamily(group.program)}' : base,
+          pitched > 1 ? '$base · ${_gmFamily(group.program ?? 0)}' : base,
         );
       }
       raw.groups.add(group);

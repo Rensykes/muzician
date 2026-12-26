@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:muzician/models/arrangement_content.dart';
+import 'package:muzician/models/guitar_sound.dart' show GuitarTone;
 import 'package:muzician/models/harmony_lane_instrument.dart';
 import 'package:muzician/models/songwriter.dart';
 import 'package:muzician/schema/rules/songwriter_section_ops_rules.dart';
@@ -197,7 +198,7 @@ void main() {
           laneId: 'st1',
           targetSectionId: 'b',
         ),
-        contains('anchored'),
+        contains('without chords'),
       );
     });
 
@@ -465,51 +466,113 @@ void main() {
       expect(mergeSectionIntoNext(project, 'a'), isNull);
     });
 
-    test('refuses two strum lanes that would share one Harmony source', () {
-      final project = _project([
-        _section(
-          'a',
-          0,
-          lanes: [
-            SongLane(
-              id: 'h1',
-              kind: SongLaneKind.harmony,
-              order: 0,
-              label: 'Harmony',
-              harmonyInstrument: HarmonyLaneInstrument.fretboard,
-            ),
-            SongLane(
-              id: 'st1',
-              kind: SongLaneKind.guitarStrum,
-              order: 1,
-              label: 'Strum A',
-              anchorLaneId: 'h1',
-            ),
-          ],
-        ),
-        _section(
-          'b',
-          1,
-          lanes: [
-            SongLane(
-              id: 'h2',
-              kind: SongLaneKind.harmony,
-              order: 0,
-              label: 'Harmony',
-              harmonyInstrument: HarmonyLaneInstrument.fretboard,
-            ),
-            SongLane(
-              id: 'st2',
-              kind: SongLaneKind.guitarStrum,
-              order: 1,
-              label: 'Strum B',
-              anchorLaneId: 'h2',
-            ),
-          ],
-        ),
-      ]);
-      expect(sectionMergeProblem(project, 'a'), contains('same Harmony'));
-      expect(mergeSectionIntoNext(project, 'a'), isNull);
+    group('chord tracks and their rhythms', () {
+      SongLane chords(String id, {GuitarTone? tone}) => SongLane(
+        id: id,
+        kind: SongLaneKind.harmony,
+        order: 0,
+        harmonyInstrument: HarmonyLaneInstrument.fretboard,
+        guitarTone: tone,
+        blocks: [SongBlock(id: '$id-block', startBar: 0, spanBars: 4)],
+      );
+      SongLane rhythm(
+        String id,
+        String anchor, {
+        bool? replaces,
+        String? label,
+      }) => SongLane(
+        id: id,
+        kind: SongLaneKind.guitarStrum,
+        order: 1,
+        label: label,
+        anchorLaneId: anchor,
+        rhythmReplacesHit: replaces,
+        blocks: [
+          SongBlock(id: '$id-block', startBar: 0, spanBars: 4, patternId: 'st'),
+        ],
+      );
+
+      List<SongLane> merge(List<SongLane> first, List<SongLane> second) {
+        final project = _project([
+          _section('a', 0, lanes: first),
+          _section('b', 1, lanes: second),
+        ]);
+        expect(sectionMergeProblem(project, 'a'), isNull);
+        return mergeSectionIntoNext(project, 'a')!.sections.single.lanes;
+      }
+
+      List<(int, int)> bars(SongLane lane) => [
+        for (final block in lane.blocks) (block.startBar, block.endBar),
+      ];
+
+      test('become one track when they sound the same', () {
+        for (final (tone, replaces) in [
+          (null, null),
+          (GuitarTone.distorted, true),
+        ]) {
+          final merged = merge(
+            [chords('h1', tone: tone), rhythm('r1', 'h1', replaces: replaces)],
+            [chords('h2', tone: tone), rhythm('r2', 'h2', replaces: replaces)],
+          );
+          expect(merged.map((lane) => lane.id), ['h1', 'r1']);
+          expect(bars(merged.first), [(0, 4), (4, 8)]);
+          expect(bars(merged.last), [(0, 4), (4, 8)]);
+        }
+      });
+
+      test('a track without a rhythm takes the one of the other', () {
+        final after = merge(
+          [chords('h1')],
+          [chords('h2'), rhythm('r2', 'h2', replaces: true)],
+        );
+        expect(after.map((lane) => lane.id), ['h1', 'r2']);
+        expect(after.last.anchorLaneId, 'h1');
+        expect(bars(after.last), [(4, 8)]);
+        final before = merge(
+          [chords('h1'), rhythm('r1', 'h1', replaces: true)],
+          [chords('h2')],
+        );
+        expect(before.map((lane) => lane.id), ['h1', 'r1']);
+        expect(bars(before.last), [(0, 4)]);
+      });
+
+      test('stay two tracks when the guitars sound different', () {
+        final merged = merge(
+          [chords('h1', tone: GuitarTone.clean), rhythm('r1', 'h1')],
+          [chords('h2', tone: GuitarTone.distorted), rhythm('r2', 'h2')],
+        );
+        expect(merged.map((lane) => lane.id), ['h1', 'r1', 'h2', 'r2']);
+        expect(merged[2].guitarTone, GuitarTone.distorted);
+        expect(merged[3].anchorLaneId, 'h2');
+        expect(bars(merged[3]), [(4, 8)]);
+      });
+
+      test('stay two tracks when their rhythms play differently', () {
+        for (final (first, second) in [
+          (rhythm('r1', 'h1'), rhythm('r2', 'h2', replaces: true)),
+          (rhythm('r1', 'h1', label: 'A'), rhythm('r2', 'h2', label: 'B')),
+        ]) {
+          final merged = merge([chords('h1'), first], [chords('h2'), second]);
+          expect(merged.map((lane) => lane.id), ['h1', 'r1', 'h2', 'r2']);
+          expect(merged[3].anchorLaneId, 'h2');
+        }
+      });
+
+      test('refuses a file with two rhythms on one track', () {
+        final project = _project([
+          _section(
+            'a',
+            0,
+            lanes: [chords('h1'), rhythm('r1', 'h1'), rhythm('r1b', 'h1')],
+          ),
+          _section('b', 1, lanes: const []),
+        ]);
+        expect(
+          sectionMergeProblem(project, 'a'),
+          contains('rhythm for the same chord track'),
+        );
+        expect(mergeSectionIntoNext(project, 'a'), isNull);
+      });
     });
 
     test('the last section has nothing to merge with', () {

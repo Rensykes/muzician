@@ -1,6 +1,7 @@
 /// Songwriter project model — section/lane/block arrangement tree.
 library;
 
+import 'guitar_sound.dart' show GuitarTone;
 import 'piano_roll.dart' show ticksPerBeatForUnit;
 import 'harmony_lane_instrument.dart';
 import 'save_system.dart';
@@ -13,6 +14,13 @@ enum MelodyLaneSound { piano, cleanGuitar, distortedGuitar }
 MelodyLaneSound? _melodyLaneSoundFromName(String? raw) {
   for (final sound in MelodyLaneSound.values) {
     if (sound.name == raw) return sound;
+  }
+  return null;
+}
+
+GuitarTone? _guitarToneFromName(Object? raw) {
+  for (final tone in GuitarTone.values) {
+    if (tone.name == raw) return tone;
   }
   return null;
 }
@@ -529,6 +537,20 @@ class SongLane {
   /// Playback sound for a Melody lane; null retains legacy fallback behavior.
   final MelodyLaneSound? melodySound;
 
+  /// Guitar sound of a Harmony lane on Guitar: its chords, its rhythm and its
+  /// voicings play it. Null follows the app's guitar sound preference.
+  final GuitarTone? guitarTone;
+
+  /// Guitar Strum lane: true lets the strokes take the place of the chord hit
+  /// in the bars they cover, each one ringing until the next. Null and false
+  /// keep the hit and play short strokes over it, as rhythms made before this
+  /// field did; null also keeps a rhythm on a Piano lane silent.
+  final bool? rhythmReplacesHit;
+
+  /// Melody lane: General MIDI program (0-127) of the track in the imported
+  /// file, whatever sound plays it here.
+  final int? sourceProgram;
+
   const SongLane({
     required this.id,
     required this.kind,
@@ -542,6 +564,9 @@ class SongLane {
     this.anchorLaneId,
     this.harmonyInstrument,
     this.melodySound,
+    this.guitarTone,
+    this.rhythmReplacesHit,
+    this.sourceProgram,
   });
 
   SongLane copyWith({
@@ -557,9 +582,13 @@ class SongLane {
     String? anchorLaneId,
     HarmonyLaneInstrument? harmonyInstrument,
     MelodyLaneSound? melodySound,
+    GuitarTone? guitarTone,
+    bool? rhythmReplacesHit,
+    int? sourceProgram,
     bool clearLabel = false,
     bool clearAnchorLaneId = false,
     bool clearHarmonyInstrument = false,
+    bool clearGuitarTone = false,
   }) => SongLane(
     id: id ?? this.id,
     kind: kind ?? this.kind,
@@ -577,6 +606,9 @@ class SongLane {
         ? null
         : (harmonyInstrument ?? this.harmonyInstrument),
     melodySound: melodySound ?? this.melodySound,
+    guitarTone: clearGuitarTone ? null : (guitarTone ?? this.guitarTone),
+    rhythmReplacesHit: rhythmReplacesHit ?? this.rhythmReplacesHit,
+    sourceProgram: sourceProgram ?? this.sourceProgram,
   );
 
   Map<String, dynamic> toJson() => {
@@ -592,6 +624,9 @@ class SongLane {
     'anchorLaneId': anchorLaneId,
     'harmonyInstrument': harmonyInstrument?.name,
     'melodySound': melodySound?.name,
+    'guitarTone': ?guitarTone?.name,
+    'rhythmReplacesHit': ?rhythmReplacesHit,
+    'sourceProgram': ?sourceProgram,
   };
 
   factory SongLane.fromJson(Map<String, dynamic> json) => SongLane(
@@ -613,6 +648,15 @@ class SongLane {
       json['harmonyInstrument'] as String?,
     ),
     melodySound: _melodyLaneSoundFromName(json['melodySound'] as String?),
+    guitarTone: _guitarToneFromName(json['guitarTone']),
+    rhythmReplacesHit: switch (json['rhythmReplacesHit']) {
+      final bool replaces => replaces,
+      _ => null,
+    },
+    sourceProgram: switch (json['sourceProgram']) {
+      final int program when program >= 0 && program <= 127 => program,
+      _ => null,
+    },
   );
 }
 

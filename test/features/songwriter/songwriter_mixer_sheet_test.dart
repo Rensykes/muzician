@@ -59,7 +59,7 @@ void main() {
 
   testWidgets('renders one strip per lane', (tester) async {
     await pumpMixer(tester);
-    expect(find.text('Harmony'), findsOneWidget);
+    expect(find.text('Chords'), findsOneWidget);
     expect(find.text('Beat'), findsOneWidget);
   });
 
@@ -77,7 +77,7 @@ void main() {
         );
     await tester.pumpAndSettle();
     expect(find.text('Save lane'), findsNothing);
-    expect(find.text('Harmony'), findsOneWidget);
+    expect(find.text('Chords'), findsOneWidget);
   });
 
   testWidgets('strips follow the sheet, the rhythm under its chords', (
@@ -95,14 +95,14 @@ void main() {
     expect(find.text('Rhythm'), findsOneWidget);
     double top(String text) => tester.getTopLeft(find.text(text)).dy;
     expect(
-      [top('Harmony'), top('Rhythm'), top('Riff'), top('Beat')],
+      [top('Chords'), top('Rhythm'), top('Riff'), top('Beat')],
       orderedEquals(
-        [top('Harmony'), top('Rhythm'), top('Riff'), top('Beat')]..sort(),
+        [top('Chords'), top('Rhythm'), top('Riff'), top('Beat')]..sort(),
       ),
     );
     expect(
       tester.getTopLeft(find.text('Rhythm')).dx,
-      greaterThan(tester.getTopLeft(find.text('Harmony')).dx),
+      greaterThan(tester.getTopLeft(find.text('Chords')).dx),
     );
     expect(find.byKey(Key('mixerMute_$notes')), findsOneWidget);
     expect(find.byKey(Key('mixerMute_${lanes.last}')), findsOneWidget);

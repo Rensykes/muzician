@@ -441,7 +441,6 @@ class _SectionSheet extends ConsumerWidget {
               onEnsureLane: () => notifier.addLane(
                 sectionId: sectionId,
                 kind: SongLaneKind.harmony,
-                label: 'Harmony',
               ),
             ),
           ),
