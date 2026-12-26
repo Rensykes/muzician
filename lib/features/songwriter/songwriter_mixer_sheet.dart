@@ -38,7 +38,7 @@ Future<void> showSongwriterMixerSheet(
 }
 
 /// Rename dialog for a track. Empty input clears the label back to the kind
-/// fallback ("Harmony", "Beat", …). Shared by the mixer strips and the track
+/// fallback ("Chords", "Drums", …). Shared by the mixer strips and the track
 /// sheet.
 void showLaneRenameDialog(
   BuildContext context,

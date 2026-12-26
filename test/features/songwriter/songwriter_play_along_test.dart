@@ -577,7 +577,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // The primary lane first: its chord on the Fretboard.
-    expect(_text(tester, 'playAlongLaneLabel'), 'Harmony · Fretboard');
+    expect(_text(tester, 'playAlongLaneLabel'), 'Chords · Fretboard');
     expect(_text(tester, 'playAlongCurrent'), 'C');
     expect(find.byType(ChordDiagram), findsOneWidget);
 

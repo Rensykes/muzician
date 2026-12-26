@@ -18,17 +18,22 @@
 /// block lyrics untouched) and the next section is removed. The merged
 /// section keeps this section's id, label, repeat and section lyrics. Two
 /// lanes fuse into one only when they are the same lane by a strict test —
-/// same kind, same label, same Harmony instrument (Harmony lanes), same
-/// melody sound (Melody lanes), same volume/pan/mute, and compatible anchors
-/// (a fused Save/Guitar Strum lane's anchors must themselves fuse, or both be
+/// same kind, same label, same instrument and guitar sound (Harmony lanes),
+/// same sound and source program (Melody lanes), same way of playing the hit
+/// (Guitar Strum lanes), same volume/pan/mute, and compatible anchors (a fused
+/// Save/Guitar Strum lane's anchors must themselves fuse, or both be
 /// unassigned) — otherwise the second section's lane passes over as a
-/// distinct lane. Anything that would change meaning refuses instead:
+/// distinct lane. Two Harmony lanes whose rhythms could not fuse stay distinct
+/// too, each with its own rhythm. Anything that would change meaning refuses instead:
 /// a repeating lane or a non-1 repeat on the absorbed section (stored blocks
 /// describe one tile / one play), a block placed past its own section's end
 /// (an audio clip included: it cannot be offset without leaving its bars),
 /// an anchor-less Save lane that would silently gain or lose its implicit
 /// primary anchor, and two Guitar Strum lanes that would end up assigned to
-/// the same Harmony source.
+/// the same Harmony source (only a file can hold several on one).
+///
+/// The sentences are for the user, who knows tracks, their rhythm and their
+/// voicings, not lanes.
 library;
 
 import '../../models/songwriter.dart';
@@ -36,9 +41,6 @@ import 'songwriter_rules.dart';
 
 SongSection? _sectionById(SongwriterProjectSnapshot project, String id) =>
     project.sections.where((s) => s.id == id).firstOrNull;
-
-String _laneName(SongLane lane) =>
-    lane.label ?? laneKindFallbackLabel(lane.kind);
 
 /// Why [laneId] of [sourceSectionId] cannot move to [targetSectionId], as a
 /// user-facing sentence, or null when the move is allowed.
@@ -55,11 +57,12 @@ String? laneMoveProblem(
   }
   if (source.id == target.id) return 'Choose a different section.';
   final lane = source.lanes.where((l) => l.id == laneId).firstOrNull;
-  if (lane == null) return 'That lane is no longer available.';
+  if (lane == null) return 'That track is no longer available.';
+  String name(SongLane lane) => laneDisplayName(source, lane);
 
   for (final block in lane.blocks) {
     if (block.endBar > target.lengthBars) {
-      return '"${_laneName(lane)}" has a block ending at bar '
+      return '"${name(lane)}" has a block ending at bar '
           '${block.endBar}, past the end of '
           '"${target.label ?? 'the destination section'}" '
           '(${target.lengthBars} bars). Shorten the block or lengthen '
@@ -73,18 +76,17 @@ String? laneMoveProblem(
   );
   if (lane.kind == SongLaneKind.guitarStrum && lane.anchorLaneId != null) {
     if (anchorIndex >= 0) {
-      return '"${_laneName(lane)}" is anchored to '
-          '"${_laneName(source.lanes[anchorIndex])}" in this section. '
-          'Move that Harmony lane\u2019s section content together instead, '
-          'or unassign the strum lane first.';
+      return '"${name(lane)}" is the rhythm of '
+          '"${name(source.lanes[anchorIndex])}" in this section, and would be '
+          'left without chords.';
     }
   } else if (lane.kind == SongLaneKind.save) {
     // A null anchor resolves to this section's primary Harmony lane; moving
     // would silently rebind it to the destination's primary (or strand it).
     final resolved = saveAnchorLane(source, lane);
     if (resolved != null && resolved.id != lane.id) {
-      return '"${_laneName(lane)}" plays the chords of '
-          '"${_laneName(resolved)}" in this section. Moving it alone would '
+      return '"${name(lane)}" plays the chords of '
+          '"${name(resolved)}" in this section. Moving it alone would '
           'rebind it to another section\u2019s chords.';
     }
   }
@@ -94,14 +96,13 @@ String? laneMoveProblem(
     if (staying.id == lane.id) continue;
     if (staying.kind == SongLaneKind.guitarStrum &&
         staying.anchorLaneId == lane.id) {
-      return '"${_laneName(staying)}" is anchored to "${_laneName(lane)}" '
-          'and would be left without its chords. Move "${_laneName(lane)}" '
-          'after unassigning it.';
+      return '"${name(lane)}" has a rhythm that would be left without '
+          'chords. Remove the rhythm first.';
     }
     if (staying.kind == SongLaneKind.save &&
         saveAnchorLane(source, staying)?.id == lane.id) {
-      return '"${_laneName(staying)}" plays the chords of '
-          '"${_laneName(lane)}" and would be left without them.';
+      return '"${name(staying)}" plays the chords of '
+          '"${name(lane)}" and would be left without them.';
     }
   }
   return null;
@@ -153,17 +154,37 @@ SongwriterProjectSnapshot? moveLaneToExistingSection(
   );
 }
 
-bool _sameLaneForFusion(SongLane a, SongLane b) {
-  if (a.kind != b.kind) return false;
-  if (a.label != b.label) return false;
-  if (a.kind == SongLaneKind.harmony &&
-      a.harmonyInstrument != b.harmonyInstrument) {
-    return false;
-  }
-  if (a.kind == SongLaneKind.melody && a.melodySound != b.melodySound) {
-    return false;
-  }
-  return a.volume == b.volume && a.pan == b.pan && a.muted == b.muted;
+/// The fields a kind does not use are null on both lanes.
+bool _sameLaneForFusion(SongLane a, SongLane b) =>
+    a.kind == b.kind &&
+    a.label == b.label &&
+    a.harmonyInstrument == b.harmonyInstrument &&
+    a.guitarTone == b.guitarTone &&
+    a.melodySound == b.melodySound &&
+    a.sourceProgram == b.sourceProgram &&
+    a.rhythmReplacesHit == b.rhythmReplacesHit &&
+    a.volume == b.volume &&
+    a.pan == b.pan &&
+    a.muted == b.muted;
+
+/// Whether the rhythms of two chord tracks can become the rhythm of one. A
+/// track without a rhythm takes the other's.
+bool _rhythmsCanFuse(
+  SongSection first,
+  SongLane a,
+  SongSection second,
+  SongLane b,
+) {
+  Iterable<SongLane> rhythms(SongSection section, SongLane chords) =>
+      section.lanes.where(
+        (lane) =>
+            lane.kind == SongLaneKind.guitarStrum &&
+            lane.anchorLaneId == chords.id,
+      );
+  return rhythms(first, a).every(
+    (own) =>
+        rhythms(second, b).every((other) => _sameLaneForFusion(own, other)),
+  );
 }
 
 bool _blocksOverlap(SongBlock a, SongBlock b) =>
@@ -205,9 +226,9 @@ bool _blocksOverlap(SongBlock a, SongBlock b) =>
         return (
           project: null,
           problem:
-              '"${_laneName(lane)}" repeats its pattern ${lane.repeat} '
-              'times; merging would change what it tiles over. '
-              'Set the lane repeat to 1 first.',
+              '"${laneDisplayName(section, lane)}" repeats its pattern '
+              '${lane.repeat} times; merging would change what it tiles over. '
+              'Set its repeat to 1 first.',
         );
       }
       for (final block in lane.blocks) {
@@ -215,7 +236,7 @@ bool _blocksOverlap(SongBlock a, SongBlock b) =>
           return (
             project: null,
             problem:
-                '"${_laneName(lane)}" has a block outside '
+                '"${laneDisplayName(section, lane)}" has a block outside '
                 '"${section.label ?? 'its section'}" (bars '
                 '${section.lengthBars}); merging cannot place it. '
                 'Move it inside first.',
@@ -234,6 +255,10 @@ bool _blocksOverlap(SongBlock a, SongBlock b) =>
     for (final other in first.lanes) {
       if (usedFirstIds.contains(other.id)) continue;
       if (!_sameLaneForFusion(other, candidate)) continue;
+      if (candidate.kind == SongLaneKind.harmony &&
+          !_rhythmsCanFuse(first, other, second, candidate)) {
+        continue;
+      }
       if (candidate.kind == SongLaneKind.save ||
           candidate.kind == SongLaneKind.guitarStrum) {
         // Anchors must land on the same lane: both unassigned, the same
@@ -334,9 +359,9 @@ bool _blocksOverlap(SongBlock a, SongBlock b) =>
       return (
         project: null,
         problem:
-            '"${_laneName(lane)}" has no Harmony lane to play in its '
-            'section; merging would silently give it one. '
-            'Anchor it or remove it first.',
+            '"${laneDisplayName(own, lane)}" has no chord track to play in '
+            'its section; merging would silently give it one. '
+            'Add a chord track for it, or remove it first.',
       );
     }
   }
@@ -391,9 +416,8 @@ bool _blocksOverlap(SongBlock a, SongBlock b) =>
       return (
         project: null,
         problem:
-            'Both sections have a Guitar Strum lane anchored to the same '
-            'Harmony lane, and they are different lanes. Unassign one '
-            'of them first.',
+            'Both sections have a rhythm for the same chord track, and the '
+            'rhythms play differently. Remove one of them first.',
       );
     }
   }

@@ -303,7 +303,7 @@ void main() {
     );
   });
 
-  testWidgets('a strum block with no Harmony lane to play says what to add', (
+  testWidgets('a strum block with no chord track to play says what to add', (
     tester,
   ) async {
     SharedPreferences.setMockInitialValues({});
@@ -320,6 +320,10 @@ void main() {
     container
         .read(songwriterProvider.notifier)
         .addSection(label: 'Verse', lengthBars: 4);
+    final section = container.read(songwriterProvider).sections.single;
+    container
+        .read(songwriterProvider.notifier)
+        .removeLane(sectionId: section.id, laneId: section.lanes.single.id);
     saveSystem.saveSnapshot('Free strum', projectId, _testStrumSnapshot);
 
     await tester.pumpWidget(
@@ -337,8 +341,8 @@ void main() {
     await tester.tap(find.byKey(const Key('useWriterSaveButton')));
     await tester.pumpAndSettle();
 
-    // Said before confirming, for this section and for a new one.
-    const reason = 'no guitar chords for the rhythm to play';
+    // Said before confirming.
+    const reason = 'no chords for the rhythm to play';
     expect(find.textContaining(reason), findsOneWidget);
     expect(
       tester.widget<FilledButton>(find.byKey(_confirmKey)).onPressed,
@@ -348,20 +352,17 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(_choice('New 8-bar section'));
     await tester.pumpAndSettle();
-    expect(find.textContaining(reason), findsOneWidget);
-    expect(
-      tester.widget<FilledButton>(find.byKey(_confirmKey)).onPressed,
-      isNull,
-    );
-    expect(
-      container
-          .read(songwriterProvider)
-          .sections
-          .single
-          .lanes
-          .where((lane) => lane.kind == SongLaneKind.guitarStrum),
-      isEmpty,
-    );
+    // A new section has a chord track, here on Piano.
+    expect(find.textContaining(reason), findsNothing);
+    await tester.tap(find.byKey(_confirmKey));
+    await tester.pumpAndSettle();
+    final added = container.read(songwriterProvider).sections.last;
+    expect(added.lanes.map((lane) => lane.kind), [
+      SongLaneKind.harmony,
+      SongLaneKind.guitarStrum,
+    ]);
+    expect(added.lanes.last.anchorLaneId, added.lanes.first.id);
+    expect(added.lanes.last.rhythmReplacesHit, isTrue);
   });
 
   testWidgets('legacy raw Harmony saves cannot be used in Writer', (

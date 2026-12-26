@@ -63,7 +63,7 @@ void main() {
     // 4 empty bar placeholders per harmony lane.
     expect(find.text('·'), findsNWidgets(8));
     // Lane labels shown when the section has more than one harmony lane.
-    expect(find.text('Harmony'), findsWidgets);
+    expect(find.text('Chords'), findsWidgets);
     expect(find.text('Harmony 2'), findsOneWidget);
     expect(
       container.read(songwriterProvider).sections.single.lanes,
@@ -375,7 +375,8 @@ void main() {
         .where((l) => l.kind == SongLaneKind.harmony)
         .toList();
     expect(lanes, hasLength(2));
-    expect(lanes.last.label, 'Harmony 2');
+    expect(lanes.last.label, isNull);
+    expect(find.text('Chords 2'), findsWidgets);
     expect(lanes.last.harmonyInstrument, HarmonyLaneInstrument.piano);
     expect(find.text('Piano'), findsOneWidget);
   });

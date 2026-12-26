@@ -238,9 +238,7 @@ Future<void> showTrackSheet(
             key: Key('duplicateHarmonyLane_${lane.id}'),
             label: 'Duplicate',
             icon: Icons.copy_all_outlined,
-            note: track.rhythms.isNotEmpty
-                ? 'The chords only, without the rhythm'
-                : null,
+            note: track.rhythms.isNotEmpty ? 'With its rhythm' : null,
             onTap: () => notifier.duplicateHarmonyLane(
               sectionId: section.id,
               laneId: lane.id,
@@ -338,9 +336,6 @@ List<SheetAction> _chordProperties(
       value: rhythm == null
           ? 'Once per bar'
           : strumPatterns[patternId] ?? 'No pattern',
-      disabledReason: track.isGuitarChords
-          ? null
-          : 'Only guitar chords can have a rhythm for now',
       onTap: shown(openRhythm),
     ),
     if (rhythm != null)
@@ -476,7 +471,6 @@ SheetAction _plays(
 ) {
   final sources = availableGuitarStrumHarmonyLanes(
     track.section,
-    projectDefault: track.defaultInstrument,
     excludingLaneId: track.lane.id,
   );
   return SheetAction(
@@ -485,7 +479,7 @@ SheetAction _plays(
     icon: Icons.grid_on_rounded,
     value: 'None',
     disabledReason: sources.isEmpty
-        ? 'No guitar chord track without a rhythm here'
+        ? 'No chord track without a rhythm here'
         : null,
     onTap: shown(
       () => _chooseValue(

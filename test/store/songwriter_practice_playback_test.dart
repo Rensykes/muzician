@@ -5,8 +5,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:muzician/models/arrangement_content.dart';
+import 'package:muzician/models/guitar_sound.dart' show GuitarTone;
 import 'package:muzician/models/harmony_lane_instrument.dart';
 import 'package:muzician/models/songwriter.dart';
+import 'package:muzician/schema/rules/songwriter_playback_rules.dart'
+    show songwriterChordGate;
 import 'package:muzician/store/drum_pattern_playback_store.dart';
 import 'package:muzician/store/playback_voice_prepare_sink.dart';
 import 'package:muzician/store/settings_store.dart';
@@ -91,7 +94,7 @@ const _project = SongwriterProjectSnapshot(
             add(['C', '', '', '', '', '', '', 'G'][notes.first % 12]),
       ),
       songwriterGuitarNoteSinkProvider.overrideWithValue(
-        (notes, volume, pan, {duration}) => add('guitar'),
+        (notes, volume, pan, {duration, guitarTone}) => add('guitar'),
       ),
       songwriterSequencedNoteSinkProvider.overrideWithValue(
         ({
@@ -258,6 +261,124 @@ void main() {
     // The project's lanes are untouched.
     for (final section in container.read(songwriterProvider).sections) {
       expect(section.lanes.single.muted, isFalse);
+    }
+  });
+
+  test('each guitar plays its own sound; mute chords silences every rhythm, '
+      'piano too', () async {
+    SongLane chords(String id, HarmonyLaneInstrument instrument) => SongLane(
+      id: id,
+      kind: SongLaneKind.harmony,
+      order: 0,
+      harmonyInstrument: instrument,
+      guitarTone: switch (id) {
+        'clean' => GuitarTone.clean,
+        'distorted' => GuitarTone.distorted,
+        _ => null,
+      },
+      blocks: [
+        SongBlock(
+          id: '$id-chord',
+          startBar: 0,
+          spanBars: 2,
+          chordRootPc: 0,
+          chordQuality: '',
+        ),
+      ],
+    );
+    // One stroke in bar 1; bar 2 keeps the hit.
+    SongLane rhythm(String anchor) => SongLane(
+      id: '$anchor-rhythm',
+      kind: SongLaneKind.guitarStrum,
+      order: 1,
+      anchorLaneId: anchor,
+      rhythmReplacesHit: true,
+      blocks: [
+        SongBlock(
+          id: '$anchor-strum',
+          startBar: 0,
+          spanBars: 1,
+          patternId: 'one',
+        ),
+      ],
+    );
+    final project = SongwriterProjectSnapshot(
+      config: _project.config,
+      sections: [
+        SongSection(
+          id: 's',
+          lengthBars: 2,
+          order: 0,
+          lanes: [
+            for (final id in ['clean', 'distorted']) ...[
+              chords(id, HarmonyLaneInstrument.fretboard),
+              rhythm(id),
+            ],
+            chords('piano', HarmonyLaneInstrument.piano),
+            rhythm('piano'),
+          ],
+        ),
+      ],
+      guitarStrumPatterns: const [
+        GuitarStrumPattern(
+          id: 'one',
+          name: 'One',
+          lengthTicks: 16,
+          events: [
+            GuitarStrumEvent(tick: 0, direction: GuitarStrumDirection.down),
+          ],
+        ),
+      ],
+    );
+
+    for (final muted in [false, true]) {
+      final log = <(String, GuitarTone?, Duration?)>[];
+      final container = ProviderContainer(
+        overrides: [
+          playbackVoicePrepareSinkProvider.overrideWithValue(
+            (voices, {sequencedPlayers = 0}) async {},
+          ),
+          songwriterMetronomeSinkProvider.overrideWithValue(
+            ({required bool accent}) async {},
+          ),
+          songwriterNoteSinkProvider.overrideWithValue(
+            (notes, volume, pan, {duration}) =>
+                log.add(('piano', null, duration)),
+          ),
+          songwriterGuitarNoteSinkProvider.overrideWithValue(
+            (notes, volume, pan, {duration, guitarTone}) =>
+                log.add(('hit', guitarTone, null)),
+          ),
+          songwriterGuitarStrokeSinkProvider.overrideWithValue(
+            ({required strings, required volume, required pan, guitarTone}) =>
+                log.add(('stroke', guitarTone, null)),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.read(songwriterProvider.notifier).loadProject(project);
+      container.read(songwriterPracticeProvider.notifier)
+        ..setOpen(true)
+        ..setMuteChords(muted);
+
+      await container
+          .read(songwriterPlaybackProvider.notifier)
+          .startPlayback(tickDurationOverride: _tick);
+
+      expect(
+        log,
+        muted
+            ? isEmpty
+            : [
+                ('stroke', GuitarTone.clean, null),
+                ('stroke', GuitarTone.distorted, null),
+                // Held for its whole bar.
+                ('piano', null, _tick * 16),
+                ('hit', GuitarTone.clean, null),
+                ('hit', GuitarTone.distorted, null),
+                ('piano', null, songwriterChordGate(_tick, 16)),
+              ],
+      );
     }
   });
 

@@ -2893,9 +2893,9 @@ void main() {
       await tester.pumpAndSettle();
       await openTrackSheet(tester, secondStrumId);
       await tapWriterKey(tester, 'strumAnchor_$secondStrumId');
-      expect(find.byKey(const Key('choice_Harmony')), findsNothing);
-      expect(find.byKey(const Key('choice_Harmony 2')), findsOneWidget);
-      await tapWriterKey(tester, 'choice_Harmony 3');
+      expect(find.byKey(const Key('choice_Chords')), findsNothing);
+      expect(find.byKey(const Key('choice_Chords 2')), findsOneWidget);
+      await tapWriterKey(tester, 'choice_Chords 3');
       expect(
         notifier.state.sections.single.lanes
             .singleWhere((lane) => lane.id == secondStrumId)

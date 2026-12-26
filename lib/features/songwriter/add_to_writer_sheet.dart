@@ -227,11 +227,11 @@ class _AddToWriterSheetState extends ConsumerState<_AddToWriterSheet> {
   String? _unavailable(SongSection? section, SongLane? lane) {
     if (_source.laneKind != SongLaneKind.guitarStrum ||
         lane != null ||
-        canStartGuitarStrumLane(section, projectDefault: _defaultInstrument)) {
+        canStartGuitarStrumLane(section)) {
       return null;
     }
-    return 'This section has no guitar chords for the rhythm to play. '
-        'Add a guitar Chords track in Writer first.';
+    return 'This section has no chords for the rhythm to play. '
+        'Add a Chords track in Writer first.';
   }
 
   Future<void> _chooseProject() async {

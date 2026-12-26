@@ -913,8 +913,11 @@ HarmonyLaneInstrument effectiveHarmonyInstrument(
   HarmonyLaneInstrument projectDefault,
 ) => lane.harmonyInstrument ?? projectDefault;
 
-/// Resolves a Guitar Strum lane's source only when it is explicitly assigned
-/// to a live Fretboard Harmony lane. Null and stale anchors stay silent.
+/// The Harmony lane whose chords a Guitar Strum [lane] plays: the one it is
+/// explicitly assigned to, on Guitar or on Piano. Null and stale anchors stay
+/// silent. So does a rhythm on Piano that never chose how it plays
+/// ([SongLane.rhythmReplacesHit] null): songs hold those from before Piano
+/// tracks could have a rhythm, when they were silent.
 SongLane? guitarStrumAnchorLane(
   SongSection section,
   SongLane lane, {
@@ -926,20 +929,20 @@ SongLane? guitarStrumAnchorLane(
   for (final candidate in section.lanes) {
     if (candidate.id == lane.anchorLaneId &&
         candidate.kind == SongLaneKind.harmony &&
-        effectiveHarmonyInstrument(candidate, projectDefault) ==
-            HarmonyLaneInstrument.fretboard) {
+        (lane.rhythmReplacesHit != null ||
+            effectiveHarmonyInstrument(candidate, projectDefault) ==
+                HarmonyLaneInstrument.fretboard)) {
       return candidate;
     }
   }
   return null;
 }
 
-/// Fretboard Harmony lanes that can be assigned as a Guitar Strum source in
-/// [section]. A lane's existing source stays available while editing that
-/// same Guitar Strum lane.
+/// Harmony lanes of [section], on Guitar or Piano, that can be assigned as a
+/// Guitar Strum source: those no other Guitar Strum lane is assigned to. A
+/// lane's existing source stays available while editing that same lane.
 List<SongLane> availableGuitarStrumHarmonyLanes(
   SongSection section, {
-  required HarmonyLaneInstrument projectDefault,
   String? excludingLaneId,
 }) {
   final occupiedLaneIds = {
@@ -952,16 +955,14 @@ List<SongLane> availableGuitarStrumHarmonyLanes(
   return [
     for (final lane in section.lanes)
       if (lane.kind == SongLaneKind.harmony &&
-          effectiveHarmonyInstrument(lane, projectDefault) ==
-              HarmonyLaneInstrument.fretboard &&
           !occupiedLaneIds.contains(lane.id))
         lane,
   ];
 }
 
 /// Whether every currently resolvable Guitar Strum source in [section] is
-/// unique. Stale and incompatible anchors remain unresolved without reserving
-/// a live Fretboard Harmony lane.
+/// unique. Anchors that [guitarStrumAnchorLane] leaves unresolved reserve no
+/// Harmony lane.
 bool hasUniqueGuitarStrumHarmonyAnchors(
   SongSection section, {
   required HarmonyLaneInstrument projectDefault,
@@ -1037,21 +1038,45 @@ SongLane mixGoverningLane(SongSection section, SongLane lane) {
   return saveAnchorLane(section, lane) ?? lane;
 }
 
-/// Display fallback for the [index]-th harmony lane of a section when it has
-/// no user label: "Harmony", then "Harmony 2", "Harmony 3", … Shared by the
-/// lane headers, the add-lane action, and the Song export.
+/// The name of the [index]-th chord track of a section that has none of its
+/// own: "Chords", then "Chords 2", "Chords 3", …
 String harmonyLaneFallbackLabel(int index) =>
-    index == 0 ? 'Harmony' : 'Harmony ${index + 1}';
+    index == 0 ? 'Chords' : 'Chords ${index + 1}';
 
-/// Display fallback for an unlabeled lane by kind.
+/// The name of a track that has none of its own, by kind.
 String laneKindFallbackLabel(SongLaneKind kind) => switch (kind) {
-  SongLaneKind.harmony => 'Harmony',
-  SongLaneKind.save => 'Save',
-  SongLaneKind.drum => 'Beat',
-  SongLaneKind.audio => 'Sample',
+  SongLaneKind.harmony => 'Chords',
+  SongLaneKind.save => 'Voicing',
+  SongLaneKind.drum => 'Drums',
+  SongLaneKind.audio => 'Audio',
   SongLaneKind.melody => 'Melody',
-  SongLaneKind.guitarStrum => 'Guitar strum',
+  SongLaneKind.guitarStrum => 'Rhythm',
 };
+
+/// The name [lane] goes by. Lanes the user never named are numbered within
+/// their kind.
+String laneDisplayName(SongSection section, SongLane lane) {
+  final label = lane.label?.trim() ?? '';
+  final index = section.lanes
+      .where((candidate) => candidate.kind == lane.kind)
+      .toList()
+      .indexWhere((candidate) => candidate.id == lane.id);
+  final number = index <= 0 ? '' : ' ${index + 1}';
+  return switch (lane.kind) {
+    // Older projects wrote these kinds' first names as labels.
+    SongLaneKind.guitarStrum => rhythmCustomName(lane) ?? 'Rhythm$number',
+    SongLaneKind.save =>
+      label.isEmpty || label.toLowerCase() == 'save' ? 'Voicing$number' : label,
+    _ when label.isNotEmpty => label,
+    _ => '${laneKindFallbackLabel(lane.kind)}$number',
+  };
+}
+
+/// The name the user gave a Guitar Strum lane, or null.
+String? rhythmCustomName(SongLane lane) {
+  final label = lane.label?.trim() ?? '';
+  return label.isEmpty || label.toLowerCase() == 'guitar strum' ? null : label;
+}
 
 /// Natural pattern length of a lane = the max block end bar (0 if empty).
 int laneNaturalLength(SongLane lane) {

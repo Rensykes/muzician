@@ -328,25 +328,20 @@ void main() {
             .anchorLaneId,
         editableLaneId,
       );
-      final unresolvedSection = c.read(songwriterProvider).sections.single;
-      final unresolvedStrum = unresolvedSection.lanes.singleWhere(
+      // The rhythm follows its track to the piano.
+      final movedSection = c.read(songwriterProvider).sections.single;
+      final movedStrum = movedSection.lanes.singleWhere(
         (candidate) => candidate.id == strumLaneId,
       );
+      expect(movedStrum.rhythmReplacesHit, isTrue);
       expect(
         guitarStrumAnchorLane(
-          unresolvedSection,
-          unresolvedStrum,
+          movedSection,
+          movedStrum,
           projectDefault: HarmonyLaneInstrument.fretboard,
-        ),
-        isNull,
+        )?.id,
+        editableLaneId,
       );
-      final beforeInvalidAssignment = n.historyRevision;
-      n.setLaneAnchorLane(
-        sectionId: sectionId,
-        laneId: strumLaneId,
-        harmonyLaneId: editableLaneId,
-      );
-      expect(n.historyRevision, beforeInvalidAssignment);
 
       final blockedByBlockId = n.addLane(
         sectionId: sectionId,
@@ -495,7 +490,6 @@ void main() {
         expect(
           availableGuitarStrumHarmonyLanes(
             section,
-            projectDefault: HarmonyLaneInstrument.fretboard,
             excludingLaneId: firstStrumId,
           ).map((lane) => lane.id),
           [primaryId, secondaryId],
@@ -585,12 +579,43 @@ void main() {
       });
 
       test('is refused with a reason when no Harmony lane can play it', () {
+        n.removeLane(sectionId: sectionId, laneId: lanes().single.id);
         final before = c.read(songwriterProvider);
 
         expect(add(), isFalse);
 
         expect(c.read(songwriterProvider), same(before));
-        expect(n.lastHarmonyMutationError, contains('Fretboard Harmony lane'));
+        expect(n.lastHarmonyMutationError, contains('Add a chord track'));
+      });
+
+      test('plays the piano when the section has no guitar', () {
+        final pianoId = lanes().single.id;
+        n.addHarmonyBlock(
+          sectionId: sectionId,
+          laneId: pianoId,
+          block: makeHarmonyBlock(
+            startBar: 0,
+            spanBars: 1,
+            chordSymbol: 'C',
+            chordQuality: '',
+            chordRootPc: 0,
+            chordNotes: const ['C', 'E', 'G'],
+          ),
+        );
+
+        expect(add(), isTrue);
+
+        expect(strumLane().anchorLaneId, pianoId);
+        expect(strumLane().rhythmReplacesHit, isTrue);
+        final events = flattenPlaybackEvents(
+          c.read(songwriterProvider),
+          c.read(saveSystemProvider).saves,
+        );
+        expect(events.expand((event) => event.noteGroups), isEmpty);
+        expect(
+          events.expand((event) => event.strokeGroups).single.isGuitar,
+          isFalse,
+        );
       });
 
       test('leaves an existing unassigned lane unassigned', () {

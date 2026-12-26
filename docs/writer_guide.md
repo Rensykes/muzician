@@ -370,9 +370,9 @@ clicked. It now plays the whole arrangement.
   silent tail. Notes and voices also stop at the section edge, and melody
   content never loops past its last note.
 - **Guitar-strum lanes** play down/up steps from a 16th-note grid against one
-  explicitly selected Fretboard Harmony lane. Source selection offers Guitar
-  Harmony lanes only, and a new strum lane is available only when an unused
-  source exists.
+  explicitly selected Harmony lane, on Guitar or on Piano, where each step is a
+  whole chord in place of the once-a-bar strike. A new strum lane is available
+  only when an unused source exists.
   Each source can belong to only one strum lane in a section. Other lanes hide
   that occupied source; the owning lane retains its current selection.
   Unassigned lanes reserve no source. If its saved source becomes invalid,
@@ -407,8 +407,8 @@ it. Press play/stop from the Writer header.
    and tap in some hits.
 3. Add a **Notes** track to create or reuse a pattern. In its Piano Roll editor,
    use **Bars** to extend the canvas to the melody's bars and the rename action
-   to name it, then **Save**. Add a guitar-strum lane to program down/up steps
-   and choose its Guitar Harmony source.
+   to name it, then **Save**. Choose **Add rhythm…** in a chord track's **•••**
+   to program down/up steps.
 4. Press play — chords stab, melody sustains for its note lengths, strums voice
    the anchored chords, drums groove, and the playhead sweeps.
 

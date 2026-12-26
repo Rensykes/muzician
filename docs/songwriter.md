@@ -79,15 +79,17 @@ untouched, and the merged section keeps this section's id, label, repeat
 count and section lyrics (the absorbed section's own section lyrics are
 dropped, and the dialog says so when it has any). Two lanes fuse into one
 only when they are the same lane by a strict test — same kind and label,
-same Harmony instrument or melody sound, same volume/pan/mute, and anchors
-that fuse into each other or are both unassigned — with the second lane's
-blocks offset into it; otherwise the second lane passes over as a distinct
-lane, its anchor remapped when its Harmony lane fused. Merging refuses,
+same Harmony instrument and guitar sound, same melody sound, a rhythm that
+treats the hit the same way, same volume/pan/mute, and anchors that fuse into
+each other or are both unassigned — with the second lane's blocks offset into
+it; otherwise the second lane passes over as a distinct lane, its anchor
+remapped when its Harmony lane fused. Two chord tracks whose rhythms could not
+fuse stay two tracks, each with its own rhythm. Merging refuses,
 with the reason in the dialog: an absorbed section whose repeat is not 1,
 a repeating (tiling) lane in either section, a block placed past its own
 section's end, an anchor-less Save lane that would silently gain or lose
-its implicit primary Harmony lane, and two Guitar Strum lanes that would
-end up assigned to the same Harmony source. Lane orders and section orders
+its implicit primary Harmony lane, and two Guitar Strum lanes assigned to the
+same Harmony source, which only a file can hold. Lane orders and section orders
 are renumbered; one Undo step restores both sections.
 
 What a section plays is drawn as **tracks**, described in
@@ -161,17 +163,18 @@ name says which one plays and the button mutes the rest first.
 - the blocks of a notes, drums, rhythm or audio track, each opening its own
   sheet; actions on a block live there and not in the track sheet;
 - *Arrange*: move up/down among the tracks of the same kind, move to
-  another section, duplicate (chords only, without the rhythm);
+  another section, duplicate (a chord track with its sound and its rhythm);
 - **Delete track**.
 
 An action that cannot run stays in the sheet, dimmed, with the reason.
 
-**Rhythm.** **Add rhythm…** on a guitar chord track creates its Guitar Strum
+**Rhythm.** **Add rhythm…** on a chord track creates its Guitar Strum
 lane, a one-bar pattern and a block over the whole section, then opens the
 editor. **Remove rhythm** goes back to one strike per bar and keeps the pattern
-in the project. Piano chord tracks cannot have a rhythm yet. A rhythm that was
-never assigned, or whose chord track was removed or changed to Piano, is drawn
-as a track of its own with **Plays: None** and stays silent until assigned.
+in the project. On a piano track the strokes are whole chords that take the
+place of the strike (see [What a rhythm plays](#what-a-rhythm-plays)). A rhythm
+that was never assigned, or whose chord track was removed, is drawn as a track
+of its own with **Plays: None** and stays silent until assigned.
 
 **Delete track** happens at once, with an **Undo** notice, and removes the
 track from every repeat of the section; saved ideas stay in the Library. A
@@ -225,7 +228,7 @@ the shared sheet for the actions of any object; its rules are in `DESIGN.md`
 | `SongwriterProjectSnapshot` | `InstrumentSnapshot` subtype (`type: 'songwriter'`) — `config`, ordered `sections`, Writer-specific per-pattern performance state, and the strum-anchor migration marker. |
 | `SongwriterConfig` | `tempo`, `beatsPerBar`, `beatUnit`, optional `keyRoot` (pitch class) + `keyScaleName`. |
 | `SongSection` | `id`, optional `label`, `lengthBars`, `order`, `repeat`, `lanes`. |
-| `SongLane` | `id`, `kind` (`harmony`, `save`, `drum`, `melody`, `guitarStrum`, or `audio`), optional `label`, `order`, `repeat`, `blocks`; Harmony lanes carry a fixed Piano or Fretboard identity, a strum lane stores its selected Fretboard Harmony source, and a Melody lane may carry an explicit `melodySound`. |
+| `SongLane` | `id`, `kind` (`harmony`, `save`, `drum`, `melody`, `guitarStrum`, or `audio`), optional `label`, `order`, `repeat`, `blocks`; Harmony lanes carry a fixed Piano or Fretboard identity, optionally with a `guitarTone` of their own; a strum lane stores its selected Harmony source and, in `rhythmReplacesHit`, whether its strokes take the place of the hit; a Melody lane may carry an explicit `melodySound` and, when imported, the file's General MIDI program (`sourceProgram`). These three keys are left out of the JSON when unset, and an unknown value reads as unset. |
 | `SongBlock` | `id`, `startBar`, `spanBars` (+ `endBar` getter), canonical `saveId`, and local lyrics/placement; pattern lanes reference their pattern id; legacy content fields and `embedded` snapshot are fallback data. Harmony extras include `chordSymbol`, `chordQuality`, `chordRootPc`, `chordNotes`, and `romanNumeral`. |
 | `NotePattern` / `GuitarStrumPattern` | Melody name and `lengthTicks` (normalized to whole bars on a melody save; legacy stored lengths may stay non-bar-aligned until then), pitches, local ticks, durations, and optional millisecond onset offsets; strum direction events on a 16th-note grid. Writer melody performance state is stored alongside the pattern. |
 | `WriterMelodyPerformance` | Per-pattern Piano or Fretboard target; Piano uses each note's MIDI key, while Fretboard positions map note IDs to playable strings and physical frets. |
@@ -582,18 +585,20 @@ repair; it never falls back to the primary lane. Tap a Save block there to edit
 it in its native instrument when that editor is available, or choose **Delete
 voicing**. The row's bin deletes the whole lane, with Undo.
 
-A Guitar Strum lane uses one explicitly selected Fretboard Harmony source.
+A Guitar Strum lane uses one explicitly selected Harmony source.
 Within a section, each source can be assigned to only one Guitar Strum lane.
 **Plays…** lists only the chord tracks without a rhythm. An unassigned strum
 lane reserves nothing.
 A strum lane can be added only when an unused source exists; it starts assigned
-to the first one, so it plays at once. The same holds for the lane that **Add to
-Writer** creates for a saved strum block: in a section with no Fretboard Harmony
-lane, nothing is added and a message says what is missing. Selecting the
-primary lane still stores its ID. If its saved
-source is removed or changed to Piano, or it was never assigned, it is a track
-of its own, silent until repaired, and never follows the primary lane. A legacy
-null
+to the first one on Guitar, or else to the first one, so it plays at once. The
+same holds for the lane that **Add to Writer** creates for a saved strum block:
+in a section with no Harmony lane, nothing is added and a message says what is
+missing. Selecting the primary lane still stores its ID. If its saved source is
+removed, or it was never assigned, it is a track of its own, silent until
+repaired, and never follows the primary lane. A strum lane assigned to a Piano
+lane before pianos had rhythms has no `rhythmReplacesHit` and stays silent in
+the same way; assigning it again, or changing the instrument of its source, sets
+the field and it plays. A legacy null
 anchor is migrated once from the old primary-Harmony rule only when that source
 resolves to Fretboard. If it resolves to Piano or is absent, the anchor stays
 unassigned; a versioned null anchor stays unassigned when a guitar lane is
@@ -756,12 +761,50 @@ Guitar-strum placements must stay within the section and not overlap authored
 blocks in their lane; Melody's repeat-aware restrictions do not apply. Strum
 blocks open a 16th-note grid with down, up, and off steps. Each tile previews
 the pattern's ordered down/up events. A strum lane uses its explicitly selected
-Fretboard Harmony source; an unassigned or invalid source stays silent until repaired, including when the
-primary Harmony lane changes. If the selected source has no chord at a step,
-the strum is silent. Chord tones start 12 ms apart and each voice is gated for
-half a beat. When a melody or strum voice reaches a pattern, block, or section
-edge, its duration is shortened by its onset delay so its release stays inside
-the clipped window.
+Harmony source; an unassigned or invalid source stays silent until repaired,
+including when the primary Harmony lane changes. If the selected source has no
+chord at a step, the strum is silent. When a melody or strum voice reaches the
+edge it is clipped at, its duration is shortened by its onset delay so its
+release stays inside the clipped window.
+
+#### What a rhythm plays
+
+`SongLane.rhythmReplacesHit` on the strum lane says how the strokes and the
+once-a-bar hit of the chord track go together. Null is what every rhythm made
+before the field has, and what **Add rhythm…** still makes on Guitar, so those
+songs sound as they did.
+
+| `rhythmReplacesHit` | Chords on Guitar | Chords on Piano |
+|---|---|---|
+| null | Hit on every bar, plus strokes of half a beat at most | Hit only: the rhythm is silent |
+| `false` | As null | Hit on every bar, plus chords of half a beat at most |
+| `true` | Strokes only, each ringing until the next | Whole chords only, each held until the next |
+
+With `true`:
+
+- the hit is left out of the bars a block covers, when its pattern has at least
+  one stroke; a bar of rest inside such a pattern is silent. Bars without a
+  block, a pattern without strokes and a muted rhythm keep the hit
+  (`barsWithoutChordHit`);
+- a stroke rings until the next one of the lane, also across blocks and pattern
+  passes, for one bar at most, and never over a hit that comes back or past the
+  end of the chords;
+- voicings keep their own hits.
+
+On Guitar the chord tones start 12 ms apart, in the direction of the stroke. On
+Piano they start together, whatever the direction.
+
+**Changing a rhythm.** `songwriter_rhythm_rules.dart` gives a chord track a
+rhythm in a whole section or in some of its bars (`assignRhythm`), takes it off
+(`removeRhythm`), brings the hit back (`setRhythmReplacesHit`) and copies a
+pattern to edit it for one track only (`copyRhythmPattern`). The bars outside
+the range keep playing what they played: when the range ends inside a pattern of
+several bars, what follows starts on a copy turned to that bar (*Folk from bar
+2*) and goes back to the original, and its save, at the next pass. Only a stroke
+still ringing at the start of the range is cut there. Some bars of a lane that
+repeats cannot change on their own; the refusal says so. `starterRhythms` writes
+four patterns for the project's meter (*Every beat*, *Eighths*, *Off-beat*,
+*Folk*); one enters the project only when a track takes it.
 
 All Writer ticks share one tempo conversion: four ticks per quarter note, or
 `60,000 / (tempo × 4)` milliseconds per tick. The time signature sets the
@@ -805,7 +848,8 @@ panel's beat strip reads
 tick-indexed event list the transport walks:
 
 - **Harmony blocks** sound their chord as a per-bar stab (block start + every bar
-  boundary inside the block, clipped to the section). Named exact Harmony
+  boundary inside the block, clipped to the section), except in the bars where
+  their rhythm takes its place. Named exact Harmony
   uses native MIDI notes or fret positions in their original register.
   Symbolic Harmony uses `chordNotes` stacked ascending from octave 4, falling
   back to `chordRootPc` + `chordQuality` intervals. Silent blocks stay silent.
@@ -823,8 +867,8 @@ tick-indexed event list the transport walks:
   and never loop. A placement longer than its melody sounds silence after the
   melody ends.
 - **Guitar-strum blocks** resolve each down/up step against their explicitly
-  selected Fretboard Harmony source and stay silent when it is unassigned or has
-  no playable Harmony at that step. Named exact Harmony uses its native
+  selected Harmony source and stay silent when it is unassigned or has no
+  playable Harmony at that step. Named exact Harmony uses its native
   register and positions here as in ordinary Writer playback.
   Each step is one `strokeGroups` entry on its event: the strings in stroke
   order (down: low to high, up: reversed) with their 12 ms onsets and their own
@@ -839,6 +883,12 @@ tick-indexed event list the transport walks:
   and gain, a stroke's level and distortion interaction differ slightly from
   six independent voices; the 12 ms stagger (not
   `GuitarSynth.strumSpacing`, which is the 25 ms Fretboard audition) is kept.
+  On a Piano source the entry has `isGuitar: false`: its notes share one onset
+  and one duration (`strokeDuration`) and go to `songwriterNoteSinkProvider`,
+  like a stab.
+- **Guitar sound.** Stabs, strokes and voicings carry the `guitarTone` of their
+  Harmony lane; null follows the device preference. Guitars with different
+  sounds never share a voice, also at the same volume and pan.
 - The metronome click is unchanged and still gated by `settingsProvider.metronomeEnabled`.
 
 Sinks are injectable providers (`songwriterNoteSinkProvider`,
@@ -852,7 +902,8 @@ Before the clock starts, `startPlayback` derives the run's synthesised voices
 `playbackVoicePrepareSinkProvider`: WAVs render on background isolates
 (`compute`, synchronous fallback), land in `NotePlayer`'s existing caches under
 the keys `PlaybackVoiceSpec` shares with the play paths, and sequenced players are
-pre-created. A strum stroke is prepared as one `guitarStroke` spec (its WAV is
+pre-created. A piano stroke is prepared as a `sequencedChord`, like a stab; a
+guitar one as one `guitarStroke` spec (its WAV is
 rendered off the UI isolate and LRU-bounded at 256 cached strokes, touched as a
 set so a run's own strokes never evict each other). The sequenced player pool is
 capped at 32 (the plan pre-creates its peak, at most 16); a voice that finds the
@@ -932,6 +983,8 @@ Provider: `songwriterProvider` (`NotifierProvider<SongwriterNotifier, Songwriter
 | `addSection` / `addLane` / `addSaveBlock` / `addHarmonyBlock` / `removeBlock` | CRUD; block adds that overlap are ignored. |
 | `addMelodyPattern` / `addGuitarStrumPattern`, their block adders and update methods | Create and edit named melody patterns and strum patterns. Melody `lengthTicks` is normalized to whole bars on save; placement validation uses the last-note bar for normalized melodies and the rounded-up stored length for legacy non-bar-aligned patterns until their next save. |
 | `setBlockPlacement(...)` | Move or resize while preserving pattern content; Melody validation also protects expanded repeat occupancy and existing repeat origins. |
+| `assignRhythm(...)` / `removeRhythm(...)` / `setRhythmReplacesHit(...)` / `copyRhythmPattern(...)` | Change the rhythm of a chord track in a section or in some bars, one Undo step each; `lastRhythmError` says why one refused. |
+| `setHarmonyLaneGuitarTone(...)` | Gives a guitar chord track its own sound; null follows the device preference again. |
 | `repeatMelodyBlock(...)` / `setMelodyLaneSound(...)` | Create a linked placement at a valid start / set an explicit sound for one Melody lane. |
 | `insertInstrumentSelectionAtBar(...)` | Adds a named, saved chord or exact Fretboard/Piano snapshot to a Writer lane at the place and under the name chosen in **Add to Writer**. |
 | `makeBlockUnique(...)` | Copy the canonical save and detach the selected placement; one Writer history step. |
@@ -1137,8 +1190,9 @@ Studio Harmony cells in a mixed row share the tallest cell’s height so their t
 ### Playback correctness and voice lifetime
 
 Harmony plays the saved native Piano register/inversion and Fretboard positions.
-Clean/Distorted is the shared device preference exposed on Fretboard Harmony;
-explicit Melody lane guitar sounds override it for that lane.
+Clean/Distorted is the shared device preference exposed on Fretboard Harmony; a
+Harmony lane's own `guitarTone` overrides it for its chords, rhythm and voicings,
+and an explicit Melody lane guitar sound for that lane.
 Simultaneous Harmony notes share one PCM source, reducing six-note chord source
 bindings from six to one. The Distorted amplifier uses bass filtering, two
 saturation stages and cabinet filtering with oversampling.
