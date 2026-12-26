@@ -763,6 +763,15 @@ class _PianoRollInfoTab extends StatelessWidget {
               color: StudioPalette.of(context).orange,
             ),
             _Entry(
+              icon: Icons.article_outlined,
+              label: 'Add to Writer',
+              desc:
+                  'Puts the whole phrase, up to 32 bars, on the first free bars '
+                  'of a Notes track of your song. The Roll stays as it is. '
+                  'Saves in the Library have it too.',
+              color: StudioPalette.of(context).orange,
+            ),
+            _Entry(
               icon: Icons.calendar_view_week_outlined,
               label: 'Measures',
               desc:

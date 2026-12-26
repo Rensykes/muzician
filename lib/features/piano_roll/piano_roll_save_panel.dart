@@ -6,12 +6,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/project_config.dart';
 import '../../models/save_system.dart';
+import '../../schema/rules/roll_handoff_rules.dart';
+import '../../schema/rules/save_system_rules.dart';
 import '../../store/piano_roll_store.dart';
 import '../../store/save_system_store.dart';
 import '../../ui/library_sheet.dart';
 import '../../ui/save_browser_panel.dart';
+import 'piano_roll_writer_handoff.dart';
 
-/// A panel that lets the user save and load piano roll snapshots.
+/// A panel that lets the user save and load piano roll snapshots, and add one
+/// to the song without loading it.
 ///
 /// Only piano roll saves are shown. Mounting this widget inside a card
 /// in the piano roll screen gives it the correct glassmorphism styling.
@@ -20,9 +24,8 @@ class PianoRollSavePanel extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final selectedId = ref.watch(
-      saveSystemProvider.select((s) => s.selectedProjectId),
-    );
+    final saveState = ref.watch(saveSystemProvider);
+    final selectedId = saveState.selectedProjectId;
     if (selectedId == null) {
       return const LibraryProjectRequired(
         message:
@@ -34,6 +37,24 @@ class PianoRollSavePanel extends ConsumerWidget {
       instrumentFilter: 'piano_roll',
       captureSnapshot: () => _captureSnapshot(ref),
       onLoad: (snap) => _loadSnapshot(ref, snap),
+      canUseInWriter: (save) {
+        final root = saveState.folders
+            .where((folder) => folder.id == selectedId)
+            .firstOrNull;
+        final snapshot = save.snapshot;
+        return root != null &&
+            isProjectRoot(root) &&
+            snapshot is PianoRollSnapshot &&
+            rollPhraseProblem(rollFromSnapshot(snapshot)) == null &&
+            isFolderInProject(saveState.folders, save.folderId, selectedId);
+      },
+      onUseInWriter: (save) => startRollHandoff(
+        context: context,
+        ref: ref,
+        // The notice shows on the screen below the Library.
+        onAdded: () => LibrarySheetScope.maybeOf(context)?.close(),
+        reuseSave: save,
+      ),
     );
   }
 

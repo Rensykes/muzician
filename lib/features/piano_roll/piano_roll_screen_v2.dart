@@ -13,6 +13,7 @@ import '../../models/piano_roll_stack_builder.dart';
 import '../../models/piano_roll_playback.dart';
 import '../../models/save_system.dart' show AppSettings;
 import '../../schema/rules/piano_roll_rules.dart' as rules;
+import '../../schema/rules/roll_handoff_rules.dart';
 import '../../store/piano_roll_playback_store.dart';
 import '../../store/piano_roll_stack_builder_store.dart';
 import '../../store/piano_roll_store.dart';
@@ -33,6 +34,7 @@ import 'piano_roll_hum_recorder.dart';
 import 'piano_roll_save_panel.dart';
 import 'piano_roll_save_stack_loader.dart';
 import 'piano_roll_stack_builder.dart';
+import 'piano_roll_writer_handoff.dart';
 
 const _landscapeWidthThreshold = 600.0;
 
@@ -62,9 +64,9 @@ class PianoRollScreenV2 extends ConsumerStatefulWidget {
   /// the active scale is inherited from the host.
   final bool showScale;
 
-  /// Whether to offer the Library and Add from Library.  Disabled in embedded
-  /// contexts where loading would smash the host's pattern length and scale
-  /// state.
+  /// Whether to offer the Library, Add from Library and Add to Writer.
+  /// Disabled in embedded contexts where loading would smash the host's pattern
+  /// length and scale state, and where the notes already belong to the Writer.
   final bool showSavePanels;
 
   /// Whether to draw the outer SafeArea gradient background.  Disabled when
@@ -123,6 +125,7 @@ class _PianoRollScreenV2State extends ConsumerState<PianoRollScreenV2> {
   Widget _buildStudio(BoxConstraints constraints) {
     final state = ref.watch(pianoRollProvider);
     final palette = StudioPalette.of(context);
+    final textScaler = MediaQuery.textScalerOf(context);
     final wide = constraints.maxWidth >= 700;
     final short = constraints.maxHeight < 500;
     final writerFlow = widget.lockTiming && !widget.showBackground;
@@ -253,6 +256,10 @@ class _PianoRollScreenV2State extends ConsumerState<PianoRollScreenV2> {
                     ),
                   ),
                   if (!widget.lockTiming) const ProjectChip(),
+                  if (widget.showSavePanels)
+                    _AddToWriterButton(
+                      iconOnly: constraints.maxWidth < textScaler.scale(500),
+                    ),
                   ...panelActions,
                 ],
               ),
@@ -261,6 +268,11 @@ class _PianoRollScreenV2State extends ConsumerState<PianoRollScreenV2> {
             WorkspaceHeader(
               title: 'Piano Roll',
               actions: [const ProjectChip(), ...panelActions],
+              primaryAction: widget.showSavePanels
+                  ? _AddToWriterButton(
+                      iconOnly: constraints.maxWidth < textScaler.scale(290),
+                    )
+                  : null,
             ),
           strip,
         ],
@@ -730,6 +742,52 @@ class _PortraitActionBar extends ConsumerWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Takes the notes of the Roll to the song. While it cannot, it is off and a
+/// tap says why.
+class _AddToWriterButton extends ConsumerWidget {
+  const _AddToWriterButton({this.iconOnly = false});
+
+  /// When the title row has no room for the words: a second row would be taken
+  /// from the grid.
+  final bool iconOnly;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final problem = ref.watch(pianoRollProvider.select(rollPhraseProblem));
+    final onPressed = problem == null
+        ? () => startRollHandoff(context: context, ref: ref)
+        : null;
+    const key = Key('addRollToWriter');
+    return Tooltip(
+      message: problem ?? 'Add to Writer',
+      triggerMode: problem == null
+          ? TooltipTriggerMode.longPress
+          : TooltipTriggerMode.tap,
+      showDuration: const Duration(seconds: 4),
+      child: iconOnly
+          ? FilledButton(
+              key: key,
+              style: FilledButton.styleFrom(
+                minimumSize: const Size.square(48),
+                padding: EdgeInsets.zero,
+              ),
+              onPressed: onPressed,
+              child: const Icon(
+                Icons.article_outlined,
+                semanticLabel: 'Add to Writer',
+              ),
+            )
+          : FilledButton.icon(
+              key: key,
+              onPressed: onPressed,
+              iconAlignment: IconAlignment.end,
+              icon: const Icon(Icons.arrow_forward_rounded, size: 18),
+              label: const Text('Add to Writer'),
+            ),
     );
   }
 }

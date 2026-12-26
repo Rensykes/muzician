@@ -1118,6 +1118,32 @@ to Writer**, through the same sheet without a name; a fresh selection creates a
 new save. The blank Writer state also has a visible **Start an 8-bar section**
 action.
 
+### From the Piano Roll
+
+**Add to Writer** in the Roll, or on a whole roll of the Library, opens the same
+sheet for a melody (`lib/features/piano_roll/piano_roll_writer_handoff.dart`,
+rules in `lib/schema/rules/roll_handoff_rules.dart`):
+
+- **What** is the whole phrase, from bar 1 to the bar its last note ends in, so
+  it takes 1–32 whole bars. Notes, lengths and micro-timing are copied as they
+  are.
+- **Where** needs that many free bars in a row (`WriterSource.spanBars`,
+  `firstFreeBar`, `canPlaceAt`); all of them are marked in the grid. A melody is
+  never replaced, and never put where it would move the copies of a repeating
+  track.
+- **New Notes track** is one of the tracks, and the one proposed when no Notes
+  track has room. If the section is too short, another one or a new section
+  long enough is proposed. The new track takes the sound of the Roll; for
+  Organ, Synth lead and Bell, which Writer does not have, the sheet says that
+  it plays Piano.
+- A phrase in another meter than the song's is refused, with both named.
+
+Section, track, melody and block are one undo step, and the Roll is never
+written to. `offerToWriter` (`lib/features/instrument_shared/writer_handoff.dart`)
+shows the sheet and the notice for every source.
+
+### Editing a chord on its instrument
+
 **Edit in Fretboard** / **Edit in Piano** on a Writer chord opens it with a
 strip above the instrument, **Editing Am7 from Writer**
 (`lib/features/instrument_shared/linked_edit.dart`):

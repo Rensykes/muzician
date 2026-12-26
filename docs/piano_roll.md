@@ -59,6 +59,7 @@ lib/
   schema/rules/
     piano_roll_rules.dart                 ← tick math, MIDI helpers, defaults
     piano_roll_import_rules.dart          ← stack building, snapshot-import mapping
+    roll_handoff_rules.dart               ← length, sound and meter of a phrase for Writer
     piano_roll_playback_rules.dart        ← playback sequencing
     piano_roll_stack_builder_rules.dart   ← canonical generation, recognition, retargeting
     mono_pitch_rules.dart                 ← hum-to-MIDI pitch estimation
@@ -74,6 +75,7 @@ lib/
     piano_roll_stack_builder.dart         ← unified Stack Builder (Canonico/Avanzato)
     piano_roll_save_stack_loader.dart     ← Add from Library: stack a saved chord
     piano_roll_save_panel.dart            ← Library: save and load whole rolls
+    piano_roll_writer_handoff.dart        ← Add to Writer for the Roll or a saved one
     piano_roll_detection_panel.dart       ← detect chord/scale at selected column
     piano_roll_hum_recorder.dart          ← hum → MIDI (mobile, web, desktop)
   features/instrument_shared/
@@ -188,7 +190,8 @@ First-class piano-roll persistence. Saves the full session for later resume.
 ```
 PianoRollSavePanel → SaveBrowserPanel (filter: 'piano_roll')
   ├── Save: captureSnapshot() → PianoRollSnapshot → saveSystemProvider
-  └── Load: loadSnapshot(snap) → pianoRollProvider.loadSnapshot()
+  ├── Load: loadSnapshot(snap) → pianoRollProvider.loadSnapshot()
+  └── Add to Writer: startRollHandoff(reuseSave) → songwriterProvider, the Roll untouched
 ```
 
 **Add from Library** (`PianoRollSaveStackLoader`) leaves `PianoRollSnapshot` entries out: whole rolls are loaded from the Library.
@@ -453,6 +456,8 @@ immutable palette and repaint when it changes.
 
 - **Header:** full Piano Roll title, with project context, help and Roll setup
   on a separate row. Long project names retain a full tooltip and semantic label.
+- **Add to Writer:** the filled action beside the title. See
+  [Add to Writer](#add-to-writer).
 - **Transport:** unframed rewind, play/pause, stop, tempo, bar/beat, time
   signature and the pitch-range readout. Readouts scroll horizontally when
   space is tight; the range readout stays pinned at the right.
@@ -500,8 +505,25 @@ Scale, Hum recorder, Library, Add from Library and Roll setup open named,
 scrollable sheets.
 These follow the live Studio theme while open, including nested confirmation
 dialogs. Library saves and loads whole rolls; Add from Library stacks the notes
-of a chord saved on Piano or Fretboard. No velocity lane, automation or Writer-transfer action
-is added.
+of a chord saved on Piano or Fretboard. No velocity lane or automation is added.
+
+### Add to Writer
+
+**Add to Writer** takes every note of the Roll, from bar 1 to the bar the last
+note ends in, to a Notes track of the song. It opens the sheet shared with
+Fretboard and Piano with the first free bars already chosen, so it takes two
+taps; the Roll is never changed. Placement, new tracks, sounds and undo are in
+[songwriter.md](songwriter.md#from-the-piano-roll).
+
+The button is off with no notes, or when the phrase ends after bar 32 (a roll
+saved in a longer meter can); a tap on it then says why. A phrase in another
+meter than the song's is refused in the sheet. Opening a project from the sheet
+gives the Roll that project's meter: the sheet then asks to start again, since
+the phrase on the Roll is no longer the one it was opened for.
+
+It never takes a row from the grid: when its words do not fit beside the title
+it shows the Writer icon alone. With `showSavePanels: false`, as in Writer's own
+note editor, it is not there.
 
 ---
 
@@ -633,6 +655,7 @@ First-class piano-roll save/load UI, opened as the Library. Wraps `SaveBrowserPa
 
 - **Save**: captures current `PianoRollState` as a `PianoRollSnapshot`
 - **Load**: applies a snapshot to restore tempo, signature, notes, range, selection, snap, and highlights, then closes the Library
+- **Add to Writer**: puts the saved phrase in the song without loading it, for saves of the open project that have notes and end within 32 bars
 
 Separate from Add from Library, which stacks one saved chord.
 
@@ -743,7 +766,7 @@ project's tonal centre.
 
 ## Standalone Roll vs. Writer Melody Editor
 
-The standalone `Roll` tab (`PianoRollScreenV2`) uses `pianoRollProvider` with the default container and the selected Studio appearance. Writer's isolated melody editor inherits that Studio appearance while leaving out Scale, Library and Add from Library.
+The standalone `Roll` tab (`PianoRollScreenV2`) uses `pianoRollProvider` with the default container and the selected Studio appearance. Writer's isolated melody editor inherits that Studio appearance while leaving out Scale, Library, Add from Library and Add to Writer.
 Both use `PianoRollGrid` and `PianoRollDetectionPanel`, but the provider scope keeps their states independent. Utility and tempo sheets retain the launching editor container, so their Consumers edit that pattern rather than the standalone Roll.
 The embedded editor opens on the first note and omits the standalone project selector. Closing does not commit the draft. **Save** or **Update** writes the pattern back to Writer. **Explore** previews draft pitches and possible harmonies without changing either instrument. **Save copy** from a populated placement saves the whole edited phrase to a separate muted lane, leaving the original untouched. See the [Writer guide](writer_guide.md).
 
