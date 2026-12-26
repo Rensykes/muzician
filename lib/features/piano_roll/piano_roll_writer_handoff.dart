@@ -146,6 +146,7 @@ String? _addPhrase(
       laneId = notifier.addLane(
         sectionId: sectionId,
         kind: SongLaneKind.melody,
+        newTrack: true,
       );
       notifier.setMelodyLaneSound(
         sectionId: sectionId,

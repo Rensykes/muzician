@@ -343,22 +343,42 @@ void main() {
     expect(rhythm.blocks.single.spanBars, 4);
   });
 
-  testWidgets('a chord track with a rhythm or voicings stays in its section', (
+  testWidgets('a chord track goes to another section with its rhythm', (
     tester,
   ) async {
     final writer = _Writer(tester);
     await writer.seed();
     final chords = writer.section.lanes.first.id;
-    writer.addRhythm(chords);
+    final rhythm = writer.addRhythm(chords);
+    writer.store.addSection(label: 'Bridge', lengthBars: 2);
     writer.store.addSection(label: 'Chorus', lengthBars: 4);
     await writer.show();
+    final before = writer.project;
 
     await writer.openTrack(chords);
-    expect(writer.enabled('trackMoveToSection_${chords}_0'), isFalse);
+    // Duplicate and Move to section both take the rhythm along.
+    expect(find.text('With its rhythm'), findsNWidgets(2));
+    await writer.tapKey('trackMoveToSection_${chords}_0');
+    // The first destination is too short for the rhythm.
     expect(
-      find.text('Its rhythm would be left without chords'),
-      findsOneWidget,
+      tester.widget<Text>(find.byKey(const Key('moveLaneProblem'))).data,
+      allOf(startsWith('The rhythm of "Chords"'), contains('"Bridge"')),
     );
+    await writer.tapKey('moveLaneTargetField');
+    await writer.tap(find.text('Chorus').last);
+    expect(find.byKey(const Key('moveLaneProblem')), findsNothing);
+    await writer.tapKey('moveLaneConfirm');
+
+    final chorus = writer.project.sections.last;
+    expect(chorus.lanes.map((l) => l.id), [
+      before.sections.last.lanes.single.id,
+      chords,
+      rhythm,
+    ]);
+    expect(chorus.lanes.last.anchorLaneId, chords);
+    expect(find.text('Track moved to the other section'), findsOneWidget);
+    await writer.undo();
+    expect(writer.project.sections, before.sections);
   });
 
   testWidgets('moving a chord track keeps its voicings with it', (

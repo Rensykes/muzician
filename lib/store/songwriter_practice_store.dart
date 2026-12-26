@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/songwriter.dart';
 import '../schema/rules/songwriter_play_along_rules.dart';
+import 'songwriter_store.dart';
 
 class PracticeOptions {
   const PracticeOptions({
@@ -18,6 +19,7 @@ class PracticeOptions {
     this.muteChords = false,
     this.followedLaneKind = SongLaneKind.harmony,
     this.followedLaneIndex = 0,
+    this.followedTrackId,
     this.followedView = PlayAlongView.piano,
   });
 
@@ -42,18 +44,22 @@ class PracticeOptions {
   /// Silence the lanes that play chords, so the player supplies them.
   final bool muteChords;
 
-  /// The kind of lane play along follows. When no section has a lane of
-  /// this kind, the effective kind falls back (see
-  /// `effectivePlayAlongKind`); this stored choice is never rewritten.
+  /// The kind of track play along follows. When the song has none of this
+  /// kind, what it follows falls back (see `playAlongFollowed`); this stored
+  /// choice is never rewritten.
   final SongLaneKind followedLaneKind;
 
-  /// Which lane of [followedLaneKind] play along follows, by its position
-  /// among that kind's lanes in each section; 0 is the first one.
+  /// The place of the followed track among those of [followedLaneKind]; it
+  /// counts only while the song does not have [followedTrackId].
   final int followedLaneIndex;
 
-  /// The view chosen for a Melody or Drum lane; ignored by the fixed
-  /// Harmony and Guitar Strum views, and replaced by the kind's default
-  /// when it does not apply to the followed kind.
+  /// The track of the song play along follows through its sections; null until
+  /// one is chosen.
+  final String? followedTrackId;
+
+  /// The view chosen for a Melody or Drum lane; ignored by the fixed chord
+  /// view, and replaced by the kind's default when it does not apply to the
+  /// followed kind.
   final PlayAlongView followedView;
 
   bool get countInActive => open && countIn;
@@ -72,6 +78,7 @@ class PracticeOptions {
     bool? muteChords,
     SongLaneKind? followedLaneKind,
     int? followedLaneIndex,
+    String? Function()? followedTrackId,
     PlayAlongView? followedView,
   }) => PracticeOptions(
     open: open ?? this.open,
@@ -82,6 +89,9 @@ class PracticeOptions {
     muteChords: muteChords ?? this.muteChords,
     followedLaneKind: followedLaneKind ?? this.followedLaneKind,
     followedLaneIndex: followedLaneIndex ?? this.followedLaneIndex,
+    followedTrackId: followedTrackId != null
+        ? followedTrackId()
+        : this.followedTrackId,
     followedView: followedView ?? this.followedView,
   );
 }
@@ -96,10 +106,26 @@ class PracticeNotifier extends Notifier<PracticeOptions> {
   void setLoopSectionId(String? sectionId) =>
       state = state.copyWith(loopSectionId: () => sectionId);
   void setMuteChords(bool value) => state = state.copyWith(muteChords: value);
-  void setFollowedLane(SongLaneKind kind, int index) => state = state.copyWith(
-    followedLaneKind: kind,
-    followedLaneIndex: index < 0 ? 0 : index,
-  );
+  void setFollowedLane(SongLaneKind kind, int index, {String? trackId}) =>
+      state = state.copyWith(
+        followedLaneKind: kind,
+        followedLaneIndex: index < 0 ? 0 : index,
+        followedTrackId: () => trackId,
+      );
+
+  /// Follows [option] in the view that suits what it plays.
+  void followTrack(PlayAlongFollowOption option) {
+    if (state.followedTrackId == option.trackId) return;
+    setFollowedLane(option.kind, option.index, trackId: option.trackId);
+    setFollowedView(
+      initialLaneView(
+        ref.read(songwriterProvider),
+        option.kind,
+        option.trackId,
+      ),
+    );
+  }
+
   void setFollowedView(PlayAlongView view) =>
       state = state.copyWith(followedView: view);
   void setTempoPercent(int percent) => state = state.copyWith(
@@ -112,3 +138,28 @@ class PracticeNotifier extends Notifier<PracticeOptions> {
 
 final songwriterPracticeProvider =
     NotifierProvider<PracticeNotifier, PracticeOptions>(PracticeNotifier.new);
+
+/// The tracks of the song play along can follow; the choice shows only when
+/// there is more than one.
+final playAlongFollowOptionsProvider = Provider<List<PlayAlongFollowOption>>((
+  ref,
+) {
+  final sections = ref.watch(songwriterProvider.select((p) => p.sections));
+  return playAlongFollowOptions(
+    sections,
+    defaultInstrument: ref
+        .read(songwriterProvider.notifier)
+        .projectDefaultHarmonyInstrumentForSelectedProject,
+  );
+});
+
+/// What play along follows in this song; null when it has nothing to follow.
+final playAlongFollowedProvider = Provider<PlayAlongFollowed?>((ref) {
+  final options = ref.watch(playAlongFollowOptionsProvider);
+  final (kind, index, trackId) = ref.watch(
+    songwriterPracticeProvider.select(
+      (p) => (p.followedLaneKind, p.followedLaneIndex, p.followedTrackId),
+    ),
+  );
+  return playAlongFollowed(options, kind: kind, index: index, trackId: trackId);
+});

@@ -566,6 +566,31 @@ void main() {
     await _flush(container);
   });
 
+  testWidgets('New Notes track does not continue another section\'s track', (
+    tester,
+  ) async {
+    final container = await _openRoll(tester);
+    final verse = _addSection(container);
+    _addNotes(container, verse, [(0, 2)], label: 'Melody');
+    _addSection(container, label: 'Bridge');
+    await _play(tester, container, bars: 2);
+
+    await _tap(tester, _button);
+    await _tap(tester, _byKey('writerHandoffSection'));
+    await _tap(tester, _choice('Bridge'));
+    // Bridge has no Notes track, so the sheet already offers a new one.
+    expect(find.text('New Notes track'), findsOneWidget);
+    await _tap(tester, _confirm);
+
+    final tracks = [
+      for (final section in [0, 1])
+        for (final lane in _notesTracks(container, section)) lane.trackId,
+    ];
+    expect(tracks, hasLength(2));
+    expect(tracks.toSet(), hasLength(2));
+    await _flush(container);
+  });
+
   for (final (size, scale) in const [
     (Size(390, 844), 1.0),
     (Size(390, 844), 1.5),

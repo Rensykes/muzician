@@ -30,12 +30,18 @@
 /// content to move. The new section plays once (`repeat` 1); the source
 /// keeps its repeat count and its per-verse lyrics, and the moved blocks
 /// keep their own lyrics.
+///
+/// Every cloned lane stays the track it was cut from (see
+/// `songwriter_track_rules.dart`), so the tracks the new section lacks can be
+/// told from those it has.
 library;
 
 import '../../models/arrangement_content.dart';
 import '../../models/songwriter.dart';
 import 'save_system_rules.dart' show generateId;
 import 'songwriter_pattern_turn_rules.dart';
+import 'songwriter_rules.dart' show laneDisplayName;
+import 'songwriter_track_rules.dart';
 
 /// Why bars `[fromBar, toBarExclusive)` cannot move out of [sectionId], as a
 /// user-facing sentence, or null when the move is allowed.
@@ -59,8 +65,9 @@ String? barIntervalMoveProblem(
   }
   for (final lane in section.lanes) {
     if (lane.repeat != 1) {
-      return 'This interval cannot move while a lane repeats its pattern '
-          '(${lane.label ?? lane.kind.name}).';
+      return '"${laneDisplayName(section, lane)}" repeats its pattern '
+          '${lane.repeat} times, so its bars cannot be cut. '
+          'Set its repeat to 1 first.';
     }
     if (lane.kind != SongLaneKind.audio) continue;
     for (final block in lane.blocks) {
@@ -410,6 +417,9 @@ SongwriterProjectSnapshot? moveBarIntervalToNewSection(
           repeat: 1,
           anchorLaneId: remappedAnchor(section.lanes[i].anchorLaneId),
           clearAnchorLaneId: section.lanes[i].anchorLaneId == null,
+          trackId: trackAnchor(section, section.lanes[i]) == null
+              ? laneTrackId(section, section.lanes[i])
+              : null,
         ),
   ];
 

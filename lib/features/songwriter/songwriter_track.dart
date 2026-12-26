@@ -13,10 +13,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../models/harmony_lane_instrument.dart';
 import '../../models/songwriter.dart';
 import '../../schema/rules/songwriter_play_along_rules.dart'
-    show initialLaneView;
+    show PlayAlongFollowed, playAlongLane;
 import '../../schema/rules/songwriter_playback_rules.dart'
     show sectionBarGlobalTick;
 import '../../schema/rules/songwriter_rules.dart';
+import '../../schema/rules/songwriter_track_rules.dart' show laneTrackId;
 import '../../store/save_system_store.dart';
 import '../../store/settings_store.dart';
 import '../../store/songwriter_playback_store.dart';
@@ -217,32 +218,33 @@ void showTrackUndoSnack(BuildContext context, WidgetRef ref, String message) {
 
 // ── Play along ──
 
-int _followIndex(SongSection section, SongLane lane) => section.lanes
-    .takeWhile((candidate) => candidate.id != lane.id)
-    .where((candidate) => candidate.kind == lane.kind)
-    .length;
+bool _follows(
+  PlayAlongFollowed? followed,
+  SongSection section,
+  SongLane lane,
+) =>
+    followed != null &&
+    playAlongLane(
+          section,
+          followed.kind,
+          followed.index,
+          trackId: followed.trackId,
+        )?.id ==
+        lane.id;
 
-bool _follows(PracticeOptions options, SongLaneKind kind, int index) =>
-    options.followedLaneKind == kind && options.followedLaneIndex == index;
+/// Whether Play along follows [lane] in [section], kept up to date.
+bool isFollowed(WidgetRef ref, SongSection section, SongLane lane) => ref.watch(
+  playAlongFollowedProvider.select(
+    (followed) => _follows(followed, section, lane),
+  ),
+);
 
-/// Whether Play along follows [lane], kept up to date.
-bool isFollowed(WidgetRef ref, SongSection section, SongLane lane) {
-  final index = _followIndex(section, lane);
-  return ref.watch(
-    songwriterPracticeProvider.select((p) => _follows(p, lane.kind, index)),
-  );
-}
-
-/// Whether Play along follows [lane] at this moment.
+/// Whether Play along follows [lane] in [section] at this moment.
 bool isFollowedNow(WidgetRef ref, SongSection section, SongLane lane) =>
-    _follows(
-      ref.read(songwriterPracticeProvider),
-      lane.kind,
-      _followIndex(section, lane),
-    );
+    _follows(ref.read(playAlongFollowedProvider), section, lane);
 
-/// Makes Play along follow [lane], and parks the start at this pass of its
-/// section while nothing plays.
+/// Makes Play along follow the track of [lane] through the song, and parks the
+/// start at this pass of its section while nothing plays.
 void followLane(
   WidgetRef ref,
   SongSection section,
@@ -250,11 +252,13 @@ void followLane(
   int instanceIndex,
 ) {
   final project = ref.read(songwriterProvider);
-  if (!isFollowedNow(ref, section, lane)) {
-    final index = _followIndex(section, lane);
-    ref.read(songwriterPracticeProvider.notifier)
-      ..setFollowedLane(lane.kind, index)
-      ..setFollowedView(initialLaneView(project, lane.kind, index));
+  final trackId = laneTrackId(section, lane);
+  final option = ref
+      .read(playAlongFollowOptionsProvider)
+      .where((option) => option.trackId == trackId)
+      .firstOrNull;
+  if (option != null) {
+    ref.read(songwriterPracticeProvider.notifier).followTrack(option);
   }
   if (ref.read(songwriterPlaybackProvider).status ==
       SongwriterPlaybackStatus.idle) {

@@ -74,11 +74,13 @@ class SheetAction {
   final bool destructive;
 }
 
-/// Rows that belong together, under an optional [title].
+/// Rows that belong together, under an optional [title]. [detail] fits content
+/// of the group's own above its rows, as the sheet's `detail` does.
 class SheetActionGroup {
-  const SheetActionGroup(this.actions, {this.title});
+  const SheetActionGroup(this.actions, {this.title, this.detail});
   final List<SheetAction> actions;
   final String? title;
+  final Widget Function(void Function(VoidCallback) run)? detail;
 }
 
 /// Opens the actions of the object named [title]. [primary] are the frequent
@@ -117,6 +119,7 @@ Future<void> showActionSheet({
             for (final (index, group) in ordered.indexed) ...[
               if (index > 0) const _GroupDivider(),
               if (group.title != null) _GroupTitle(group.title!),
+              ?group.detail?.call(run),
               for (final action in group.actions)
                 action.switchValue == null
                     ? _ActionRow(action: action, run: run)
@@ -132,11 +135,15 @@ Future<void> showActionSheet({
 List<SheetActionGroup> _destructiveLast(List<SheetActionGroup> groups) {
   final rows = [
     for (final group in groups)
-      SheetActionGroup([
-        for (final action in group.actions)
-          if (!action.destructive) action,
-      ], title: group.title),
-  ]..removeWhere((group) => group.actions.isEmpty);
+      SheetActionGroup(
+        [
+          for (final action in group.actions)
+            if (!action.destructive) action,
+        ],
+        title: group.title,
+        detail: group.detail,
+      ),
+  ]..removeWhere((group) => group.actions.isEmpty && group.detail == null);
   final destructive = [
     for (final group in groups)
       for (final action in group.actions)
@@ -147,10 +154,11 @@ List<SheetActionGroup> _destructiveLast(List<SheetActionGroup> groups) {
     return [...rows, SheetActionGroup(destructive)];
   }
   return [
-    SheetActionGroup([
-      ...rows.single.actions,
-      ...destructive,
-    ], title: rows.single.title),
+    SheetActionGroup(
+      [...rows.single.actions, ...destructive],
+      title: rows.single.title,
+      detail: rows.single.detail,
+    ),
   ];
 }
 

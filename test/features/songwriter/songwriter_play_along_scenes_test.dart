@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:muzician/features/piano/piano_keyboard.dart';
+import 'package:muzician/features/songwriter/songwriter_play_along.dart';
 import 'package:muzician/features/songwriter/songwriter_screen_sheet.dart';
 import 'package:muzician/models/app_theme_variant.dart';
 import 'package:muzician/theme/studio_theme.dart';
@@ -602,7 +603,121 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('an anchored Guitar Strum behind an unanchored one is followed', (
+  testWidgets('a followed track stays itself where a section lacks it', (
+    tester,
+  ) async {
+    NotePattern pattern(String id, int midi) => NotePattern(
+      id: id,
+      name: id,
+      lengthTicks: 16,
+      notes: [
+        NotePatternNote(
+          id: '$id-n',
+          midiNote: midi,
+          startTick: 0,
+          durationTicks: 16,
+        ),
+      ],
+      pitchRangeStart: 0,
+      pitchRangeEnd: 127,
+      snapTicks: 1,
+      highlightedNotes: const [],
+    );
+    SongLane lane(String label, int order, String patternId, int bars) =>
+        SongLane(
+          id: patternId,
+          kind: SongLaneKind.melody,
+          order: order,
+          label: label,
+          blocks: [
+            for (var bar = 0; bar < bars; bar++)
+              SongBlock(
+                id: '$patternId-$bar',
+                startBar: bar,
+                spanBars: 1,
+                patternId: patternId,
+              ),
+          ],
+        );
+    // The vocals only play in bar 1; then bars 5–8 become a section.
+    final (container, transport) = await _pump(
+      tester,
+      SongwriterProjectSnapshot(
+        config: const SongwriterConfig(tempo: 100, beatsPerBar: 4, beatUnit: 4),
+        sections: [
+          SongSection(
+            id: 'song',
+            label: 'Song',
+            lengthBars: 8,
+            order: 0,
+            lanes: [
+              lane('Vocals', 0, 'vocals', 1),
+              lane('Gtr 1', 1, 'gtr1', 8),
+              lane('Gtr 2', 2, 'gtr2', 8),
+            ],
+          ),
+        ],
+        melodyPatterns: [
+          pattern('vocals', 72),
+          pattern('gtr1', 60),
+          pattern('gtr2', 64),
+        ],
+      ),
+    );
+    expect(
+      container
+          .read(songwriterProvider.notifier)
+          .moveBarsToNewSection(
+            sectionId: 'song',
+            fromBar: 4,
+            toBarExclusive: 8,
+          ),
+      isTrue,
+    );
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pumpAndSettle();
+    List<int> midis() => [
+      for (final note in container.read(playAlongMelodyTimelineProvider))
+        note.midiNote,
+    ];
+
+    // Vocals before anything is chosen, and nothing of the guitars.
+    expect(_text(tester, 'playAlongLaneLabel'), 'Vocals');
+    expect(midis(), [72]);
+    await tester.tap(find.byKey(const Key('playAlongLane')));
+    await tester.pumpAndSettle();
+    for (final (index, name) in ['Vocals', 'Gtr 1', 'Gtr 2'].indexed) {
+      expect(
+        find.descendant(
+          of: find.byKey(Key('playAlongLane_melody_$index')),
+          matching: find.text(name),
+        ),
+        findsOneWidget,
+      );
+    }
+    expect(find.byKey(const Key('playAlongLane_melody_3')), findsNothing);
+
+    // Gtr 2 is the same track on both sides of the cut.
+    await tester.tap(find.byKey(const Key('playAlongLane_melody_2')).last);
+    await tester.pumpAndSettle();
+    expect(midis(), List.filled(8, 64));
+
+    await tester.tap(find.byKey(const Key('playAlongLane')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('playAlongLane_melody_0')).last);
+    await tester.pumpAndSettle();
+    _play(tester, transport, 4 * 16);
+    await tester.pump();
+    expect(_text(tester, 'playAlongLaneLabel'), 'Vocals');
+    expect(midis(), [72]);
+    expect(
+      container.read(songwriterPracticeProvider).followedTrackId,
+      'vocals',
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('chords and their rhythm are followed as one track', (
     tester,
   ) async {
     SongBlock chordBlock(String id, String symbol) => SongBlock(
@@ -614,74 +729,51 @@ void main() {
       chordRootPc: 0,
       chordNotes: const ['C', 'E', 'G'],
     );
-    final project = SongwriterProjectSnapshot(
-      config: const SongwriterConfig(tempo: 100, beatsPerBar: 4, beatUnit: 4),
-      sections: [
-        SongSection(
-          id: 'verse',
-          label: 'Verse',
-          lengthBars: 1,
+    SongSection section(String id, int order, String symbol) => SongSection(
+      id: id,
+      label: id,
+      lengthBars: 1,
+      order: order,
+      lanes: [
+        const SongLane(
+          id: 'free',
+          kind: SongLaneKind.guitarStrum,
           order: 0,
-          lanes: [
-            const SongLane(
-              id: 'strum-free',
-              kind: SongLaneKind.guitarStrum,
-              order: 0,
-            ),
-            SongLane(
-              id: 'h',
-              kind: SongLaneKind.harmony,
-              order: 1,
-              harmonyInstrument: HarmonyLaneInstrument.fretboard,
-              blocks: [chordBlock('c', 'C')],
-            ),
-            const SongLane(
-              id: 'strum-anchored',
-              kind: SongLaneKind.guitarStrum,
-              order: 2,
-              anchorLaneId: 'h',
-            ),
-          ],
-        ),
-        SongSection(
-          id: 'chorus',
-          label: 'Chorus',
-          lengthBars: 1,
+        ).copyWith(id: '$id-free'),
+        SongLane(
+          id: '$id-h',
+          kind: SongLaneKind.harmony,
           order: 1,
-          lanes: [
-            SongLane(
-              id: 'h2',
-              kind: SongLaneKind.harmony,
-              order: 0,
-              harmonyInstrument: HarmonyLaneInstrument.fretboard,
-              blocks: [chordBlock('g', 'G')],
-            ),
-            const SongLane(
-              id: 'strum-dangling',
-              kind: SongLaneKind.guitarStrum,
-              order: 1,
-              anchorLaneId: 'missing',
-            ),
-          ],
+          harmonyInstrument: HarmonyLaneInstrument.fretboard,
+          blocks: [chordBlock('$id-c', symbol)],
+        ),
+        SongLane(
+          id: '$id-r',
+          kind: SongLaneKind.guitarStrum,
+          order: 2,
+          anchorLaneId: '$id-h',
         ),
       ],
     );
-    final (container, transport) = await _pump(tester, project);
-    container
-        .read(songwriterPracticeProvider.notifier)
-        .setFollowedLane(SongLaneKind.guitarStrum, 1);
+    final (container, transport) = await _pump(
+      tester,
+      SongwriterProjectSnapshot(
+        config: const SongwriterConfig(tempo: 100, beatsPerBar: 4, beatUnit: 4),
+        sections: [section('verse', 0, 'C'), section('chorus', 1, 'G')],
+      ),
+    );
+    final option = container.read(playAlongFollowOptionsProvider).single;
+    expect((option.kind, option.trackId), (SongLaneKind.harmony, 'verse-h'));
+    // One track: there is nothing to choose.
+    expect(find.byKey(const Key('playAlongLane')), findsNothing);
+    container.read(songwriterPracticeProvider.notifier).followTrack(option);
     await tester.pumpAndSettle();
 
-    _play(tester, transport, 0);
-    await tester.pump();
-    expect(_text(tester, 'playAlongCurrent'), 'C');
-
-    // In Chorus the followed position's anchor does not resolve: empty,
-    // and never the G chord of that section's Harmony lane.
-    _play(tester, transport, 20);
-    await tester.pump();
-    expect(_text(tester, 'playAlongCurrent'), '—');
-    expect(find.text('No chord here'), findsWidgets);
+    for (final (tick, chord) in [(0, 'C'), (20, 'G')]) {
+      _play(tester, transport, tick);
+      await tester.pump();
+      expect(_text(tester, 'playAlongCurrent'), chord);
+    }
     expect(tester.takeException(), isNull);
   });
 

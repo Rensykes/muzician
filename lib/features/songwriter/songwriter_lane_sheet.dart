@@ -217,12 +217,9 @@ Future<void> showTrackSheet(
           key: Key('trackMoveToSection_$id'),
           label: 'Move to section…',
           icon: Icons.drive_file_move_outline,
+          note: _withParts(track),
           disabledReason: project.sections.length < 2
               ? 'There is only one section'
-              : track.rhythms.isNotEmpty
-              ? 'Its rhythm would be left without chords'
-              : track.voicings.isNotEmpty
-              ? 'Its voicings would be left without chords'
               : null,
           onTap: shown(
             () => showMoveLaneToSectionDialog(
@@ -238,7 +235,7 @@ Future<void> showTrackSheet(
             key: Key('duplicateHarmonyLane_${lane.id}'),
             label: 'Duplicate',
             icon: Icons.copy_all_outlined,
-            note: track.rhythms.isNotEmpty ? 'With its rhythm' : null,
+            note: _withParts(track),
             onTap: () => notifier.duplicateHarmonyLane(
               sectionId: section.id,
               laneId: lane.id,
@@ -269,6 +266,15 @@ Future<void> showTrackSheet(
     ],
   );
 }
+
+/// What goes along when the whole chord track is copied or moved.
+String? _withParts(SongTrack track) =>
+    switch ((track.rhythms.isNotEmpty, track.voicings.isNotEmpty)) {
+      (true, true) => 'With its rhythm and voicings',
+      (true, false) => 'With its rhythm',
+      (false, true) => 'With its voicings',
+      (false, false) => null,
+    };
 
 String _kindOf(SongTrack track) => switch (track.kind) {
   SongLaneKind.harmony => 'chord track',

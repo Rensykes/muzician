@@ -91,6 +91,12 @@ void main() {
                 .anchorLaneId,
             'primary-guitar',
           );
+          expect(snapshot.laneTrackVersion, laneTrackCurrentVersion);
+          expect(
+            [for (final lane in snapshot.sections.single.lanes) lane.trackId],
+            ['primary-guitar', null],
+            reason: 'a rhythm is part of its chord track',
+          );
           return snapshot;
         }
 

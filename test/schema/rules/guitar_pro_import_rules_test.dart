@@ -3,6 +3,7 @@ import 'package:muzician/models/fretboard.dart';
 import 'package:muzician/models/harmony_lane_instrument.dart';
 import 'package:muzician/models/songwriter.dart';
 import 'package:muzician/schema/rules/guitar_pro_import_rules.dart';
+import 'package:muzician/schema/rules/songwriter_track_rules.dart';
 import 'package:muzician/schema/rules/writer_note_tracks_import_rules.dart'
     show writerImportMaxRepeat;
 
@@ -720,6 +721,42 @@ void main() {
       expect(imported.report.notes.barsImported, 70);
       expect(imported.report.notes.sectionCount, 3);
       expect(_notes(imported, 'Lead'), hasLength(70));
+    });
+
+    test('the song has the tracks of the file, whatever its sections', () {
+      FxTrack track(String name, bool Function(int bar) plays) =>
+          FxTrack(name, [
+            for (var bar = 0; bar < 70; bar++)
+              FxBar.of([
+                if (plays(bar))
+                  _q(FxNote.pitch(48 + bar % 24))
+                else
+                  const FxBeat.rest(value: 'Whole'),
+              ]),
+          ]);
+      final sections = _import(
+        gpif(
+          masterBars: _bars(70),
+          tracks: [
+            track('Vocals', (bar) => bar == 0),
+            track('Gtr', (_) => true),
+            // Two tracks of one name stay two.
+            track('Gtr', (bar) => bar > 40),
+          ],
+        ),
+      ).project.sections;
+      expect(sections, hasLength(3));
+      final tracks = songTracks(sections);
+      expect(
+        [for (final track in tracks) track.places.first.lane.label],
+        ['Vocals', 'Gtr', 'Gtr'],
+      );
+      for (final section in sections) {
+        expect(
+          section.lanes.map((lane) => lane.trackId),
+          everyElement(isNotNull),
+        );
+      }
     });
 
     test('a repeat that is one section becomes its repeat count', () {

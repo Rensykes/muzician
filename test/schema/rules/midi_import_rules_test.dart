@@ -429,6 +429,11 @@ void main() {
         'Part 3',
       ]);
       expect(project.sections.map((s) => s.order), [0, 1, 2]);
+      expect(
+        {for (final section in project.sections) section.lanes.single.trackId},
+        hasLength(1),
+        reason: 'one track of the file, one track of the song',
+      );
 
       // One note per bar: counts per section and in total.
       final perSection = [

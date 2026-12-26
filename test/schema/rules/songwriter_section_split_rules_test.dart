@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:muzician/models/arrangement_content.dart';
 import 'package:muzician/models/harmony_lane_instrument.dart';
 import 'package:muzician/models/songwriter.dart';
+import 'package:muzician/schema/rules/songwriter_play_along_rules.dart';
 import 'package:muzician/schema/rules/songwriter_playback_rules.dart';
 import 'package:muzician/schema/rules/songwriter_section_split_rules.dart';
 
@@ -607,6 +608,56 @@ void main() {
     expect(
       moved.lanes.where((l) => l.kind == SongLaneKind.harmony).first.id,
       moved.lanes.first.id,
+    );
+  });
+
+  test('the moved bars stay on the tracks they were on', () {
+    SongLane notes(String id, int order, String label, int bars) => SongLane(
+      id: id,
+      kind: SongLaneKind.melody,
+      order: order,
+      label: label,
+      trackId: id,
+      blocks: [SongBlock(id: '$id-b', startBar: 0, spanBars: bars)],
+    );
+    final project = moveBarIntervalToNewSection(
+      _project(
+        section: SongSection(
+          id: 's1',
+          lengthBars: 8,
+          order: 0,
+          lanes: [
+            notes('vocals', 0, 'Vocals', 1),
+            notes('gtr1', 1, 'Gtr 1', 8),
+            notes('gtr2', 2, 'Gtr 2', 8),
+          ],
+        ),
+      ),
+      sectionId: 's1',
+      fromBar: 4,
+      toBarExclusive: 8,
+    )!;
+    // The vocals have nothing in those bars, and the guitars are still the
+    // second and the third track of the song.
+    expect(project.sections.last.lanes.map((l) => l.trackId), ['gtr1', 'gtr2']);
+    expect(
+      [
+        for (final option in playAlongFollowOptions(
+          project.sections,
+          defaultInstrument: HarmonyLaneInstrument.fretboard,
+        ))
+          (option.label, option.trackId),
+      ],
+      [('Vocals', 'vocals'), ('Gtr 1', 'gtr1'), ('Gtr 2', 'gtr2')],
+    );
+    expect(
+      playAlongLane(
+        project.sections.last,
+        SongLaneKind.melody,
+        0,
+        trackId: 'vocals',
+      ),
+      isNull,
     );
   });
 
