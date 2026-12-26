@@ -1,5 +1,6 @@
 /// Add to Writer: one sheet that says what goes in, where, and what it
-/// replaces. Used by Fretboard, Piano and the Writer's own section blocks.
+/// replaces. Used by Fretboard, Piano, the Piano Roll and the Writer's own
+/// section blocks.
 library;
 
 import 'dart:math' as math;
@@ -30,8 +31,11 @@ import 'songwriter_split_bar.dart' show SplitBarChords;
 import 'songwriter_track.dart';
 import 'writer_project_gate.dart';
 
-/// Bars of the section the sheet can add.
+/// Bars of the section the sheet can add, unless the idea needs more.
 const newWriterSectionBars = 8;
+
+/// The length of a section made for an idea of [spanBars] bars.
+int newSectionBarsFor(int spanBars) => math.max(newWriterSectionBars, spanBars);
 
 /// Where the sheet puts an idea.
 class WriterPlacement {
@@ -46,7 +50,7 @@ class WriterPlacement {
 
   final String projectId;
 
-  /// Null for a new section of [newWriterSectionBars] bars.
+  /// Null for a new section of [WriterSource.newSectionBars] bars.
   final String? sectionId;
 
   /// Null when the track does not exist yet.
@@ -69,8 +73,13 @@ class WriterSource {
     required this.laneKind,
     required this.add,
     this.harmonyInstrument,
+    this.melodySound,
+    this.spanBars = 1,
     this.initialName,
     this.acceptsLane,
+    this.canStartTrack = false,
+    this.problem,
+    this.trackNote,
     this.canReplace = false,
     this.canReplaceSplitBars = false,
   });
@@ -81,12 +90,31 @@ class WriterSource {
   /// For a Harmony source, the instrument its track must play on.
   final HarmonyLaneInstrument? harmonyInstrument;
 
+  /// For a Notes source, the sound of a track made for it.
+  final MelodyLaneSound? melodySound;
+
+  /// The bars it fills, one after the other.
+  final int spanBars;
+
   /// The name offered for the new save. Null when the source keeps the name it
   /// already has.
   final String? initialName;
 
   /// Narrows the lanes of [laneKind] and [harmonyInstrument].
   final bool Function(SongLane lane)? acceptsLane;
+
+  /// Whether it may start a track of its own beside those of [laneKind]. It
+  /// always may where there is none.
+  final bool canStartTrack;
+
+  /// Why it cannot go to this song at all, or null. Asked while the sheet
+  /// builds, so that it can watch with [ref] whatever else it depends on.
+  final String? Function(WidgetRef ref, SongwriterProjectSnapshot song)?
+  problem;
+
+  /// What is worth knowing about a free place on this track, or null. A track
+  /// still to be made is null.
+  final String? Function(SongLane? lane)? trackNote;
 
   /// Whether it can take the place of a block. Where it cannot, taken bars say
   /// so.
@@ -98,6 +126,8 @@ class WriterSource {
   /// Adds itself, under [name] when the sheet asked for one. Null when done,
   /// else why nothing was added: the sheet stays open and shows it.
   final String? Function(WriterPlacement placement, String? name) add;
+
+  int get newSectionBars => newSectionBarsFor(spanBars);
 }
 
 /// What the sheet added, for the notice that follows.
@@ -108,6 +138,10 @@ typedef WriterAddition = ({
   String sectionName,
   int bar,
 });
+
+/// `bar 3` or `bars 1–4`: the bars [source] fills from [startBar].
+String sourceBars(WriterSource source, int startBar) =>
+    blockBars(SongBlock(id: '', startBar: startBar, spanBars: source.spanBars));
 
 /// Asks where [sources] go and adds the one chosen. The first one is chosen
 /// when the sheet opens, on the first free bar after the last idea added. Null
@@ -160,6 +194,11 @@ class _AddToWriterSheetState extends ConsumerState<_AddToWriterSheet> {
   _Destination? _chosen;
   String? _refusal;
 
+  /// What the sheet showed last, kept while it closes after an addition: the
+  /// song has changed by then, and it would move on to the next free place.
+  late Widget _shown;
+  bool _added = false;
+
   @override
   void dispose() {
     _name.dispose();
@@ -188,12 +227,25 @@ class _AddToWriterSheetState extends ConsumerState<_AddToWriterSheet> {
     return (
       sectionId: section.id,
       laneId: lane?.id,
-      bar: firstFreeBar(section, lane, from: used == null ? 0 : last!.startBar),
+      bar: firstFreeBar(
+        section,
+        lane,
+        from: used == null ? 0 : last!.startBar,
+        spanBars: _source.spanBars,
+      ),
     );
   }
 
+  /// The start of a track of its own in [section].
+  _Destination _newTrackIn(SongSection section) => (
+    sectionId: section.id,
+    laneId: null,
+    bar: firstFreeBar(section, null, spanBars: _source.spanBars),
+  );
+
   /// The first free bar from the last idea on, through the sections that
-  /// follow and then the ones before.
+  /// follow and then the ones before. A source that can start a track gets one
+  /// when nothing is free, or a section when none is long enough.
   _Destination _suggest(List<SongSection> sections) {
     if (sections.isEmpty) return (sectionId: null, laneId: null, bar: 0);
     final target = ref.read(writerHandoffTargetProvider);
@@ -208,6 +260,13 @@ class _AddToWriterSheetState extends ConsumerState<_AddToWriterSheet> {
       final place = _placeIn(section, last);
       if (place.bar != null) return place;
     }
+    if (_source.canStartTrack) {
+      for (var offset = 0; offset < sections.length; offset++) {
+        final place = _newTrackIn(sections[(start + offset) % sections.length]);
+        if (place.bar != null) return place;
+      }
+      return (sectionId: null, laneId: null, bar: 0);
+    }
     return _placeIn(sections[start], last);
   }
 
@@ -219,7 +278,7 @@ class _AddToWriterSheetState extends ConsumerState<_AddToWriterSheet> {
     return section != null &&
         (place.bar ?? 0) < section.lengthBars &&
         (place.laneId == null
-            ? _lanes(section).isEmpty
+            ? _source.canStartTrack || _lanes(section).isEmpty
             : _lanes(section).any((lane) => lane.id == place.laneId));
   }
 
@@ -280,6 +339,7 @@ class _AddToWriterSheetState extends ConsumerState<_AddToWriterSheet> {
       setState(() => _refusal = refusal);
       return;
     }
+    _added = true;
     HapticFeedback.mediumImpact();
     final sections = ref.read(songwriterProvider).sections;
     final index = placement.sectionId == null
@@ -293,7 +353,8 @@ class _AddToWriterSheetState extends ConsumerState<_AddToWriterSheet> {
                   (block) => block.startBar == placement.startBar,
                 ),
               )
-              .firstOrNull
+              // A new track goes after the others.
+              .lastOrNull
         : null;
     final laneId = placement.laneId ?? lane?.id;
     if (laneId != null) {
@@ -331,9 +392,10 @@ class _AddToWriterSheetState extends ConsumerState<_AddToWriterSheet> {
     final lanes = section == null ? const <SongLane>[] : _lanes(section);
     final lane = lanes.where((lane) => lane.id == place.laneId).firstOrNull;
     final bar = place.bar;
+    final span = _source.spanBars;
     final copy = section == null || bar == null
         ? null
-        : placementAtBar(section, lane, bar);
+        : placementAtBar(section, lane, bar, spanBars: span);
     final stored = lane?.blocks
         .where((block) => block.id == copy?.id)
         .firstOrNull;
@@ -341,18 +403,40 @@ class _AddToWriterSheetState extends ConsumerState<_AddToWriterSheet> {
 
     String? note;
     var blocked = false;
-    final unavailable = _unavailable(section, lane);
+    final unavailable =
+        _source.problem?.call(ref, project) ?? _unavailable(section, lane);
     if (unavailable != null) {
       note = unavailable;
+      blocked = true;
+    } else if (span > 1 && section != null && section.lengthBars < span) {
+      note =
+          '${sectionDisplayName(section, index)} has '
+          '${_bars(section.lengthBars)} and this needs $span. Choose a longer '
+          'section or a new one.';
+      blocked = true;
+    } else if (bar == null && span > 1) {
+      note =
+          'This track has no $span free bars in a row. Choose another '
+          '${_source.canStartTrack ? 'track or section' : 'section'}.';
       blocked = true;
     } else if (bar == null) {
       note = _source.canReplace
           ? 'Every bar of this track is taken. Choose one to replace, or '
                 'another section.'
-          : 'Every bar of this track is taken. Choose another section.';
+          : 'Every bar of this track is taken. Choose another '
+                '${_source.canStartTrack ? 'track or section' : 'section'}.';
+      blocked = true;
+    } else if (bar + span > (section?.lengthBars ?? _source.newSectionBars)) {
+      note =
+          'This needs $span bars and would run past the end of the section. '
+          'Choose an earlier bar.';
       blocked = true;
     } else if (copy != null && !_source.canReplace) {
-      note = 'Bar ${bar + 1} holds $occupant. Choose a free bar.';
+      note = span == 1
+          ? 'Bar ${bar + 1} holds $occupant. Choose a free bar.'
+          : '${blockBars(copy).replaceFirst('b', 'B')} '
+                '${copy.spanBars == 1 ? 'holds' : 'hold'} $occupant. '
+                'Choose $span free bars in a row.';
       blocked = true;
     } else if (copy != null &&
         copy.chordSegments.length > 1 &&
@@ -370,16 +454,27 @@ class _AddToWriterSheetState extends ConsumerState<_AddToWriterSheet> {
       note = copies.length == 1
           ? 'Replaces $occupant$where.'
           : 'Replaces $occupant$where. It repeats, so every copy changes.';
+    } else if (section != null &&
+        !canPlaceAt(section, lane, bar, spanBars: span)) {
+      note =
+          'This track repeats, and adding here would move its copies. '
+          'Choose another bar'
+          '${_source.canStartTrack ? ' or a new track' : ''}.';
+      blocked = true;
     } else if (lane != null &&
         lane.kind == SongLaneKind.guitarStrum &&
         _anchor(section!, lane) == null) {
       note =
           'This rhythm plays no chords yet. Choose them in Writer with Plays….';
+    } else {
+      note = _source.trackNote?.call(lane);
     }
 
     return _View(
       section: section,
-      sectionIndex: index,
+      sectionName: section == null
+          ? _newSection
+          : sectionDisplayName(section, index),
       lanes: lanes,
       lane: lane,
       bar: bar,
@@ -388,7 +483,9 @@ class _AddToWriterSheetState extends ConsumerState<_AddToWriterSheet> {
       action: bar == null
           ? 'Choose a bar'
           : copy == null
-          ? 'Add to bar ${bar + 1}'
+          ? 'Add to ${sourceBars(_source, bar)}'
+          : !_source.canReplace
+          ? 'Choose a bar'
           : 'Replace ${blockBars(copy)}',
       replaces: copy != null && !blocked,
       placement: blocked || _projectId == null
@@ -403,6 +500,10 @@ class _AddToWriterSheetState extends ConsumerState<_AddToWriterSheet> {
             ),
     );
   }
+
+  String get _newSection => 'New ${_source.newSectionBars}-bar section';
+
+  static String _bars(int count) => count == 1 ? '1 bar' : '$count bars';
 
   SongLane? _anchor(SongSection section, SongLane lane) =>
       guitarStrumAnchorLane(section, lane, projectDefault: _defaultInstrument);
@@ -438,7 +539,10 @@ class _AddToWriterSheetState extends ConsumerState<_AddToWriterSheet> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      _added ? _shown : _shown = _sheet(context);
+
+  Widget _sheet(BuildContext context) {
     final palette = StudioPalette.of(context);
     final project = ref.watch(songwriterProvider);
     final spelling = ref.watch(settingsProvider.select((s) => s.noteSpelling));
@@ -530,8 +634,9 @@ class _AddToWriterSheetState extends ConsumerState<_AddToWriterSheet> {
             _BarGrid(
               sectionId: view.section?.id,
               sectionName: view.sectionName,
-              lengthBars: view.section?.lengthBars ?? newWriterSectionBars,
+              lengthBars: view.section?.lengthBars ?? _source.newSectionBars,
               selected: view.bar,
+              span: _source.spanBars,
               occupant: (bar) {
                 final section = view.section;
                 final lane = view.lane;
@@ -631,17 +736,23 @@ class _AddToWriterSheetState extends ConsumerState<_AddToWriterSheet> {
         choices: [
           for (final (index, section) in sections.indexed)
             (section.id, sectionDisplayName(section, index)),
-          ('', 'New $newWriterSectionBars-bar section'),
+          ('', _newSection),
         ],
         onSelected: (id) => _choose(
           id.isEmpty
               ? (sectionId: null, laneId: null, bar: 0)
-              : _placeIn(
+              : _chosenSection(
                   sections.firstWhere((section) => section.id == id),
-                  ref.read(writerHandoffTargetProvider),
                 ),
         ),
       );
+
+  _Destination _chosenSection(SongSection section) {
+    final place = _placeIn(section, ref.read(writerHandoffTargetProvider));
+    return place.bar == null && _source.canStartTrack
+        ? _newTrackIn(section)
+        : place;
+  }
 
   Widget _track(_View view) {
     final section = view.section;
@@ -656,11 +767,14 @@ class _AddToWriterSheetState extends ConsumerState<_AddToWriterSheet> {
             kind: _source.laneKind,
             order: 0,
             harmonyInstrument: _source.harmonyInstrument,
+            melodySound: _source.melodySound,
           ),
       defaultInstrument: _defaultInstrument,
     );
-    if (section == null || view.lane == null) {
-      return _Value('New ${track.kindName} track', icon: track.icon);
+    final newTrack = 'New ${track.kindName} track';
+    final offersNew = section != null && _source.canStartTrack;
+    if (section == null || (view.lane == null && view.lanes.isEmpty)) {
+      return _Value(newTrack, icon: track.icon);
     }
     String name(SongLane lane) {
       final own = laneDisplayName(section, lane);
@@ -670,22 +784,27 @@ class _AddToWriterSheetState extends ConsumerState<_AddToWriterSheet> {
           : '$own · ${laneDisplayName(section, anchor)}';
     }
 
-    if (view.lanes.length == 1) {
-      return _Value(name(view.lane!), icon: track.icon);
+    final current = view.lane;
+    if (view.lanes.length == 1 && !offersNew) {
+      return _Value(name(view.lanes.single), icon: track.icon);
     }
     return _ValueMenu<String>(
       key: const Key('writerHandoffTrack'),
       what: 'Track',
-      value: name(view.lane!),
+      value: current == null ? newTrack : name(current),
       icon: track.icon,
-      current: view.lane!.id,
-      choices: [for (final lane in view.lanes) (lane.id, name(lane))],
+      current: current?.id ?? '',
+      choices: [
+        for (final lane in view.lanes) (lane.id, name(lane)),
+        if (offersNew) ('', newTrack),
+      ],
       onSelected: (id) {
+        if (id.isEmpty) return _choose(_newTrackIn(section));
         final lane = view.lanes.firstWhere((lane) => lane.id == id);
         _choose((
           sectionId: section.id,
           laneId: id,
-          bar: firstFreeBar(section, lane),
+          bar: firstFreeBar(section, lane, spanBars: _source.spanBars),
         ));
       },
     );
@@ -695,7 +814,7 @@ class _AddToWriterSheetState extends ConsumerState<_AddToWriterSheet> {
 class _View {
   const _View({
     required this.section,
-    required this.sectionIndex,
+    required this.sectionName,
     required this.lanes,
     required this.lane,
     required this.bar,
@@ -708,7 +827,7 @@ class _View {
 
   /// Null for a new section.
   final SongSection? section;
-  final int sectionIndex;
+  final String sectionName;
   final List<SongLane> lanes;
   final SongLane? lane;
   final int? bar;
@@ -721,10 +840,6 @@ class _View {
 
   /// Null while nothing can be added.
   final WriterPlacement? placement;
-
-  String get sectionName => section == null
-      ? 'New $newWriterSectionBars-bar section'
-      : sectionDisplayName(section!, sectionIndex);
 }
 
 /// A row of the sheet: what it is about, then its content. The name goes above
@@ -855,6 +970,7 @@ class _BarGrid extends StatelessWidget {
     required this.sectionName,
     required this.lengthBars,
     required this.selected,
+    required this.span,
     required this.occupant,
     required this.onSelected,
   });
@@ -862,7 +978,10 @@ class _BarGrid extends StatelessWidget {
   final String? sectionId;
   final String sectionName;
   final int lengthBars;
+
+  /// The first of the [span] bars chosen.
   final int? selected;
+  final int span;
   final String? Function(int bar) occupant;
   final ValueChanged<int> onSelected;
 
@@ -893,7 +1012,8 @@ class _BarGrid extends StatelessWidget {
     final palette = StudioPalette.of(context);
     final scaler = MediaQuery.textScalerOf(context);
     final held = occupant(bar);
-    final chosen = bar == selected;
+    final first = selected;
+    final chosen = first != null && bar >= first && bar < first + span;
     return Semantics(
       button: true,
       selected: chosen,

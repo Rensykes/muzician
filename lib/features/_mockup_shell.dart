@@ -113,11 +113,15 @@ class WorkspaceHeader extends StatelessWidget {
     this.chipLabel,
     this.actions = const [],
     this.onClose,
+    this.primaryAction,
   });
   final String title;
   final String? chipLabel;
   final List<Widget> actions;
   final VoidCallback? onClose;
+
+  /// What the screen's work leads to, beside the title.
+  final Widget? primaryAction;
 
   @override
   Widget build(BuildContext context) {
@@ -158,6 +162,7 @@ class WorkspaceHeader extends StatelessWidget {
                   ),
                 ),
               ),
+              ?primaryAction,
             ],
           ),
         ],

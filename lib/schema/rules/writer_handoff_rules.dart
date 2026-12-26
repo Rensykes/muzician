@@ -4,22 +4,62 @@ library;
 import '../../models/songwriter.dart';
 import 'songwriter_rules.dart';
 
-/// The block drawn over [bar] of [lane], repeats included, or null when the bar
-/// is free. Its `startBar` is where that copy starts, its id the source's.
-SongBlock? placementAtBar(SongSection section, SongLane? lane, int bar) =>
-    lane == null
-    ? null
-    : tileLaneBlocks(lane, sectionLengthBars: section.lengthBars)
-          .where((block) => block.startBar <= bar && bar < block.endBar)
-          .firstOrNull;
+/// The first block drawn over the [spanBars] bars of [lane] from [bar], repeats
+/// included, or null when they are free. Its `startBar` is where that copy
+/// starts, its id the source's.
+SongBlock? placementAtBar(
+  SongSection section,
+  SongLane? lane,
+  int bar, {
+  int spanBars = 1,
+}) {
+  if (lane == null) return null;
+  SongBlock? first;
+  for (final block in tileLaneBlocks(
+    lane,
+    sectionLengthBars: section.lengthBars,
+  )) {
+    if (block.startBar < bar + spanBars &&
+        bar < block.endBar &&
+        (first == null || block.startBar < first.startBar)) {
+      first = block;
+    }
+  }
+  return first;
+}
 
-/// The first free bar of [lane] from bar [from] on, then from the start of the
-/// section. Null when the lane is full. A lane still to be made is all free.
-int? firstFreeBar(SongSection section, SongLane? lane, {int from = 0}) {
+/// Whether a new block of [spanBars] bars can start at [bar] of [lane]. A lane
+/// still to be made is all free. On a melody lane that repeats, a block that
+/// would move the copies cannot.
+bool canPlaceAt(
+  SongSection section,
+  SongLane? lane,
+  int bar, {
+  int spanBars = 1,
+}) =>
+    bar >= 0 &&
+    bar + spanBars <= section.lengthBars &&
+    (lane == null ||
+        (lane.kind == SongLaneKind.melody
+            ? isValidMelodyPlacement(
+                section: section,
+                lane: lane,
+                candidate: SongBlock(id: '', startBar: bar, spanBars: spanBars),
+              )
+            : placementAtBar(section, lane, bar, spanBars: spanBars) == null));
+
+/// The first bar of [lane] from bar [from] on, then from the start of the
+/// section, where [spanBars] bars in a row are free. Null when there is none.
+int? firstFreeBar(
+  SongSection section,
+  SongLane? lane, {
+  int from = 0,
+  int spanBars = 1,
+}) {
   final start = from.clamp(0, section.lengthBars - 1);
   for (var offset = 0; offset < section.lengthBars; offset++) {
     final bar = (start + offset) % section.lengthBars;
-    if (placementAtBar(section, lane, bar) == null) return bar;
+    if (canPlaceAt(section, lane, bar, spanBars: spanBars)) return bar;
   }
   return null;
 }

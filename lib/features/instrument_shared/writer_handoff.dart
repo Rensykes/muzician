@@ -1,4 +1,5 @@
-/// Takes a Fretboard or Piano selection, or a saved shape, to the Writer.
+/// Takes a Fretboard or Piano selection, or a saved shape, to the Writer, and
+/// offers any other idea to it the same way.
 library;
 
 import 'dart:convert';
@@ -27,8 +28,7 @@ const _sourceChanged =
 const _saveChanged = 'This save changed while you were choosing a Writer bar.';
 
 /// Opens Add to Writer for what is selected on the instrument, or for
-/// [reuseSave] when one is given. After an addition [onAdded] runs, then a
-/// notice offers to open the Writer: the user stays where they are.
+/// [reuseSave] when one is given.
 Future<void> startWriterHandoff({
   required BuildContext context,
   required WidgetRef ref,
@@ -37,10 +37,7 @@ Future<void> startWriterHandoff({
   VoidCallback? onAdded,
   SaveEntry? reuseSave,
 }) async {
-  // The panel this started from may be gone when the notice shows.
   final messenger = ScaffoldMessenger.maybeOf(context);
-  final navigation = ref.read(workspaceNavigationProvider.notifier);
-  final width = MediaQuery.sizeOf(context).width;
   void say(String message) =>
       messenger?.showSnackBar(SnackBar(content: Text(message)));
 
@@ -73,13 +70,34 @@ Future<void> startWriterHandoff({
     sources = _liveSources(ref, binding, snapshot, chordResults);
   }
 
+  await offerToWriter(
+    context: context,
+    ref: ref,
+    sources: sources,
+    onAdded: onAdded,
+  );
+}
+
+/// Opens Add to Writer for [sources]. After an addition [onAdded] runs, then a
+/// notice offers to open the Writer: the user stays where they are.
+Future<void> offerToWriter({
+  required BuildContext context,
+  required WidgetRef ref,
+  required List<WriterSource> sources,
+  VoidCallback? onAdded,
+}) async {
+  if (sources.isEmpty) return;
+  // The panel this started from may be gone when the notice shows.
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  final navigation = ref.read(workspaceNavigationProvider.notifier);
+  final width = MediaQuery.sizeOf(context).width;
   final added = await showAddToWriterSheet(context: context, sources: sources);
   if (added == null) return;
   onAdded?.call();
   final what = added.name != null && added.source == sources.last
       ? added.name!
       : added.source.label;
-  final where = '${added.sectionName}, bar ${added.bar + 1}';
+  final where = '${added.sectionName}, ${sourceBars(added.source, added.bar)}';
   messenger
     ?..clearSnackBars()
     ..showSnackBar(

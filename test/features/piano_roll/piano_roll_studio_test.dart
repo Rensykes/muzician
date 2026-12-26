@@ -16,6 +16,8 @@ import 'package:muzician/store/piano_roll_store.dart';
 import 'package:muzician/theme/studio_theme.dart';
 import 'package:muzician/ui/transport_strip.dart' as transport;
 
+import '../../support/studio_host.dart';
+
 const _toolLabels = {
   PianoRollTool.draw: 'Draw',
   PianoRollTool.select: 'Select',
@@ -108,6 +110,9 @@ Future<void> _tab(WidgetTester tester, int tab) async {
 }
 
 void main() {
+  // The title row and the grid below it depend on real letter widths.
+  setUpAll(loadAppFont);
+
   for (final size in const [
     Size(390, 844),
     Size(844, 390),
@@ -181,6 +186,42 @@ void main() {
         },
       );
     }
+  }
+
+  for (final (size, scale, words) in const [
+    (Size(390, 700), 1.0, true),
+    (Size(390, 700), 1.3, true),
+    (Size(390, 700), 1.5, false),
+    (Size(320, 700), 1.0, true),
+    (Size(320, 700), 1.5, false),
+  ]) {
+    testWidgets('Add to Writer takes no row from the grid, $size at $scale', (
+      tester,
+    ) async {
+      useWindow(tester, size);
+      final container = _container();
+      addTearDown(container.dispose);
+      Future<double> grid({required bool offered}) async {
+        await pumpStudio(
+          tester,
+          container,
+          scale: scale,
+          child: PianoRollScreenV2(showSavePanels: offered),
+        );
+        await tester.pumpAndSettle();
+        return tester.getSize(find.byType(PianoRollGrid)).height;
+      }
+
+      final add = find.byKey(const Key('addRollToWriter'));
+      final before = await grid(offered: false);
+      // The Writer's own note editor is one of the places without it.
+      expect(add, findsNothing);
+      expect(before - await grid(offered: true), lessThanOrEqualTo(12));
+      expect(tester.getSize(add).shortestSide, greaterThanOrEqualTo(44));
+      expect(find.text('Add to Writer'), words ? findsOneWidget : findsNothing);
+      expect(find.bySemanticsLabel(RegExp('Add to Writer')), findsWidgets);
+      expect(tester.takeException(), isNull);
+    });
   }
 
   for (final size in const [Size(390, 700), Size(1024, 768), Size(834, 1210)]) {

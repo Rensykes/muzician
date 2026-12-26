@@ -10,9 +10,10 @@ SongLane _lane(
   List<(int, int)> blocks, {
   int repeat = 1,
   HarmonyLaneInstrument? instrument,
+  SongLaneKind kind = SongLaneKind.harmony,
 }) => SongLane(
   id: 'lane',
-  kind: SongLaneKind.harmony,
+  kind: kind,
   order: 0,
   repeat: repeat,
   harmonyInstrument: instrument,
@@ -45,6 +46,34 @@ void main() {
     final full = _lane([(0, 4)]);
     expect(firstFreeBar(_section([full]), full), isNull);
     expect(firstFreeBar(section, null, from: 2), 2);
+  });
+
+  test('an idea of several bars needs them all free, in a row', () {
+    final lane = _lane([(2, 1), (5, 1)]);
+    final section = _section([lane], bars: 10);
+    expect(firstFreeBar(section, lane, spanBars: 2), 0);
+    expect(firstFreeBar(section, lane, spanBars: 3), 6);
+    expect(firstFreeBar(section, lane, from: 1, spanBars: 2), 3);
+    // Bars at the end and at the start are not in a row.
+    expect(firstFreeBar(section, lane, from: 9, spanBars: 2), 0);
+    expect(firstFreeBar(section, lane, spanBars: 5), isNull);
+    expect(firstFreeBar(section, null, spanBars: 10), 0);
+    expect(firstFreeBar(section, null, spanBars: 11), isNull);
+    // The first block in the way is the one to name.
+    expect(placementAtBar(section, lane, 1, spanBars: 5)?.id, 'b2');
+    expect(placementAtBar(section, lane, 3, spanBars: 2), isNull);
+    expect(canPlaceAt(section, lane, 6, spanBars: 4), isTrue);
+    expect(canPlaceAt(section, lane, 7, spanBars: 4), isFalse);
+  });
+
+  test('a melody cannot move the copies of a track that repeats', () {
+    final lane = _lane([(0, 2)], repeat: 2, kind: SongLaneKind.melody);
+    final section = _section([lane], bars: 8);
+    expect(placementAtBar(section, lane, 4, spanBars: 2), isNull);
+    expect(canPlaceAt(section, lane, 4, spanBars: 2), isFalse);
+    expect(firstFreeBar(section, lane, spanBars: 2), isNull);
+    final once = _lane([(0, 2)], kind: SongLaneKind.melody);
+    expect(firstFreeBar(_section([once], bars: 8), once, spanBars: 2), 2);
   });
 
   test('a rhythm needs a chord track of its own to play', () {
