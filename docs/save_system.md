@@ -440,6 +440,11 @@ Stores app-wide preferences persisted to `SharedPreferences`:
 | `humSensitivity` | `balanced` | Hum-to-MIDI pitch sensitivity preset |
 | `metronomeEnabled` | `true` | Click on every beat in the Writer and the Piano Roll; one switch, shown in Settings, the Writer menu and Roll setup |
 
+Settings belong to the device. An editor that keeps its state in a container of
+its own must override `settingsProvider` with `SharedSettingsNotifier(app)`, as
+Writer's note editor does: a second `SettingsNotifier` starts from the defaults
+and its first change would store them over the user's preferences.
+
 Appearance and spelling are persisted in the existing settings JSON; missing or
 unknown theme values, including the retired `studio` and `studioMuzician`,
 select **Studio Flow · Mint**, and missing or unknown spelling values use

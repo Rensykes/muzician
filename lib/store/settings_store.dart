@@ -115,6 +115,31 @@ class SettingsNotifier extends Notifier<AppSettings> {
   }
 }
 
+/// The settings of [app], for an editor that keeps the rest of its state in a
+/// container of its own. Settings belong to the device: a second copy would
+/// start from the defaults and, on its first change, store them over the
+/// user's.
+class SharedSettingsNotifier extends SettingsNotifier {
+  SharedSettingsNotifier(this.app);
+
+  final ProviderContainer app;
+
+  SettingsNotifier get _source => app.read(settingsProvider.notifier);
+
+  @override
+  AppSettings build() {
+    final source = app.listen(
+      settingsProvider,
+      (_, next) => super.state = next,
+    );
+    ref.onDispose(source.close);
+    return source.read();
+  }
+
+  @override
+  set state(AppSettings value) => _source.state = value;
+}
+
 final settingsProvider = NotifierProvider<SettingsNotifier, AppSettings>(
   SettingsNotifier.new,
 );

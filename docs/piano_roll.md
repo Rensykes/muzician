@@ -379,6 +379,8 @@ Sheet opened from the `tune_rounded` button in the Piano Roll header. Exposes:
 | `metronomeEnabled` | `SharedPreferences` (via `AppSettings`) | `true` | Plays a click on every beat during playback (accent on downbeat). |
 | Sound picker | `PianoRollState.sound` → `PianoRollSnapshot.sound` | `piano` | Picks the timbre used for playback and grid note auditions (see [Sound](#sound)). |
 
+The metronome is the app's preference, not the roll's. Writer's note editor keeps its roll in a container of its own, where `SharedSettingsNotifier` passes the app's settings through: a second `SettingsNotifier` there would start from the defaults and store them over the user's preferences.
+
 The sheet lives in `lib/features/piano_roll/piano_roll_screen_v2.dart` (`_SettingsSheet`); the persisted metronome field is `AppSettings.metronomeEnabled`; the mutator is `SettingsNotifier.setMetronomeEnabled(bool)`. The sound picker renders one `_SoundPill` per `PianoRollSound` value and calls `pianoRollProvider.notifier.setSound(option)`. Test helpers should override the setting via direct state assignment to bypass `SharedPreferences` — see `test/store/piano_roll_playback_store_test.dart` for the pattern.
 
 ---

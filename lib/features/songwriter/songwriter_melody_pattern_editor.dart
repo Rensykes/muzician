@@ -13,6 +13,7 @@ import '../../schema/rules/save_system_rules.dart' show isValidSaveName;
 import '../../schema/rules/songwriter_rules.dart'
     show melodyMaxBars, quantizeMelodyPatternLength;
 import '../../store/piano_roll_store.dart';
+import '../../store/settings_store.dart';
 import '../../store/songwriter_store.dart';
 import '../../theme/studio_theme.dart';
 import '../../ui/core/muzician_dialog.dart';
@@ -105,11 +106,13 @@ class _SongwriterMelodyPatternEditorState
     _barCount = seedState.config.totalMeasures;
     _projectMeasureTicks = config.measureTicks;
     _draftName = pattern.name;
+    final app = ProviderScope.containerOf(context, listen: false);
     final container = ProviderContainer(
       overrides: [
         pianoRollProvider.overrideWith(
           () => _SeededPianoRollNotifier(seedState),
         ),
+        settingsProvider.overrideWith(() => SharedSettingsNotifier(app)),
       ],
     );
     _barSubscription = container.listen(pianoRollProvider, (previous, next) {
