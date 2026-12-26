@@ -72,6 +72,7 @@ class StrokeStrip extends StatelessWidget {
                 Positioned.fill(
                   child: CustomPaint(
                     painter: _BeatLinesPainter(
+                      width: room,
                       lengthTicks: length,
                       beatTicks: beatTicks,
                       color: palette.textMuted,
@@ -108,11 +109,15 @@ class StrokeStrip extends StatelessWidget {
 
 class _BeatLinesPainter extends CustomPainter {
   const _BeatLinesPainter({
+    required this.width,
     required this.lengthTicks,
     required this.beatTicks,
     required this.color,
   });
 
+  /// What [lengthTicks] take, the same as for the strokes, so that one on the
+  /// beat always stands right after its line.
+  final double width;
   final Color color;
   final int lengthTicks;
   final int beatTicks;
@@ -127,13 +132,14 @@ class _BeatLinesPainter extends CustomPainter {
     final lineStride = beatCount > 16 ? (beatCount / 16).ceil() : 1;
     for (var beat = 0; beat <= beatCount; beat += lineStride) {
       final tick = (beat * ticksPerBeat).clamp(0, lengthTicks);
-      final x = size.width * tick / lengthTicks;
+      final x = width * tick / lengthTicks;
       canvas.drawLine(Offset(x, 3), Offset(x, size.height - 3), line);
     }
   }
 
   @override
   bool shouldRepaint(_BeatLinesPainter oldDelegate) =>
+      width != oldDelegate.width ||
       lengthTicks != oldDelegate.lengthTicks ||
       beatTicks != oldDelegate.beatTicks ||
       color != oldDelegate.color;

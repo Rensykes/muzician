@@ -596,6 +596,40 @@ void main() {
     );
   });
 
+  testWidgets('a stroke on the beat stands on its line all along the bar', (
+    tester,
+  ) async {
+    await pumpStudio(
+      tester,
+      ProviderContainer(),
+      child: StrokeStrip(
+        strokes: [
+          for (final tick in const [0, 4, 8, 12])
+            GuitarStrumEvent(tick: tick, direction: GuitarStrumDirection.down),
+        ],
+        lengthTicks: 16,
+        beatTicks: 4,
+        onGuitar: true,
+      ),
+    );
+    final strip = find.byType(StrokeStrip);
+    final icons = find.descendant(of: strip, matching: find.byType(Icon));
+    final lines = paints;
+    for (var beat = 0; beat < 4; beat++) {
+      final left =
+          tester.getTopLeft(icons.at(beat)).dx - tester.getTopLeft(strip).dx;
+      lines.something((method, arguments) {
+        if (method != #drawLine) return false;
+        expect((arguments.first as Offset).dx, closeTo(left, .01));
+        return true;
+      });
+    }
+    expect(
+      find.descendant(of: strip, matching: find.byType(CustomPaint)),
+      lines,
+    );
+  });
+
   for (final (size, scale) in const [
     (Size(390, 844), 1.0),
     (Size(844, 390), 1.0),
