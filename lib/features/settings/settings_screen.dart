@@ -14,7 +14,7 @@ import '../../ui/core/feedback_sheet.dart';
 import '../../utils/feedback_diagnostics.dart' show isFeedbackAvailable;
 import '../../utils/note_utils.dart' show NoteSpelling;
 import '../save_system/data_recovery_panel.dart';
-import '../songwriter/songwriter_lane_sheet.dart' show guitarToneNames;
+import '../songwriter/songwriter_sound_sheet.dart' show guitarToneNames;
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
@@ -110,7 +110,7 @@ class SettingsScreen extends ConsumerWidget {
                 Icon(Icons.volume_up, size: 18, color: palette.textMuted),
               ],
             ),
-            const _SettingName('Guitar sound'),
+            const _SettingName('Default guitar sound'),
             for (final tone in GuitarTone.values)
               _Choice(
                 key: ValueKey('settings_guitar_${tone.name}'),
@@ -119,7 +119,8 @@ class SettingsScreen extends ConsumerWidget {
                 onTap: () => notifier.setGuitarTone(tone),
               ),
             Text(
-              'Shared by the Fretboard and every guitar in the Writer.',
+              'For the Fretboard, for new Writer tracks and for those without a '
+              'sound of their own.',
               style: note,
             ),
             const SizedBox(height: 8),

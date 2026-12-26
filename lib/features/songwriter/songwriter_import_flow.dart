@@ -34,6 +34,7 @@ import '../../schema/rules/muzician_exchange_import_rules.dart';
 import '../../store/fretboard_store.dart' show fretboardProvider;
 import '../../store/songwriter_playback_store.dart'
     show songwriterStartTickProvider;
+import '../../store/settings_store.dart';
 import '../../store/songwriter_practice_store.dart'
     show songwriterPracticeProvider;
 import '../../store/songwriter_store.dart' show WriterProjectLibrarySeed;
@@ -176,7 +177,11 @@ Future<bool> _importExchange(
     final schema = jsonDecode(
       await rootBundle.loadString(muzicianExchangeSchemaAsset),
     ) as Map<String, dynamic>;
-    imported = importMuzicianExchange(utf8.decode(bytes), schema: schema);
+    imported = importMuzicianExchange(
+      utf8.decode(bytes),
+      schema: schema,
+      guitarTone: ref.read(settingsProvider).guitarTone,
+    );
   } on MuzicianExchangeException catch (error) {
     if (context.mounted) await _showImportError(context, error.message);
     return false;

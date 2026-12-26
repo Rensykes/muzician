@@ -67,7 +67,9 @@ class SectionInstance extends ConsumerWidget {
       },
     );
     final defaultInstrument = watchDefaultHarmonyInstrument(ref);
+    final project = watchTrackNames(ref, section, defaultInstrument);
     SongTrack trackOf(SongLane lane) => SongTrack(
+      project: project,
       section: section,
       lane: lane,
       defaultInstrument: defaultInstrument,
@@ -115,9 +117,14 @@ class SectionInstance extends ConsumerWidget {
             onEditInstrumentSave: onEditInstrumentSave,
           ),
         ],
-        for (final track in sectionTracks(section, defaultInstrument).where(
-          (track) => track.kind != SongLaneKind.harmony,
-        )) ...[gap, _track(ref, track)],
+        for (final track in sectionTracks(
+          project,
+          section,
+          defaultInstrument,
+        ).where((track) => track.kind != SongLaneKind.harmony)) ...[
+          gap,
+          _track(ref, track),
+        ],
         SectionFooter(section: section, instanceIndex: instanceIndex),
       ],
     );
@@ -150,6 +157,7 @@ class SectionInstance extends ConsumerWidget {
               section: section,
               lane: rhythm,
               instanceIndex: instanceIndex,
+              onGuitar: track.isGuitarChords,
             ),
           ),
       ],
@@ -301,6 +309,7 @@ class _UnresolvedVoicingRow extends ConsumerWidget {
     final notifier = ref.read(songwriterProvider.notifier);
     final saveState = ref.watch(saveSystemProvider);
     final defaultInstrument = watchDefaultHarmonyInstrument(ref);
+    final project = watchTrackNames(ref, section, defaultInstrument);
     final allHarmonyLanes = section.lanes
         .where((candidate) => candidate.kind == SongLaneKind.harmony)
         .toList();
@@ -336,7 +345,7 @@ class _UnresolvedVoicingRow extends ConsumerWidget {
               const SizedBox(width: 5),
               Expanded(
                 child: Text(
-                  '${laneDisplayName(section, lane)} · No chord track',
+                  '${laneNameNow(ref, section, lane)} · No chord track',
                   key: Key('unresolvedSaveLaneLabel_${lane.id}_$instanceIndex'),
                   style: TextStyle(
                     color: StudioPalette.of(context).textMuted,
@@ -373,7 +382,7 @@ class _UnresolvedVoicingRow extends ConsumerWidget {
                             ),
                             value: allHarmonyLanes[index].id,
                             child: Text(
-                              laneDisplayName(section, allHarmonyLanes[index]),
+                              laneNameNow(ref, section, allHarmonyLanes[index]),
                             ),
                           ),
                     ],
@@ -412,6 +421,7 @@ class _UnresolvedVoicingRow extends ConsumerWidget {
                       context,
                       ref,
                       SongTrack(
+                        project: project,
                         section: section,
                         lane: lane,
                         defaultInstrument: defaultInstrument,

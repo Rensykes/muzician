@@ -15,7 +15,7 @@ import '../../store/piano_roll_store.dart';
 import '../../store/songwriter_store.dart';
 import '../instrument_shared/writer_handoff.dart';
 import '../songwriter/add_to_writer_sheet.dart';
-import '../songwriter/songwriter_lane_sheet.dart' show melodySoundNames;
+import '../songwriter/songwriter_sound_sheet.dart' show melodySoundNames;
 
 /// Opens Add to Writer for the notes on the Roll, or for [reuseSave] when one
 /// is given. The Roll itself is never changed. [onAdded] runs after an

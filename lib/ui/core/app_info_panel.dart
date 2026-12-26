@@ -244,8 +244,8 @@ class _FretboardInfoTab extends StatelessWidget {
                   'Choose Clean or Distorted electric sound below the fretboard. '
                   'Down/up strum buttons play the selected strings in order. '
                   'Select one position per string to strum; unselected strings '
-                  'stay silent. Sound is remembered on this device and shared '
-                  'with guitar parts in Writer playback.',
+                  'stay silent. Sound is remembered on this device, and new '
+                  'guitar tracks in Writer start with it.',
               color: StudioPalette.of(context).emerald,
             ),
             _Entry(

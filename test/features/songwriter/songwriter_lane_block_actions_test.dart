@@ -626,7 +626,7 @@ void main() {
     expect(voicing, findsOneWidget);
     Finder harmonyRow(String id) => find.descendant(
       of: find.byKey(Key('sectionInstance_${id}_0')),
-      matching: find.text('Chords'),
+      matching: find.text('Guitar chords'),
     );
     expect(harmonyRow('with'), findsOneWidget);
     expect(

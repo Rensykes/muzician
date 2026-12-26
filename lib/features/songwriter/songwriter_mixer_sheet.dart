@@ -37,16 +37,22 @@ Future<void> showSongwriterMixerSheet(
   );
 }
 
-/// Rename dialog for a track. Empty input clears the label back to the kind
-/// fallback ("Chords", "Drums", …). Shared by the mixer strips and the track
-/// sheet.
+/// Rename dialog for a track. It holds the name the user or a file gave it;
+/// without one the field is empty over the automatic name, which comes back
+/// when a name is taken away. Shared by the mixer strips and the track sheet.
 void showLaneRenameDialog(
   BuildContext context,
-  WidgetRef ref, {
-  required String sectionId,
-  required SongLane lane,
-}) {
-  final controller = TextEditingController(text: lane.label ?? '');
+  WidgetRef ref,
+  SongTrack track,
+) {
+  final given = givenLaneName(track.lane) ?? '';
+  final controller = TextEditingController(text: given);
+  final automatic = SongTrack(
+    project: track.project,
+    section: track.section,
+    lane: track.lane.copyWith(clearLabel: true),
+    defaultInstrument: track.defaultInstrument,
+  ).name;
   showStudioDialog<void>(
     context: context,
     builder: (context) => MuzicianDialog(
@@ -56,7 +62,7 @@ void showLaneRenameDialog(
         controller: controller,
         autofocus: true,
         style: TextStyle(color: StudioPalette.of(context).textPrimary),
-        decoration: const InputDecoration(hintText: 'Lead vocal, Guitars…'),
+        decoration: InputDecoration(hintText: automatic),
       ),
       actions: [
         MuzicianDialogButton('Cancel', onPressed: () => Navigator.pop(context)),
@@ -64,13 +70,17 @@ void showLaneRenameDialog(
           'Save',
           emphasis: MuzicianDialogEmphasis.primary,
           onPressed: () {
-            ref
-                .read(songwriterProvider.notifier)
-                .renameLane(
-                  sectionId: sectionId,
-                  laneId: lane.id,
-                  label: controller.text,
-                );
+            // A name the app once wrote by itself stays in the project as it
+            // is while the field is left empty.
+            if (controller.text.trim() != given) {
+              ref
+                  .read(songwriterProvider.notifier)
+                  .renameLane(
+                    sectionId: track.section.id,
+                    laneId: track.lane.id,
+                    label: controller.text,
+                  );
+            }
             Navigator.pop(context);
           },
         ),
@@ -96,10 +106,12 @@ class SongwriterMixerSheet extends ConsumerWidget {
     if (section.id.isEmpty) return const SizedBox.shrink();
 
     final defaultInstrument = watchDefaultHarmonyInstrument(ref);
-    final tracks = sectionTracks(section, defaultInstrument);
+    final project = watchTrackNames(ref, section, defaultInstrument);
+    final tracks = sectionTracks(project, section, defaultInstrument);
     _MixerStrip strip(SongLane lane, {bool rhythm = false}) => _MixerStrip(
       key: ValueKey(lane.id),
       track: SongTrack(
+        project: project,
         section: section,
         lane: lane,
         defaultInstrument: defaultInstrument,
@@ -168,7 +180,7 @@ class _MixerStripState extends ConsumerState<_MixerStrip> {
     final lane = widget.track.lane;
     final sectionId = widget.track.section.id;
     final name = widget.rhythm
-        ? ['Rhythm', ?rhythmCustomName(lane)].join(' · ')
+        ? ['Rhythm', ?givenLaneName(lane)].join(' · ')
         : widget.track.name;
     final notifier = ref.read(songwriterProvider.notifier);
     final volume = _dragVolume ?? lane.volume;
@@ -195,12 +207,7 @@ class _MixerStripState extends ConsumerState<_MixerStrip> {
                 child: GestureDetector(
                   key: Key('mixerRename_${lane.id}'),
                   behavior: HitTestBehavior.opaque,
-                  onTap: () => showLaneRenameDialog(
-                    context,
-                    ref,
-                    sectionId: sectionId,
-                    lane: lane,
-                  ),
+                  onTap: () => showLaneRenameDialog(context, ref, widget.track),
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(minHeight: 44),
                     child: Row(

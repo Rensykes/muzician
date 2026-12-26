@@ -11,6 +11,7 @@ import '../../store/settings_store.dart';
 import '../../store/songwriter_store.dart';
 import '../../theme/studio_theme.dart';
 import 'songwriter_lane_sheet.dart';
+import 'songwriter_sound_sheet.dart';
 import 'songwriter_track.dart';
 
 /// Height of a header and width of each of its buttons.
@@ -298,18 +299,20 @@ class _TrackSound extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final lane = track.lane;
+    final preference = ref.watch(settingsProvider.select((s) => s.guitarTone));
+    final label = track.soundName(preference);
+    // A track of several sections asks where the choice counts, in its sheet.
+    final openSheet = track.sectionCount > 1
+        ? () => showTrackSoundSheet(context, ref, track)
+        : null;
     if (track.kind == SongLaneKind.melody) {
       return _SoundMenu<MelodyLaneSound>(
         key: Key('melodySound_${lane.id}_$instanceIndex'),
         tooltip: 'Sound of ${track.name}',
-        label: switch (lane.melodySound) {
-          MelodyLaneSound.piano => 'Piano',
-          MelodyLaneSound.cleanGuitar => 'Clean',
-          MelodyLaneSound.distortedGuitar => 'Distorted',
-          null => 'Pattern',
-        },
+        label: label,
         current: lane.melodySound,
         choices: melodySoundNames,
+        openSheet: openSheet,
         onSelected: (sound) => ref
             .read(songwriterProvider.notifier)
             .setMelodyLaneSound(
@@ -319,26 +322,28 @@ class _TrackSound extends ConsumerWidget {
             ),
       );
     }
-    if (track.isGuitarChords) {
-      final tone = ref.watch(settingsProvider.select((s) => s.guitarTone));
+    // The row shown before the first chord has no track to give a sound to.
+    if (track.isGuitarChords && lane.id.isNotEmpty) {
       return _SoundMenu<GuitarTone>(
         key: Key('harmonyGuitarSound_${lane.id}'),
-        tooltip: 'Guitar sound, shared by all guitars',
-        label: tone == GuitarTone.clean ? 'Clean' : 'Distorted',
-        current: tone,
+        tooltip: 'Sound of ${track.name}',
+        label: label,
+        current: lane.guitarTone ?? preference,
         choices: guitarToneNames,
-        onSelected: ref.read(settingsProvider.notifier).setGuitarTone,
+        openSheet: openSheet,
+        onSelected: (tone) => ref
+            .read(songwriterProvider.notifier)
+            .setHarmonyLaneGuitarTone(
+              sectionId: track.section.id,
+              laneId: lane.id,
+              tone: tone,
+            ),
       );
     }
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 6),
       child: Text(
-        switch (track.kind) {
-          SongLaneKind.harmony => 'Piano',
-          SongLaneKind.drum => 'Drum kit',
-          SongLaneKind.audio => 'Audio',
-          _ => '',
-        },
+        label,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: TextStyle(
@@ -357,6 +362,7 @@ class _SoundMenu<T> extends StatelessWidget {
     required this.label,
     required this.current,
     required this.choices,
+    required this.openSheet,
     required this.onSelected,
   });
 
@@ -364,11 +370,51 @@ class _SoundMenu<T> extends StatelessWidget {
   final String label;
   final T? current;
   final Map<T, String> choices;
+
+  /// Opens the choice in a sheet of its own; without it, a menu.
+  final VoidCallback? openSheet;
   final ValueChanged<T> onSelected;
 
   @override
   Widget build(BuildContext context) {
     final palette = StudioPalette.of(context);
+    final value = ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: _target, minWidth: _target),
+      child: Padding(
+        padding: const EdgeInsets.only(left: 6),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: palette.textSecondary, fontSize: 13),
+              ),
+            ),
+            Icon(
+              Icons.arrow_drop_down_rounded,
+              color: palette.textMuted,
+              size: 20,
+            ),
+          ],
+        ),
+      ),
+    );
+    if (openSheet != null) {
+      return Tooltip(
+        message: tooltip,
+        child: Semantics(
+          button: true,
+          child: InkWell(
+            onTap: openSheet,
+            borderRadius: BorderRadius.circular(6),
+            child: value,
+          ),
+        ),
+      );
+    }
     return PopupMenuButton<T>(
       tooltip: tooltip,
       initialValue: current,
@@ -381,33 +427,7 @@ class _SoundMenu<T> extends StatelessWidget {
             child: Text(name),
           ),
       ],
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(
-          minHeight: _target,
-          minWidth: _target,
-        ),
-        child: Padding(
-          padding: const EdgeInsets.only(left: 6),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Flexible(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: palette.textSecondary, fontSize: 13),
-                ),
-              ),
-              Icon(
-                Icons.arrow_drop_down_rounded,
-                color: palette.textMuted,
-                size: 20,
-              ),
-            ],
-          ),
-        ),
-      ),
+      child: value,
     );
   }
 }

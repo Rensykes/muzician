@@ -1033,14 +1033,17 @@ void main() {
     final sound = find.byKey(Key('melodySound_${f.laneId}_0'));
     Finder shows(String label) =>
         find.descendant(of: sound, matching: find.text(label));
-    expect(shows('Pattern'), findsOneWidget);
+    // A track from before tracks had a sound says the one it plays.
+    expect(shows('Piano'), findsOneWidget);
     for (final choice in [
       (MelodyLaneSound.cleanGuitar, 'Clean guitar', 'Clean'),
       (MelodyLaneSound.distortedGuitar, 'Distorted guitar', 'Distorted'),
       (MelodyLaneSound.piano, 'Piano', 'Piano'),
     ]) {
       await tapInWriter(tester, sound);
-      await tester.tap(find.text(choice.$2).last);
+      await tester.tap(
+        find.widgetWithText(CheckedPopupMenuItem<MelodyLaneSound>, choice.$2),
+      );
       await tester.pumpAndSettle();
       final updated = f.container.read(songwriterProvider);
       expect(
@@ -2893,9 +2896,9 @@ void main() {
       await tester.pumpAndSettle();
       await openTrackSheet(tester, secondStrumId);
       await tapWriterKey(tester, 'strumAnchor_$secondStrumId');
-      expect(find.byKey(const Key('choice_Chords')), findsNothing);
-      expect(find.byKey(const Key('choice_Chords 2')), findsOneWidget);
-      await tapWriterKey(tester, 'choice_Chords 3');
+      expect(find.byKey(const Key('choice_Guitar chords')), findsNothing);
+      expect(find.byKey(const Key('choice_Guitar chords 2')), findsOneWidget);
+      await tapWriterKey(tester, 'choice_Guitar chords 3');
       expect(
         notifier.state.sections.single.lanes
             .singleWhere((lane) => lane.id == secondStrumId)
@@ -2970,7 +2973,7 @@ void main() {
         .single;
     await openBlockSheet(tester, laneId, block.id);
     final summary = find.text(
-      'Melody · bar 1 · Duration: 2 bars · clips after 1 bar',
+      'Piano melody · bar 1 · Duration: 2 bars · clips after 1 bar',
     );
     expect(summary, findsOneWidget);
     expect(tester.widget<Text>(summary).maxLines, isNull);

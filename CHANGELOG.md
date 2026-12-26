@@ -35,6 +35,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Writer: a piano chord track can have a **rhythm** too, from **Add rhythm…** in its sheet, from **Plays…** on a rhythm without chords, or with **Add to Writer** on a saved one: the strokes are whole chords that take the place of the once-a-bar strike.
 - Writer: **+ Add track** starts with **In this song**, the tracks other sections have and this one does not: one tap brings the track in with its name, instrument, sound, volume, pan and rhythm. The empty tracks are under **New**.
 - Writer: a track is now the same track in every section. New sections go on with the song's first chord track, imported files keep one track per track of the file, and songs you already have get their tracks the first time they are opened, with nothing else changed.
+- Writer: a chord track's **Rhythm** is chosen in three taps: **•••**, **Rhythm**, then one of the song's rhythms, a starter (**Every beat**, **Eighths**, **Off-beat**, **Folk**) or **New rhythm**. It goes to this section or to the whole song, on guitar and on piano, and **Listen** plays a bar of each before you choose, without changing the song.
+- Writer: **Rhythm** in a chord's sheet changes only the bars of that chord, or the ones you pick.
+- Writer: a rhythm has a name, says in how many places it is used, and **Edit a copy** changes it for one track only.
+- Writer: every guitar track has its own sound, clean or distorted, in this section or in the whole song.
 
 ### Changed
 
@@ -95,6 +99,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Writer: **Move to section…** moves a chord track with its rhythm and its voicings, instead of being off when it has any, and says which of them does not fit when the other section is too short.
 - Writer: **Duplicate** on a chord track also copies its voicings.
 - Writer: **Play along** lists each track of the song once; a chord track and its rhythm are one entry.
+- Writer: the strokes of a rhythm take the place of the once-a-bar chord and ring until the next one; **Also play the chord once per bar** brings it back. Rhythms made before have it on and sound as they did. **Add rhythm…** and **Remove rhythm** are now choices of **Rhythm**.
+- Writer: the sound in a guitar track's header changes that track and no longer all guitars. Tracks without a choice of their own say **app default** and follow **Default guitar sound** (previously **Guitar sound**) in Settings; new tracks start with it and keep it.
+- Writer: a track without a name of its own says what it plays, **Guitar chords 2** or **Piano melody**, with the same name in its header, the Mixer, Play along and dialogs. Imported tracks say which instrument they were in the file.
 
 ### Fixed
 
@@ -129,6 +136,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Menus: a long value, such as a sound's name with large text, is shown in full under its label instead of being cut.
 - Writer: **Move bars to new section…** keeps rhythms and drum loops playing in every bar. When a block was split, a pattern shorter than the block used to play only the first time through and leave the bars after it without rhythm or drums.
 - Writer: **Play along** stays on the track you follow. In a section without that track, after **Move bars to new section…** for example, it used to show another one under the same name; now it stays empty until the track comes back.
+- Writer: a rhythm of three bars, as **Move bars to new section…** could leave, opens in the editor and keeps its length instead of failing.
 
 ## [2.0.0] - 2026-10-28
 

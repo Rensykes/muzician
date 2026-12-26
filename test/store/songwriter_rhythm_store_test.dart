@@ -11,6 +11,7 @@ import 'package:muzician/schema/rules/songwriter_rhythm_rules.dart'
 import 'package:muzician/schema/rules/songwriter_rules.dart'
     show makeHarmonyBlock;
 import 'package:muzician/store/save_system_store.dart';
+import 'package:muzician/store/settings_store.dart';
 import 'package:muzician/store/songwriter_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -433,5 +434,149 @@ void main() {
     );
     expect(song.lane(guitarRhythmId).anchorLaneId, guitarId);
     expect(song.lane(guitarRhythmId).rhythmReplacesHit, isNull);
+  });
+
+  group('in the whole song', () {
+    /// The verse of [_Song.create] and a chorus with the same chord track, and
+    /// one of its own.
+    Future<_Song> withChorus() async {
+      final song = await _Song.create();
+      final verse = song.project.sections.single;
+      await song.writer.loadProject(
+        song.project.copyWith(
+          sections: [
+            verse,
+            SongSection(
+              id: 'chorus',
+              lengthBars: 4,
+              order: 1,
+              lanes: [
+                for (final (id, trackId) in [
+                  ('chorus-chords', verse.lanes.single.trackId!),
+                  ('chorus-other', 'other'),
+                ])
+                  SongLane(
+                    id: id,
+                    trackId: trackId,
+                    kind: SongLaneKind.harmony,
+                    order: 0,
+                    harmonyInstrument: HarmonyLaneInstrument.fretboard,
+                  ),
+              ],
+            ),
+          ],
+        ),
+      );
+      await song.writer.reconcileCurrentProject();
+      return song;
+    }
+
+    test(
+      'a rhythm is given, tuned, copied and taken off in one step',
+      () async {
+        final song = await withChorus();
+        final starter = starterRhythms(song.project.config).first;
+        Map<String, List<SongLane>> rhythms() => {
+          for (final section in song.project.sections)
+            section.id: [
+              for (final lane in section.lanes)
+                if (lane.kind == SongLaneKind.guitarStrum) lane,
+            ],
+        };
+
+        await song.oneStep(
+          () => expect(
+            song.writer.assignRhythm(
+              sectionId: song.sectionId,
+              harmonyLaneId: song.chordsId,
+              pattern: starter,
+              wholeSong: true,
+            ),
+            isTrue,
+          ),
+        );
+        expect(rhythms()[song.sectionId]!.single.anchorLaneId, song.chordsId);
+        expect(rhythms()['chorus']!.single.anchorLaneId, 'chorus-chords');
+        expect(rhythms()['chorus']!.single.blocks.single.spanBars, 4);
+        expect(song.project.guitarStrumPatterns, hasLength(1));
+
+        await song.oneStep(
+          () => song.writer.setRhythmReplacesHit(
+            sectionId: song.sectionId,
+            harmonyLaneId: song.chordsId,
+            replacesHit: false,
+            wholeSong: true,
+          ),
+        );
+        expect(
+          rhythms().values.map((lanes) => lanes.single.rhythmReplacesHit),
+          [false, false],
+        );
+
+        late String? copy;
+        await song.oneStep(
+          () => copy = song.writer.copyRhythmPattern(
+            sectionId: song.sectionId,
+            harmonyLaneId: song.chordsId,
+            patternId: song.project.guitarStrumPatterns.single.id,
+            wholeSong: true,
+          ),
+        );
+        expect(copy, isNotNull);
+        expect(
+          rhythms().values.map((lanes) => lanes.single.blocks.single.patternId),
+          [copy, copy],
+        );
+
+        await song.oneStep(
+          () => song.writer.removeRhythm(
+            sectionId: song.sectionId,
+            harmonyLaneId: song.chordsId,
+            wholeSong: true,
+          ),
+        );
+        expect(rhythms().values.every((lanes) => lanes.isEmpty), isTrue);
+        expect(song.project.guitarStrumPatterns, hasLength(2));
+      },
+    );
+
+    test('a sound reaches the track in every section, and only it', () async {
+      final song = await withChorus();
+      await song.oneStep(
+        () => song.writer.setHarmonyLaneGuitarTone(
+          sectionId: 'chorus',
+          laneId: 'chorus-chords',
+          tone: GuitarTone.distorted,
+          wholeSong: true,
+        ),
+      );
+      expect(
+        [
+          for (final section in song.project.sections)
+            for (final lane in section.lanes) lane.guitarTone,
+        ],
+        [GuitarTone.distorted, GuitarTone.distorted, null],
+      );
+    });
+  });
+
+  test('a new guitar track is born with the sound of Settings, and keeps it '
+      'when that changes', () async {
+    final song = await _Song.create();
+    final settings = song.container.read(settingsProvider.notifier);
+    await settings.setGuitarTone(GuitarTone.distorted);
+    final added = song.writer.addHarmonyLane(
+      sectionId: song.sectionId,
+      harmonyInstrument: HarmonyLaneInstrument.fretboard,
+    )!;
+    await settings.setGuitarTone(GuitarTone.clean);
+    expect(song.lane(added).guitarTone, GuitarTone.distorted);
+    expect(song.lane(song.chordsId).guitarTone, GuitarTone.clean);
+    // A piano has no guitar sound to be born with.
+    final piano = song.writer.addHarmonyLane(
+      sectionId: song.sectionId,
+      harmonyInstrument: HarmonyLaneInstrument.piano,
+    )!;
+    expect(song.lane(piano).guitarTone, isNull);
   });
 }

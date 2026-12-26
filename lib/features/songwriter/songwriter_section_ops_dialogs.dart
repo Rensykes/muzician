@@ -87,6 +87,9 @@ class _MoveLaneDialogState extends ConsumerState<_MoveLaneDialog> {
       sourceSectionId: widget.sectionId,
       laneId: _laneId!,
       targetSectionId: _targetSectionId!,
+      projectDefault: ref
+          .read(songwriterProvider.notifier)
+          .projectDefaultHarmonyInstrumentForSelectedProject,
     );
   }
 
@@ -133,7 +136,7 @@ class _MoveLaneDialogState extends ConsumerState<_MoveLaneDialog> {
     final palette = StudioPalette.of(context);
     return MuzicianDialog(
       title: switch (lanes.where((l) => l.id == widget.laneId).firstOrNull) {
-        final lane? => 'Move ${laneDisplayName(section!, lane)} to section',
+        final lane? => 'Move ${laneNameNow(ref, section!, lane)} to section',
         null => 'Move track to section',
       },
       content: Column(
@@ -157,7 +160,7 @@ class _MoveLaneDialogState extends ConsumerState<_MoveLaneDialog> {
                   DropdownMenuItem(
                     value: lane.id,
                     child: Text(
-                      laneDisplayName(section, lane),
+                      laneNameNow(ref, section, lane),
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
@@ -243,7 +246,13 @@ class _MergeSectionDialog extends ConsumerWidget {
     final second = index >= 0 && index + 1 < project.sections.length
         ? project.sections[index + 1]
         : null;
-    final problem = sectionMergeProblem(project, sectionId);
+    final problem = sectionMergeProblem(
+      project,
+      sectionId,
+      projectDefault: ref
+          .read(songwriterProvider.notifier)
+          .projectDefaultHarmonyInstrumentForSelectedProject,
+    );
     final palette = StudioPalette.of(context);
     final losesLyrics =
         second != null && second.lyrics.any((l) => l.trim().isNotEmpty);

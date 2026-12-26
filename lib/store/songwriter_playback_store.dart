@@ -26,6 +26,7 @@ import 'settings_store.dart';
 import 'songwriter_audio_audition_store.dart';
 import 'songwriter_audio_sink.dart';
 import 'songwriter_practice_store.dart';
+import 'songwriter_rhythm_preview_store.dart';
 import 'songwriter_store.dart';
 
 typedef SongwriterMetronomeSink = Future<void> Function({required bool accent});
@@ -313,6 +314,9 @@ class SongwriterPlaybackNotifier extends Notifier<SongwriterPlaybackState> {
     int? ownedVersion;
     try {
       ref.read(songwriterAudioAuditionProvider.notifier).stop();
+      if (ref.exists(rhythmPreviewProvider)) {
+        ref.read(rhythmPreviewProvider.notifier).stop();
+      }
 
       final project = ref.read(songwriterProvider);
       final settings = ref.read(settingsProvider);

@@ -200,7 +200,7 @@ void main() {
     );
     for (final label in [
       'Default Harmony instrument for new projects',
-      'Guitar sound',
+      'Default guitar sound',
       'Data Recovery',
     ]) {
       await tester.scrollUntilVisible(

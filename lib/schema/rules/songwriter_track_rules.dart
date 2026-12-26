@@ -9,6 +9,7 @@
 /// that true; see `songwriter_section_ops_rules.dart`.
 library;
 
+import '../../models/guitar_sound.dart';
 import '../../models/harmony_lane_instrument.dart';
 import '../../models/songwriter.dart';
 import 'songwriter_rules.dart';
@@ -215,6 +216,92 @@ SongLane trackContinuation(
   sourceProgram: lane.sourceProgram,
   trackId: laneTrackId(section, lane),
 );
+
+/// [project] with [change] made to the lane that plays the track of [laneId]
+/// in every section that has it. [laneId] is not that of a rhythm or a voicing.
+SongwriterProjectSnapshot changeTrackLanes(
+  SongwriterProjectSnapshot project, {
+  required String sectionId,
+  required String laneId,
+  required SongLane Function(SongLane lane) change,
+}) {
+  final section = project.sections.where((s) => s.id == sectionId).firstOrNull;
+  final lane = section?.lanes.where((l) => l.id == laneId).firstOrNull;
+  if (section == null || lane == null) return project;
+  final trackId = laneTrackId(section, lane);
+  var changed = false;
+  final sections = [
+    for (final section in project.sections)
+      () {
+        final own = laneOfTrack(section, trackId);
+        final next = own == null ? null : change(own);
+        if (identical(own, next)) return section;
+        changed = true;
+        return section.copyWith(
+          lanes: [
+            for (final lane in section.lanes)
+              if (lane.id == own!.id) next! else lane,
+          ],
+        );
+      }(),
+  ];
+  return changed ? project.copyWith(sections: sections) : project;
+}
+
+/// [lane], a Harmony lane that is about to join [section], with the sound it
+/// starts with. On Guitar it takes that of the track it goes on with, which can
+/// be none; a new track takes [preference], the app's sound of the moment, and
+/// keeps it when the preference changes.
+SongLane bornWithGuitarTone(
+  SongwriterProjectSnapshot project,
+  SongSection section,
+  SongLane lane, {
+  required HarmonyLaneInstrument projectDefault,
+  required GuitarTone preference,
+}) {
+  bool onGuitar(SongLane lane) =>
+      lane.kind == SongLaneKind.harmony &&
+      effectiveHarmonyInstrument(lane, projectDefault) ==
+          HarmonyLaneInstrument.fretboard;
+  if (!onGuitar(lane) || lane.guitarTone != null) return lane;
+  final joined = section.copyWith(
+    lanes: [
+      for (final other in section.lanes)
+        if (other.id != lane.id) other,
+      lane,
+    ],
+  );
+  final known = project.sections.any((s) => s.id == section.id);
+  final placed = assignTrackIds(
+    project.copyWith(
+      sections: [
+        for (final candidate in project.sections)
+          if (candidate.id == section.id) joined else candidate,
+        if (!known) joined,
+      ],
+    ),
+    projectDefault: projectDefault,
+  );
+  final index = placed.sections.indexWhere((s) => s.id == section.id);
+  final trackId = laneTrackId(
+    placed.sections[index],
+    placed.sections[index].lanes.last,
+  );
+  final others = [
+    for (final (at, candidate) in placed.sections.indexed)
+      if (at != index)
+        if (laneOfTrack(candidate, trackId) case final other?
+            when onGuitar(other))
+          (distance: (at - index).abs(), lane: other),
+  ];
+  final tone = others.isEmpty
+      ? preference
+      : others
+            .reduce((a, b) => b.distance < a.distance ? b : a)
+            .lane
+            .guitarTone;
+  return tone == null ? lane : lane.copyWith(guitarTone: tone);
+}
 
 /// The rhythm of the chord track [lane] of [section] and the first pattern it
 /// plays, or null when it has none.

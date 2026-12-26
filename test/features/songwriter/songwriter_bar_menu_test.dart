@@ -14,6 +14,9 @@ import 'package:muzician/models/songwriter.dart';
 import 'package:muzician/store/save_system_store.dart';
 import 'package:muzician/store/songwriter_store.dart';
 
+import '../../support/studio_host.dart';
+import '../../support/writer_tracks.dart';
+
 String _createPianoSave(ProviderContainer container) {
   final saves = container.read(saveSystemProvider.notifier);
   final projectId = saves.createProject(
@@ -757,5 +760,83 @@ void main() {
     await tester.pump(const Duration(milliseconds: 600));
 
     expect(find.text('verse one'), findsOneWidget);
+  });
+
+  testWidgets('Rhythm changes the bars of the chord, or the ones chosen', (
+    tester,
+  ) async {
+    useWindow(tester, const Size(390, 844));
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final writer = container.read(songwriterProvider.notifier);
+    const chords = 'chords';
+    await writer.loadProject(
+      const SongwriterProjectSnapshot(
+        config: SongwriterConfig(tempo: 120, beatsPerBar: 4, beatUnit: 4),
+        sections: [
+          SongSection(
+            id: 'verse',
+            lengthBars: 4,
+            order: 0,
+            lanes: [
+              SongLane(
+                id: chords,
+                kind: SongLaneKind.harmony,
+                order: 0,
+                harmonyInstrument: HarmonyLaneInstrument.fretboard,
+                blocks: [
+                  SongBlock(
+                    id: 'c',
+                    startBar: 0,
+                    spanBars: 2,
+                    chordRootPc: 0,
+                    chordQuality: '',
+                  ),
+                  SongBlock(
+                    id: 'g',
+                    startBar: 2,
+                    spanBars: 2,
+                    chordRootPc: 7,
+                    chordQuality: '',
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+    SongSection section() => container.read(songwriterProvider).sections.single;
+    await pumpStudio(tester, container, child: const SongwriterScreenSheet());
+    List<(int, int)> rhythm() => [
+      for (final lane in section().lanes)
+        if (lane.anchorLaneId == chords)
+          for (final block in lane.blocks) (block.startBar, block.spanBars),
+    ];
+
+    await tapWriterKey(tester, 'writerHarmonyCell_${chords}_0_2');
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('barActionRhythm')),
+        matching: find.text('Once per bar'),
+      ),
+      findsOneWidget,
+    );
+    await tapWriterKey(tester, 'barActionRhythm');
+    await tapWriterKey(tester, 'rhythmChoice_starter-folk');
+    expect(rhythm(), [(2, 2)]);
+    await dismissSheet(tester);
+    expect(tester.takeException(), isNull);
+
+    // A free bar of the rhythm asks for one on that bar.
+    final lane = section().lanes.last.id;
+    await tapWriterKey(tester, 'emptyGuitarStrumBar_${lane}_0_1');
+    expect(find.byKey(const Key('rhythmFromBar')), findsOneWidget);
+    await tapWriterKey(
+      tester,
+      'rhythmChoice_${container.read(songwriterProvider).guitarStrumPatterns.single.id}',
+    );
+    expect(rhythm(), [(1, 1), (2, 2)]);
+    expect(section().lanes, hasLength(2));
   });
 }

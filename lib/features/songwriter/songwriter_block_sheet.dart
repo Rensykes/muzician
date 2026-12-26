@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/save_system.dart';
 import '../../models/songwriter.dart';
+import '../../schema/rules/songwriter_name_rules.dart' show rhythmPatternName;
 import '../../schema/rules/songwriter_rules.dart';
 import '../../store/save_system_store.dart';
 import '../../store/songwriter_store.dart';
@@ -21,6 +22,7 @@ import 'guitar_strum_pattern_sheet.dart';
 import 'songwriter_audio_clip_sheet.dart';
 import 'songwriter_block_preview.dart';
 import 'songwriter_melody_pattern_editor.dart';
+import 'songwriter_rhythm_sheet.dart';
 import 'songwriter_track.dart';
 
 /// What a block holds, and what is wrong with it.
@@ -99,10 +101,9 @@ BlockContent blockContent(
                 .where((p) => p.id == block.patternId)
                 .firstOrNull
                 ?.name
-          : project.guitarStrumPatterns
-                .where((p) => p.id == block.patternId)
-                .firstOrNull
-                ?.name;
+          : project.guitarStrumPatterns.any((p) => p.id == block.patternId)
+          ? rhythmPatternName(project.guitarStrumPatterns, block.patternId!)
+          : null;
       return BlockContent(
         name:
             (lane.kind == SongLaneKind.drum ? entry?.name : null) ??
@@ -142,9 +143,13 @@ void editBlock(
         source: (sectionId: section.id, laneId: lane.id, blockId: block.id),
       );
     case SongLaneKind.guitarStrum:
+      final chords = _rhythmTrack(ref, section, lane);
       showGuitarStrumPatternSheet(
         context: context,
         patternId: block.patternId!,
+        track: chords == null
+            ? null
+            : (sectionId: section.id, laneId: chords.lane.id, wholeSong: false),
       );
     case SongLaneKind.drum:
       showSongwriterDrumPatternSheet(
@@ -162,6 +167,28 @@ void editBlock(
     case SongLaneKind.harmony || SongLaneKind.save:
       break;
   }
+}
+
+/// The chord track that [lane], a Guitar Strum lane, plays now.
+SongTrack? _rhythmTrack(WidgetRef ref, SongSection section, SongLane lane) {
+  final (currentSection, currentLane) = _current(ref, section, lane);
+  if (currentSection == null || currentLane == null) return null;
+  final defaultInstrument = ref
+      .read(songwriterProvider.notifier)
+      .projectDefaultHarmonyInstrumentForSelectedProject;
+  final chords = guitarStrumAnchorLane(
+    currentSection,
+    currentLane,
+    projectDefault: defaultInstrument,
+  );
+  return chords == null
+      ? null
+      : SongTrack(
+          project: ref.read(songwriterProvider),
+          section: currentSection,
+          lane: chords,
+          defaultInstrument: defaultInstrument,
+        );
 }
 
 /// The actions of one Notes, Drums, Rhythm or Audio block.
@@ -194,7 +221,7 @@ Future<void> showBlockSheet(
     context: context,
     title: content.name,
     subtitle: [
-      laneDisplayName(section, lane),
+      laneNameNow(ref, section, lane),
       blockBars(block),
       ?content.detail,
       if (editProblem == null) ?content.problem,
@@ -450,7 +477,8 @@ int _freeBarsAt(SongSection section, SongLane lane, int bar) {
 }
 
 /// Fills the empty [bar] of a Notes, Drums or Rhythm lane with a pattern of
-/// the project or a new one, which opens in its editor.
+/// the project or a new one, which opens in its editor. For the rhythm of a
+/// chord track, opens the choice of a rhythm on that bar.
 Future<void> addBlockAt(
   BuildContext context,
   WidgetRef ref, {
@@ -458,6 +486,9 @@ Future<void> addBlockAt(
   required SongLane lane,
   required int bar,
 }) async {
+  if (_rhythmTrack(ref, section, lane) case final chords?) {
+    return showRhythmSheet(context, chords, bars: (from: bar, to: bar + 1));
+  }
   final project = ref.read(songwriterProvider);
   final measureTicks = project.config.measureTicks;
   final melody = lane.kind == SongLaneKind.melody;
@@ -494,7 +525,10 @@ Future<void> addBlockAt(
         p.id: (p.name, (p.lengthTicks / measureTicks).ceil())
     else
       for (final p in project.guitarStrumPatterns)
-        p.id: (p.name, (p.lengthTicks / measureTicks).ceil()),
+        p.id: (
+          rhythmPatternName(project.guitarStrumPatterns, p.id),
+          (p.lengthTicks / measureTicks).ceil(),
+        ),
   };
 
   void place(String patternId, int spanBars) {
@@ -563,7 +597,7 @@ Future<void> addBlockAt(
   await showActionSheet(
     context: context,
     title: 'New block',
-    subtitle: '${laneDisplayName(section, lane)} · bar ${bar + 1}',
+    subtitle: '${laneNameNow(ref, section, lane)} · bar ${bar + 1}',
     groups: [
       SheetActionGroup([
         SheetAction(

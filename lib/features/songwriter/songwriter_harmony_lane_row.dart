@@ -32,6 +32,7 @@ import '../../schema/rules/songwriter_bar_split_rules.dart'
     show barBeatLabel, barSplitPatterns, beatCountLabel, blockSplitPatternOf;
 import '../../store/fretboard_store.dart';
 import 'songwriter_bar_actions.dart';
+import 'songwriter_rhythm_sheet.dart';
 import 'songwriter_section_lyrics.dart';
 import 'songwriter_track.dart';
 
@@ -324,7 +325,7 @@ class BarRow extends ConsumerWidget {
         BarAction(
           key: const Key('barActionAddChord'),
           label: 'Add chord',
-          icon: Icons.piano,
+          icon: Icons.add,
           onTap: () => _addAt(context, ref, bar),
         ),
         if (ref.read(songwriterProvider).config.beatsPerBar >= 2)
@@ -438,6 +439,17 @@ class BarRow extends ConsumerWidget {
   /// Tap on a placed block → unified, non-destructive action sheet.
   void _onTapBlock(BuildContext context, WidgetRef ref, SongBlock block) {
     final notifier = ref.read(songwriterProvider.notifier);
+    final track = SongTrack(
+      project: ref.read(songwriterProvider),
+      section: section,
+      lane: lane,
+      defaultInstrument:
+          notifier.projectDefaultHarmonyInstrumentForSelectedProject,
+    );
+    final bars = (
+      from: block.startBar,
+      to: block.endBar.clamp(block.startBar + 1, section.lengthBars),
+    );
     final entry = writerSaveEntryForBlock(ref.read(saveSystemProvider), block);
     final isHarmony = !block.isSilent && hasHarmonyBlockContent(block);
     final isRecognizedChord =
@@ -481,9 +493,7 @@ class BarRow extends ConsumerWidget {
                     label: instrument == HarmonyLaneInstrument.piano
                         ? 'Piano'
                         : 'Fretboard',
-                    icon: instrument == HarmonyLaneInstrument.piano
-                        ? Icons.piano
-                        : Icons.music_note,
+                    icon: instrumentIcon(instrument),
                     onTap: () => onShowInstrumentSave!(entry),
                   ),
             ],
@@ -546,6 +556,13 @@ class BarRow extends ConsumerWidget {
             icon: Icons.library_music_outlined,
             onTap: () => _openHarmonyTools(context, ref, block),
           ),
+        BarAction(
+          key: const Key('barActionRhythm'),
+          label: 'Rhythm',
+          icon: Icons.swap_vert_rounded,
+          value: rhythmValue(track, bars: bars),
+          onTap: () => showRhythmSheet(context, track, bars: bars),
+        ),
         if (isSplit)
           BarAction(
             key: const Key('barActionMergeBar'),

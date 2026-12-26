@@ -273,12 +273,15 @@ void main() {
 
       test('says which part does not fit', () {
         final short = chordTrack(targetBars: 3);
-        expect(problem(short, 'h1'), startsWith('The rhythm of "Chords"'));
+        expect(
+          problem(short, 'h1'),
+          startsWith('The rhythm of "Guitar chords"'),
+        );
         expect(problem(short, 'h1'), contains('bar 4'));
         expect(move(short), isNull);
         expect(
           problem(chordTrack(targetBars: 1, rhythmBars: 1), 'h1'),
-          startsWith('"Chords" has a block'),
+          startsWith('"Guitar chords" has a block'),
         );
       });
 

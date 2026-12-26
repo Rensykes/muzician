@@ -70,7 +70,7 @@ void main() {
     );
     expect(
       preview.properties.label,
-      'Ordered strum preview: down at tick 0, up at tick 4, up at tick 12',
+      'Strokes: down at tick 0, up at tick 4, up at tick 12',
     );
 
     String? anchor() => container
@@ -90,7 +90,7 @@ void main() {
 
     await openTrackSheet(tester, strumLaneId);
     await tapWriterKey(tester, 'strumAnchor_$strumLaneId');
-    expect(find.byKey(const Key('choice_Chords')), findsOneWidget);
+    expect(find.byKey(const Key('choice_Guitar chords')), findsOneWidget);
     await tapWriterKey(tester, 'choice_Piano');
     expect(anchor(), pianoLaneId);
     // One without a say on how it plays would be silent there.
@@ -204,7 +204,7 @@ void main() {
       await openBlockSheet(tester, laneId, block.id);
       expect(
         find.text(
-          'Melody · bars 4–6 · Duration: 1 bar + 2 beats + 1 tick · '
+          'Piano melody · bars 4–6 · Duration: 1 bar + 2 beats + 1 tick · '
           'plays once, then 1 silent tail bar',
         ),
         findsOneWidget,

@@ -9,13 +9,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/songwriter.dart';
 import '../../models/harmony_lane_instrument.dart';
+import '../../schema/rules/songwriter_name_rules.dart' show rhythmPatternName;
 import '../../schema/rules/songwriter_track_rules.dart';
 import '../../store/settings_store.dart';
 import '../../store/songwriter_store.dart';
 import '../../theme/studio_theme.dart';
 import '../../ui/action_sheet.dart';
-import 'songwriter_lane_sheet.dart' show guitarToneNames, melodySoundNames;
 import 'songwriter_section_lyrics.dart';
+import 'songwriter_sound_sheet.dart';
 import 'songwriter_track.dart';
 
 /// The name a section goes by where it has none of its own.
@@ -113,6 +114,7 @@ List<SheetAction> _songTrackActions(WidgetRef ref, String sectionId) {
     for (final (:id, :from) in missing)
       () {
         final track = SongTrack(
+          project: project,
           section: from.section,
           lane: from.lane,
           defaultInstrument: defaultInstrument,
@@ -122,22 +124,15 @@ List<SheetAction> _songTrackActions(WidgetRef ref, String sectionId) {
             missing
                 .where(
                   (other) =>
-                      laneDisplayName(other.from.section, other.from.lane) ==
+                      laneNameNow(ref, other.from.section, other.from.lane) ==
                       track.name,
                 )
                 .length >
             1;
         final note = [
-          if (track.kind == SongLaneKind.harmony)
-            track.isGuitarChords
-                ? guitarToneNames[guitarTone]
-                : melodySoundNames[MelodyLaneSound.piano]
-          else if (track.kind == SongLaneKind.melody)
-            melodySoundNames[from.lane.melodySound],
-          project.guitarStrumPatterns
-              .where((pattern) => pattern.id == rhythmId)
-              .firstOrNull
-              ?.name,
+          if (track.instrument != null) trackSoundValue(track, guitarTone),
+          if (rhythmId != null)
+            rhythmPatternName(project.guitarStrumPatterns, rhythmId),
           if (sharesName) sectionDisplayName(from.section, from.sectionIndex),
         ].nonNulls.join(' · ');
         return SheetAction(
@@ -310,12 +305,12 @@ Future<HarmonyLaneInstrument?> promptHarmonyLaneInstrument(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const Text(
-            'Choose a Harmony instrument',
+            'Instrument',
             style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 8),
           Text(
-            'All chords in this lane will use the selected instrument.',
+            'Every chord of this track plays on it.',
             style: TextStyle(
               color: StudioPalette.of(context).textMuted,
               fontSize: 12,
@@ -326,15 +321,11 @@ Future<HarmonyLaneInstrument?> promptHarmonyLaneInstrument(
             ListTile(
               key: Key('harmonyInstrumentOption_${instrument.name}'),
               leading: Icon(
-                instrument == HarmonyLaneInstrument.piano
-                    ? Icons.piano
-                    : Icons.music_note,
+                instrumentIcon(instrument),
                 color: StudioPalette.of(context).sky,
               ),
               title: Text(
-                instrument == HarmonyLaneInstrument.piano
-                    ? 'Piano'
-                    : 'Fretboard',
+                instrument == HarmonyLaneInstrument.piano ? 'Piano' : 'Guitar',
               ),
               onTap: () => Navigator.of(context).pop(instrument),
             ),

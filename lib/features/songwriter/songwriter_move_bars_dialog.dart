@@ -88,6 +88,9 @@ class _MoveBarsDialogState extends ConsumerState<_MoveBarsDialog> {
       sectionId: widget.sectionId,
       fromBar: from - 1,
       toBarExclusive: to,
+      projectDefault: ref
+          .read(songwriterProvider.notifier)
+          .projectDefaultHarmonyInstrumentForSelectedProject,
     );
   }
 

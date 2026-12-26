@@ -6,32 +6,22 @@ library;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../models/guitar_sound.dart' show GuitarTone;
 import '../../models/harmony_lane_instrument.dart';
 import '../../models/songwriter.dart';
+import '../../schema/rules/songwriter_name_rules.dart' show gmFamilyName;
 import '../../schema/rules/songwriter_rules.dart';
 import '../../store/save_system_store.dart';
 import '../../store/settings_store.dart';
 import '../../store/songwriter_store.dart';
 import '../../ui/action_sheet.dart';
-import 'guitar_strum_pattern_sheet.dart';
 import 'songwriter_add_lane.dart' show promptHarmonyLaneInstrument;
 import 'songwriter_audio_actions.dart';
 import 'songwriter_block_sheet.dart';
 import 'songwriter_mixer_sheet.dart';
+import 'songwriter_rhythm_sheet.dart';
 import 'songwriter_section_ops_dialogs.dart';
+import 'songwriter_sound_sheet.dart';
 import 'songwriter_track.dart';
-
-const melodySoundNames = {
-  MelodyLaneSound.piano: 'Piano',
-  MelodyLaneSound.cleanGuitar: 'Clean guitar',
-  MelodyLaneSound.distortedGuitar: 'Distorted guitar',
-};
-
-const guitarToneNames = {
-  GuitarTone.clean: 'Clean guitar',
-  GuitarTone.distorted: 'Distorted guitar',
-};
 
 Future<void> showTrackSheet(
   BuildContext context,
@@ -78,26 +68,7 @@ Future<void> showTrackSheet(
   final properties = switch (track.kind) {
     SongLaneKind.harmony => _chordProperties(context, ref, track, shown),
     SongLaneKind.melody => [
-      SheetAction(
-        key: Key('trackSound_$id'),
-        label: 'Sound',
-        icon: track.icon,
-        value: melodySoundNames[lane.melodySound] ?? 'Pattern sounds',
-        onTap: shown(
-          () => _chooseValue(
-            context,
-            title: 'Sound',
-            subtitle: track.name,
-            current: lane.melodySound,
-            choices: melodySoundNames,
-            onSelected: (sound) => notifier.setMelodyLaneSound(
-              sectionId: section.id,
-              laneId: lane.id,
-              sound: sound,
-            ),
-          ),
-        ),
-      ),
+      _soundAction(context, ref, track, shown, key: Key('trackSound_$id')),
       SheetAction(
         key: Key('melodyLaneRepeat_$id'),
         label: 'Repeat',
@@ -130,10 +101,7 @@ Future<void> showTrackSheet(
     key: Key(chords ? 'renameHarmonyLane_${lane.id}' : 'trackRename_$id'),
     label: 'Rename…',
     icon: Icons.edit_outlined,
-    onTap: shown(
-      () =>
-          showLaneRenameDialog(context, ref, sectionId: section.id, lane: lane),
-    ),
+    onTap: shown(() => showLaneRenameDialog(context, ref, track)),
   );
 
   return showActionSheet(
@@ -146,9 +114,8 @@ Future<void> showTrackSheet(
       else if (strum)
         'No chord track to play'
       else
-        'Part ${track.index + 1}',
-      if (chords && sectionIndex >= 0)
-        sectionDisplayName(section, sectionIndex),
+        ?_importedAs(ref, track),
+      if (sectionIndex >= 0) sectionDisplayName(section, sectionIndex),
     ].join(' · '),
     primary: [
       if (track.canFollow)
@@ -267,6 +234,20 @@ Future<void> showTrackSheet(
   );
 }
 
+/// `Bass in the file, plays on Clean guitar`, for a track imported from a file
+/// that this app plays on another instrument.
+String? _importedAs(WidgetRef ref, SongTrack track) {
+  final program = track.lane.sourceProgram;
+  if (program == null) return null;
+  final family = gmFamilyName(program);
+  final here = track.instrument == HarmonyLaneInstrument.fretboard
+      ? 'Guitar'
+      : 'Piano';
+  if (family == here) return null;
+  final sound = trackSoundValue(track, ref.read(settingsProvider).guitarTone);
+  return '$family in the file, plays on $sound';
+}
+
 /// What goes along when the whole chord track is copied or moved.
 String? _withParts(SongTrack track) =>
     switch ((track.rhythms.isNotEmpty, track.voicings.isNotEmpty)) {
@@ -297,6 +278,7 @@ SongTrack? _currentTrack(WidgetRef ref, SongTrack track) {
   return lane == null
       ? null
       : SongTrack(
+          project: ref.read(songwriterProvider),
           section: section!,
           lane: lane,
           defaultInstrument: track.defaultInstrument,
@@ -312,24 +294,6 @@ List<SheetAction> _chordProperties(
   final section = track.section;
   final lane = track.lane;
   final notifier = ref.read(songwriterProvider.notifier);
-  final rhythm = track.rhythms.firstOrNull;
-  final strumPatterns = {
-    for (final pattern in ref.read(songwriterProvider).guitarStrumPatterns)
-      pattern.id: pattern.name,
-  };
-  final patternId = rhythm?.blocks
-      .map((block) => block.patternId)
-      .where(strumPatterns.containsKey)
-      .firstOrNull;
-  void openRhythm() {
-    final current = _currentTrack(ref, track);
-    if (current == null) return;
-    final opened = patternId ?? addTrackRhythm(ref, current);
-    if (opened == null) return;
-    showGuitarStrumPatternSheet(context: context, patternId: opened);
-  }
-
-  final tone = ref.read(settingsProvider).guitarTone;
   final canChangeInstrument = notifier.canChangeHarmonyLaneInstrument(
     sectionId: section.id,
     laneId: lane.id,
@@ -337,52 +301,21 @@ List<SheetAction> _chordProperties(
   return [
     SheetAction(
       key: Key('trackRhythm_${lane.id}'),
-      label: rhythm == null ? 'Add rhythm…' : 'Rhythm',
+      label: 'Rhythm',
       icon: Icons.swap_vert_rounded,
-      value: rhythm == null
-          ? 'Once per bar'
-          : strumPatterns[patternId] ?? 'No pattern',
-      onTap: shown(openRhythm),
+      value: rhythmValue(track),
+      onTap: shown(() {
+        final current = _currentTrack(ref, track);
+        if (current != null) showRhythmSheet(context, current);
+      }),
     ),
-    if (rhythm != null)
-      SheetAction(
-        key: Key('trackRemoveRhythm_${lane.id}'),
-        label: 'Remove rhythm',
-        icon: Icons.remove_circle_outline,
-        note: 'Back to once per bar',
-        onTap: shown(() {
-          final current = _currentTrack(ref, track);
-          if (current != null) removeTrackRhythm(context, ref, current);
-        }),
-      ),
-    if (track.isGuitarChords)
-      SheetAction(
-        key: Key('trackSound_${lane.id}'),
-        label: 'Sound',
-        icon: track.icon,
-        value: guitarToneNames[tone],
-        note: 'Shared by all guitars',
-        onTap: shown(
-          () => _chooseValue(
-            context,
-            title: 'Sound',
-            subtitle: 'Shared by all guitars',
-            current: tone,
-            choices: guitarToneNames,
-            onSelected: ref.read(settingsProvider.notifier).setGuitarTone,
-          ),
-        ),
-      ),
+    _soundAction(context, ref, track, shown, key: Key('trackSound_${lane.id}')),
     SheetAction(
       key: Key('changeHarmonyLaneInstrument_${lane.id}'),
-      label: canChangeInstrument && rhythm == null
-          ? 'Instrument…'
-          : 'Instrument',
+      label: canChangeInstrument ? 'Instrument…' : 'Instrument',
       icon: Icons.swap_horiz,
       value: track.isGuitarChords ? 'Guitar' : 'Piano',
-      disabledReason: rhythm != null && canChangeInstrument
-          ? 'Fixed while it has a rhythm'
-          : canChangeInstrument
+      disabledReason: canChangeInstrument
           ? null
           : lane.blocks.isNotEmpty
           ? 'Fixed: the track has chords'
@@ -391,6 +324,27 @@ List<SheetAction> _chordProperties(
     ),
   ];
 }
+
+/// The sound of a chord or Notes track. A piano has one only.
+SheetAction _soundAction(
+  BuildContext context,
+  WidgetRef ref,
+  SongTrack track,
+  VoidCallback Function(VoidCallback) shown, {
+  required Key key,
+}) => SheetAction(
+  key: key,
+  label: 'Sound',
+  icon: track.icon,
+  value: trackSoundValue(track, ref.read(settingsProvider).guitarTone),
+  disabledReason: track.kind == SongLaneKind.harmony && !track.isGuitarChords
+      ? 'The only one for piano chords'
+      : null,
+  onTap: shown(() {
+    final current = _currentTrack(ref, track);
+    if (current != null) showTrackSoundSheet(context, ref, current);
+  }),
+);
 
 Future<void> _changeInstrument(
   BuildContext context,
@@ -452,13 +406,17 @@ SheetAction _recordOrImport(
 
 /// [sources] by ID, with their place among the chord tracks where two share a
 /// name.
-Map<String, String> _namedApart(SongSection section, List<SongLane> sources) {
+Map<String, String> _namedApart(
+  WidgetRef ref,
+  SongSection section,
+  List<SongLane> sources,
+) {
   final chords = [
     for (final lane in section.lanes)
       if (lane.kind == SongLaneKind.harmony) lane.id,
   ];
   final names = [
-    for (final source in sources) laneDisplayName(section, source),
+    for (final source in sources) laneNameNow(ref, section, source),
   ];
   return {
     for (final (index, source) in sources.indexed)
@@ -493,7 +451,7 @@ SheetAction _plays(
         title: 'Plays',
         subtitle: '${track.name} takes its chords from',
         current: null,
-        choices: _namedApart(track.section, sources),
+        choices: _namedApart(ref, track.section, sources),
         onSelected: (sourceId) => ref
             .read(songwriterProvider.notifier)
             .setLaneAnchorLane(

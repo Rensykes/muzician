@@ -9,6 +9,9 @@
 /// Bars outside the range an operation changes keep playing what they played,
 /// also when the range starts or ends inside a pattern of more than one bar.
 /// Only a stroke still ringing at the start of the range is cut there.
+///
+/// A change with `wholeSong` reaches every section the track is in, each from
+/// its first bar to its last.
 library;
 
 import 'dart:math' as math;
@@ -16,8 +19,10 @@ import 'dart:math' as math;
 import '../../models/harmony_lane_instrument.dart';
 import '../../models/songwriter.dart';
 import 'save_system_rules.dart' show generateId;
+import 'songwriter_name_rules.dart' show rhythmPatternName;
 import 'songwriter_pattern_turn_rules.dart';
 import 'songwriter_rules.dart';
+import 'songwriter_track_rules.dart';
 
 // ── What sounds ──
 
@@ -25,6 +30,20 @@ import 'songwriter_rules.dart';
 bool strumPatternHasStrokes(GuitarStrumPattern pattern) => pattern.events.any(
   (event) => event.tick >= 0 && event.tick < pattern.lengthTicks,
 );
+
+/// The tick of the stroke of [strokes] that sounds at [tick]: the last one
+/// before it, while it is not older than [gate].
+int? ringingStroke(
+  Iterable<GuitarStrumEvent> strokes,
+  int tick, {
+  required int gate,
+}) {
+  int? last;
+  for (final stroke in strokes) {
+    if (stroke.tick <= tick && stroke.tick > (last ?? -1)) last = stroke.tick;
+  }
+  return last == null || tick >= last + gate ? null : last;
+}
 
 /// The bars of [section] in which the strokes of [lane], a Guitar Strum lane,
 /// take the place of its chord track's hit. Empty when the rhythm plays along
@@ -54,6 +73,65 @@ Set<int> barsWithoutChordHit(
           bar,
   };
 }
+
+/// What the chord track [harmonyLaneId] plays in bars `[fromBar, toBarExclusive)`
+/// of [section], the whole section without them: the ids of its patterns, and
+/// null for the bars in which its chords play once. A pattern the project lost
+/// and a rhythm that is silent (see [guitarStrumAnchorLane]) count as none.
+Set<String?> rhythmsPlayed(
+  SongwriterProjectSnapshot project,
+  SongSection section,
+  String harmonyLaneId, {
+  required HarmonyLaneInstrument projectDefault,
+  int fromBar = 0,
+  int? toBarExclusive,
+}) {
+  final known = {for (final p in project.guitarStrumPatterns) p.id};
+  final blocks = [
+    for (final lane in _rhythmLanes(section, harmonyLaneId))
+      if (guitarStrumAnchorLane(
+            section,
+            lane,
+            projectDefault: projectDefault,
+          ) !=
+          null)
+        for (final block in tileLaneBlocks(
+          lane,
+          sectionLengthBars: section.lengthBars,
+        ))
+          if (known.contains(block.patternId)) block,
+  ];
+  return {
+    for (var bar = fromBar; bar < (toBarExclusive ?? section.lengthBars); bar++)
+      ...switch (blocks.where(
+        (block) => block.startBar <= bar && bar < block.endBar,
+      )) {
+        final playing when playing.isNotEmpty => playing.map(
+          (block) => block.patternId,
+        ),
+        _ => const [null],
+      },
+  };
+}
+
+/// Whether the chord track [harmonyLaneId] of [section] still plays its chord
+/// once per bar along with its rhythm. False without a rhythm, whose strokes
+/// would replace that hit.
+bool rhythmKeepsHit(SongSection section, String harmonyLaneId) {
+  final lanes = _rhythmLanes(section, harmonyLaneId);
+  return lanes.isNotEmpty &&
+      lanes.every((lane) => lane.rhythmReplacesHit != true);
+}
+
+/// In how many places of the song the pattern [patternId] plays: the sections
+/// of each track that has it, however many bars it takes there.
+int rhythmPlaces(SongwriterProjectSnapshot project, String patternId) => [
+  for (final section in project.sections)
+    for (final lane in section.lanes)
+      if (lane.kind == SongLaneKind.guitarStrum &&
+          lane.blocks.any((block) => block.patternId == patternId))
+        lane,
+].length;
 
 // ── Starters ──
 
@@ -144,6 +222,55 @@ List<SongLane> _rhythmLanes(SongSection section, String harmonyLaneId) => [
 SongSection? _sectionOf(SongwriterProjectSnapshot project, String sectionId) =>
     project.sections.where((section) => section.id == sectionId).firstOrNull;
 
+/// The chord track [harmonyLaneId] of [sectionId] in every section that has it.
+List<({SongSection section, SongLane lane})> chordTrackPlaces(
+  SongwriterProjectSnapshot project, {
+  required String sectionId,
+  required String harmonyLaneId,
+}) {
+  final section = _sectionOf(project, sectionId);
+  final lane = section?.lanes
+      .where(
+        (lane) => lane.id == harmonyLaneId && lane.kind == SongLaneKind.harmony,
+      )
+      .firstOrNull;
+  if (section == null || lane == null) return const [];
+  final trackId = laneTrackId(section, lane);
+  return [
+    for (final candidate in project.sections)
+      if (laneOfTrack(candidate, trackId) case final lane?
+          when lane.kind == SongLaneKind.harmony)
+        (section: candidate, lane: lane),
+  ];
+}
+
+/// [project] after [change] in every section that has the chord track
+/// [harmonyLaneId] of [sectionId]; null when none does or one refuses.
+SongwriterProjectSnapshot? _throughSong(
+  SongwriterProjectSnapshot project, {
+  required String sectionId,
+  required String harmonyLaneId,
+  required SongwriterProjectSnapshot? Function(
+    SongwriterProjectSnapshot project,
+    String sectionId,
+    String harmonyLaneId,
+  )
+  change,
+}) {
+  final places = chordTrackPlaces(
+    project,
+    sectionId: sectionId,
+    harmonyLaneId: harmonyLaneId,
+  );
+  if (places.isEmpty) return null;
+  SongwriterProjectSnapshot? next = project;
+  for (final (:section, :lane) in places) {
+    next = change(next!, section.id, lane.id);
+    if (next == null) return null;
+  }
+  return next;
+}
+
 /// Why the rhythm of the chord track [harmonyLaneId] cannot change in bars
 /// `[fromBar, toBarExclusive)` of [sectionId], as a user-facing sentence, or
 /// null when it can. Without bars, the change is to the whole section.
@@ -193,9 +320,26 @@ SongwriterProjectSnapshot? assignRhythm(
   required HarmonyLaneInstrument projectDefault,
   int fromBar = 0,
   int? toBarExclusive,
+  bool wholeSong = false,
   bool? replacesHit,
   String Function()? idFactory,
 }) {
+  if (wholeSong) {
+    return _throughSong(
+      project,
+      sectionId: sectionId,
+      harmonyLaneId: harmonyLaneId,
+      change: (next, sectionId, harmonyLaneId) => assignRhythm(
+        next,
+        sectionId: sectionId,
+        harmonyLaneId: harmonyLaneId,
+        pattern: pattern,
+        projectDefault: projectDefault,
+        replacesHit: replacesHit,
+        idFactory: idFactory,
+      ),
+    );
+  }
   if (rhythmChangeProblem(
         project,
         sectionId: sectionId,
@@ -270,8 +414,22 @@ SongwriterProjectSnapshot? removeRhythm(
   required String harmonyLaneId,
   int fromBar = 0,
   int? toBarExclusive,
+  bool wholeSong = false,
   String Function()? idFactory,
 }) {
+  if (wholeSong) {
+    return _throughSong(
+      project,
+      sectionId: sectionId,
+      harmonyLaneId: harmonyLaneId,
+      change: (next, sectionId, harmonyLaneId) => removeRhythm(
+        next,
+        sectionId: sectionId,
+        harmonyLaneId: harmonyLaneId,
+        idFactory: idFactory,
+      ),
+    );
+  }
   if (rhythmChangeProblem(
         project,
         sectionId: sectionId,
@@ -310,7 +468,34 @@ SongwriterProjectSnapshot? setRhythmReplacesHit(
   required String sectionId,
   required String harmonyLaneId,
   required bool replacesHit,
+  bool wholeSong = false,
 }) {
+  if (wholeSong) {
+    final places = chordTrackPlaces(
+      project,
+      sectionId: sectionId,
+      harmonyLaneId: harmonyLaneId,
+    );
+    if (places.every(
+      (place) => _rhythmLanes(place.section, place.lane.id).isEmpty,
+    )) {
+      return null;
+    }
+    return _throughSong(
+      project,
+      sectionId: sectionId,
+      harmonyLaneId: harmonyLaneId,
+      // A section where the track has no rhythm has nothing to change.
+      change: (next, sectionId, harmonyLaneId) =>
+          setRhythmReplacesHit(
+            next,
+            sectionId: sectionId,
+            harmonyLaneId: harmonyLaneId,
+            replacesHit: replacesHit,
+          ) ??
+          next,
+    );
+  }
   final section = _sectionOf(project, sectionId);
   if (section == null) return null;
   final rhythmIds = {
@@ -333,54 +518,76 @@ SongwriterProjectSnapshot? setRhythmReplacesHit(
 }
 
 /// Gives the chord track [harmonyLaneId] a copy of the pattern [patternId] to
-/// edit, in every block of [sectionId] where the track plays it; the other
-/// places that use the pattern keep the original. Null when the track does not
-/// play that pattern.
+/// edit, in every block of [sectionId] where the track plays it, or of the
+/// [wholeSong]; the other places that use the pattern keep the original. Null
+/// when the track does not play that pattern there.
 ({SongwriterProjectSnapshot project, String patternId})? copyRhythmPattern(
   SongwriterProjectSnapshot project, {
   required String sectionId,
   required String harmonyLaneId,
   required String patternId,
+  bool wholeSong = false,
   String Function()? idFactory,
 }) {
-  final section = _sectionOf(project, sectionId);
   final pattern = project.guitarStrumPatterns
       .where((candidate) => candidate.id == patternId)
       .firstOrNull;
-  if (section == null || pattern == null) return null;
+  if (pattern == null) return null;
   final rhythmIds = {
-    for (final lane in _rhythmLanes(section, harmonyLaneId))
-      if (lane.blocks.any((block) => block.patternId == patternId)) lane.id,
+    for (final (:section, :lane) in chordTrackPlaces(
+      project,
+      sectionId: sectionId,
+      harmonyLaneId: harmonyLaneId,
+    ))
+      if (wholeSong || section.id == sectionId)
+        for (final rhythm in _rhythmLanes(section, lane.id))
+          if (rhythm.blocks.any((block) => block.patternId == patternId))
+            rhythm.id,
   };
   if (rhythmIds.isEmpty) return null;
-  final edit = _RhythmEdit(project, idFactory ?? generateId);
-  final copyId = edit.add(
-    pattern.copyWith(name: _copyName(project, pattern.name)),
+  final copy = pattern.copyWith(
+    id: (idFactory ?? generateId)(),
+    name: _copyName(project, pattern),
   );
   return (
-    project: edit.apply(section, [
-      for (final lane in section.lanes)
-        if (rhythmIds.contains(lane.id))
-          lane.copyWith(
-            blocks: [
-              for (final block in lane.blocks)
-                if (block.patternId == patternId)
-                  blockWithOwnPattern(block, copyId)
-                else
-                  block,
-            ],
-          )
-        else
-          lane,
-    ]),
-    patternId: copyId,
+    project: project.copyWith(
+      guitarStrumPatterns: [...project.guitarStrumPatterns, copy],
+      sections: [
+        for (final section in project.sections)
+          if (section.lanes.any((lane) => rhythmIds.contains(lane.id)))
+            section.copyWith(
+              lanes: [
+                for (final lane in section.lanes)
+                  if (rhythmIds.contains(lane.id))
+                    lane.copyWith(
+                      blocks: [
+                        for (final block in lane.blocks)
+                          if (block.patternId == patternId)
+                            blockWithOwnPattern(block, copy.id)
+                          else
+                            block,
+                      ],
+                    )
+                  else
+                    lane,
+              ],
+            )
+          else
+            section,
+      ],
+    ),
+    patternId: copy.id,
   );
 }
 
-/// `Folk copy`, then `Folk copy 2`.
-String _copyName(SongwriterProjectSnapshot project, String name) {
-  final taken = {for (final p in project.guitarStrumPatterns) p.name};
-  final base = '$name copy';
+/// `Folk copy`, then `Folk copy 2`, from the name [pattern] goes by.
+String _copyName(
+  SongwriterProjectSnapshot project,
+  GuitarStrumPattern pattern,
+) {
+  final patterns = project.guitarStrumPatterns;
+  final taken = {for (final p in patterns) rhythmPatternName(patterns, p.id)};
+  final base = '${rhythmPatternName(patterns, pattern.id)} copy';
   if (!taken.contains(base)) return base;
   var number = 2;
   while (taken.contains('$base $number')) {

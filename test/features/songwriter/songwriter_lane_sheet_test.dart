@@ -11,6 +11,8 @@ import 'package:muzician/models/guitar_sound.dart' show GuitarTone;
 import 'package:muzician/models/harmony_lane_instrument.dart';
 import 'package:muzician/models/project_config.dart';
 import 'package:muzician/models/songwriter.dart';
+import 'package:muzician/schema/rules/songwriter_playback_rules.dart'
+    show flattenPlaybackEvents;
 import 'package:muzician/schema/rules/songwriter_rules.dart';
 import 'package:muzician/schema/rules/songwriter_voicing_rules.dart';
 import 'package:muzician/store/save_system_store.dart';
@@ -194,7 +196,7 @@ class _Writer {
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  testWidgets('Chords: a rhythm goes to the track that asks for it', (
+  testWidgets('three taps give a chord track a rhythm, as one undo step', (
     tester,
   ) async {
     final writer = _Writer(tester);
@@ -207,13 +209,14 @@ void main() {
     expect(find.text('Chords · Guitar · Verse'), findsOneWidget);
     expect(find.text('Once per bar'), findsOneWidget);
     await writer.tapKey('trackRhythm_$second');
+    expect(find.text('Rhythm · Second guitar'), findsOneWidget);
+    await writer.tapKey('rhythmChoice_starter-folk');
 
-    // The editor of the new pattern is open, and one lane plays this track.
-    expect(find.byKey(const Key('guitarStrumPatternLength')), findsOneWidget);
     final strum = writer.section.lanes.singleWhere(
       (l) => l.kind == SongLaneKind.guitarStrum,
     );
     expect(strum.anchorLaneId, second);
+    expect(strum.rhythmReplacesHit, isTrue);
     expect(
       (strum.blocks.single.startBar, strum.blocks.single.spanBars),
       (0, 4),
@@ -255,17 +258,20 @@ void main() {
 
     await writer.openTrack(chords);
     expect(find.text('Rhythm'), findsOneWidget);
+    expect(find.text('Island'), findsWidgets);
     expect(find.text('Rhythm blocks'), findsOneWidget);
     expect(find.text('Fixed: the track has chords'), findsOneWidget);
     expect(find.text('With its rhythm'), findsOneWidget);
     final before = writer.project;
-    await writer.tapKey('trackRemoveRhythm_$chords');
-    expect(find.text('Rhythm removed'), findsOneWidget);
+    // Taking it off is one of the choices, and leaves the pattern behind.
+    await writer.tapKey('trackRhythm_$chords');
+    await writer.tapKey('rhythmChoice_once');
     expect(
       writer.section.lanes.any((l) => l.kind == SongLaneKind.guitarStrum),
       isFalse,
     );
-    await writer.undo();
+    expect(writer.project.guitarStrumPatterns, before.guitarStrumPatterns);
+    expect(writer.store.undo(), isTrue);
     expect(writer.project.sections, before.sections);
   });
 
@@ -313,7 +319,8 @@ void main() {
 
     await writer.openTrack(only);
     expect(find.text('Chords · Piano · Verse'), findsOneWidget);
-    expect(find.byKey(Key('trackSound_$only')), findsNothing);
+    expect(writer.enabled('trackSound_$only'), isFalse);
+    expect(find.text('The only one for piano chords'), findsOneWidget);
     expect(find.text('The only chord track here'), findsNWidgets(2));
     expect(find.text('There is only one section'), findsOneWidget);
     expect(writer.enabled('deleteHarmonyLane_$only'), isFalse);
@@ -335,6 +342,7 @@ void main() {
 
     await writer.openTrack(chords);
     await writer.tapKey('trackRhythm_$chords');
+    await writer.tapKey('rhythmChoice_starter-eighths');
     final rhythm = writer.section.lanes.singleWhere(
       (lane) => lane.kind == SongLaneKind.guitarStrum,
     );
@@ -362,7 +370,7 @@ void main() {
     // The first destination is too short for the rhythm.
     expect(
       tester.widget<Text>(find.byKey(const Key('moveLaneProblem'))).data,
-      allOf(startsWith('The rhythm of "Chords"'), contains('"Bridge"')),
+      allOf(startsWith('The rhythm of "Guitar chords"'), contains('"Bridge"')),
     );
     await writer.tapKey('moveLaneTargetField');
     await writer.tap(find.text('Chorus').last);
@@ -413,29 +421,220 @@ void main() {
     expect(writer.project.sections, before.sections);
   });
 
-  testWidgets('Sound of the guitar chords is the shared one', (tester) async {
+  testWidgets('Sound is the track\'s own, and says when it is the app\'s', (
+    tester,
+  ) async {
     final writer = _Writer(tester);
     await writer.seed();
     final chords = writer.section.lanes.first.id;
+    // A track of an earlier version has no sound of its own.
+    writer.store.setHarmonyLaneGuitarTone(
+      sectionId: writer.section.id,
+      laneId: chords,
+      tone: null,
+    );
+    final second = writer.addChords(label: 'Second');
     await writer.show();
     final before = writer.project;
 
     await writer.openTrack(chords);
-    expect(find.text('Shared by all guitars'), findsOneWidget);
+    expect(find.text('Clean guitar · app default'), findsOneWidget);
     await writer.tapKey('trackSound_$chords');
     expect(
       tester
-          .widget<ListTile>(find.byKey(const Key('choice_Clean guitar')))
+          .widget<ListTile>(find.byKey(const Key('choice_App default')))
           .selected,
       isTrue,
     );
+    // In one section there is nowhere else to write it.
+    expect(find.byKey(const Key('trackScope_song')), findsNothing);
     await writer.tapKey('choice_Distorted guitar');
+
+    expect(writer.lane(chords).guitarTone, GuitarTone.distorted);
+    expect(writer.lane(second).guitarTone, GuitarTone.clean);
     expect(
       writer.container.read(settingsProvider).guitarTone,
-      GuitarTone.distorted,
+      GuitarTone.clean,
     );
-    expect(writer.project, same(before));
     expect(find.text('Distorted'), findsOneWidget);
+    expect(find.text('Clean'), findsOneWidget);
+    expect(writer.store.undo(), isTrue);
+    expect(writer.project.sections, before.sections);
+  });
+
+  testWidgets('Sound can be written in every section the track is in', (
+    tester,
+  ) async {
+    final writer = _Writer(tester);
+    await writer.seed();
+    final chords = writer.section.lanes.first.id;
+    writer.addChord(chords, 0);
+    final verse = writer.section;
+    await writer.store.loadProject(
+      writer.project.copyWith(
+        sections: [
+          verse,
+          SongSection(
+            id: 'chorus',
+            label: 'Chorus',
+            lengthBars: verse.lengthBars,
+            order: 1,
+            lanes: [
+              SongLane(
+                id: 'chorus-chords',
+                kind: SongLaneKind.harmony,
+                order: 0,
+                trackId: verse.lanes.single.trackId,
+                harmonyInstrument: HarmonyLaneInstrument.fretboard,
+                guitarTone: GuitarTone.clean,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+    await writer.show();
+    final before = writer.project;
+    List<GuitarTone?> tones() => [
+      for (final section in writer.project.sections)
+        section.lanes.first.guitarTone,
+    ];
+    expect(tones(), [GuitarTone.clean, GuitarTone.clean]);
+
+    // The header leads to the same choice, for it has to ask where.
+    await writer.tap(find.byKey(Key('harmonyGuitarSound_$chords')).first);
+    await writer.tapKey('choice_Distorted guitar');
+    expect(tones(), [GuitarTone.distorted, GuitarTone.clean]);
+
+    await writer.openTrack(chords);
+    await writer.tapKey('trackSound_$chords');
+    await writer.tapKey('trackScope_song');
+    await writer.tapKey('choice_Distorted guitar');
+    expect(tones(), [GuitarTone.distorted, GuitarTone.distorted]);
+
+    expect(writer.store.undo(), isTrue);
+    expect(tones(), [GuitarTone.distorted, GuitarTone.clean]);
+    expect(writer.store.undo(), isTrue);
+    expect(writer.project.sections, before.sections);
+  });
+
+  testWidgets('two guitars of a section have a rhythm and a sound each', (
+    tester,
+  ) async {
+    final writer = _Writer(tester);
+    await writer.seed();
+    final first = writer.section.lanes.first.id;
+    writer.addChord(first, 0, span: 4);
+    final second = writer.addChords();
+    writer.addChord(second, 0, span: 4);
+    await writer.show();
+    expect(find.text('Guitar chords'), findsOneWidget);
+    expect(find.text('Guitar chords 2'), findsOneWidget);
+
+    await writer.openTrack(first);
+    await writer.tapKey('trackRhythm_$first');
+    await writer.tapKey('rhythmChoice_starter-every-beat');
+    await dismissSheet(tester);
+    await writer.openTrack(second);
+    await writer.tapKey('trackRhythm_$second');
+    await writer.tapKey('rhythmChoice_starter-off-beat');
+    await dismissSheet(tester);
+    await writer.tap(find.byKey(Key('harmonyGuitarSound_$second')));
+    await writer.tap(
+      find.widgetWithText(CheckedPopupMenuItem<GuitarTone>, 'Distorted guitar'),
+    );
+
+    Finder inHeader(String laneId, String text) => find.descendant(
+      of: find.byKey(Key('harmonyGuitarSound_$laneId')),
+      matching: find.text(text),
+    );
+    expect(inHeader(first, 'Clean'), findsOneWidget);
+    expect(inHeader(second, 'Distorted'), findsOneWidget);
+    expect(find.text('Every beat'), findsOneWidget);
+    expect(find.text('Off-beat'), findsOneWidget);
+
+    // Each is heard in its own way.
+    final strokes = {
+      for (final event in flattenPlaybackEvents(writer.project, const []))
+        if (event.tick < writer.project.config.measureTicks)
+          for (final group in event.strokeGroups)
+            (event.tick, group.guitarTone),
+    };
+    expect(strokes, {
+      for (final tick in [0, 4, 8, 12]) (tick, GuitarTone.clean),
+      for (final tick in [2, 6, 10, 14]) (tick, GuitarTone.distorted),
+    });
+  });
+
+  testWidgets('Rename holds a given name only, and never rewrites an old one', (
+    tester,
+  ) async {
+    final writer = _Writer(tester);
+    await writer.seed();
+    final drums = writer.addDrums([(0, 1)]);
+    // What an earlier version called it by itself.
+    writer.store.renameLane(
+      sectionId: writer.section.id,
+      laneId: drums,
+      label: 'Beat',
+    );
+    await writer.show();
+    final before = writer.project;
+    expect(find.text('Drums'), findsOneWidget);
+
+    Future<void> rename(String? name) async {
+      await writer.openTrack(drums);
+      await writer.tap(find.text('Rename…'));
+      if (name != null) {
+        await tester.enterText(find.byType(TextField), name);
+      }
+      await writer.tap(find.text('Save'));
+    }
+
+    await writer.openTrack(drums);
+    await writer.tap(find.text('Rename…'));
+    final field = tester.widget<TextField>(find.byType(TextField));
+    expect(field.controller!.text, isEmpty);
+    expect(field.decoration!.hintText, 'Drums');
+    await writer.tap(find.text('Save'));
+    expect(writer.project, same(before));
+
+    await rename('Loop');
+    expect(writer.lane(drums).label, 'Loop');
+    expect(find.text('Loop'), findsOneWidget);
+    await rename('');
+    expect(find.text('Drums'), findsOneWidget);
+  });
+
+  testWidgets('an imported track says what it was in the file', (tester) async {
+    final writer = _Writer(tester);
+    await writer.seed();
+    final notes = writer.addMelody([(0, 1)]);
+    final project = writer.project;
+    await writer.store.loadProject(
+      project.copyWith(
+        sections: [
+          for (final section in project.sections)
+            section.copyWith(
+              lanes: [
+                for (final lane in section.lanes)
+                  lane.id == notes
+                      ? lane.copyWith(
+                          sourceProgram: 33,
+                          melodySound: MelodyLaneSound.cleanGuitar,
+                        )
+                      : lane,
+              ],
+            ),
+        ],
+      ),
+    );
+    await writer.show();
+    await writer.openTrack(notes);
+    expect(
+      find.text('Notes · Bass in the file, plays on Clean guitar · Verse'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('Notes: sound, repeat and blocks, but no block action', (
@@ -447,7 +646,7 @@ void main() {
     await writer.show();
 
     await writer.openTrack(notes);
-    expect(find.text('Notes · Part 1'), findsOneWidget);
+    expect(find.text('Notes · Verse'), findsOneWidget);
     for (final block in [
       'Edit',
       'Play from here',
@@ -558,7 +757,7 @@ void main() {
     expect(writer.lane(drums).blocks, hasLength(3));
 
     await writer.openTrack(drums);
-    expect(find.text('Drums · Part 1'), findsOneWidget);
+    expect(find.text('Drums · Verse'), findsOneWidget);
     expect(find.text('Sound'), findsNothing);
     final before = writer.project;
     await writer.tapKey('trackBlock_${second.id}');
@@ -590,7 +789,7 @@ void main() {
     // The same deletion without the gesture.
     final block = writer.lane(audio).blocks.first;
     await writer.openTrack(audio);
-    expect(find.text('Audio · Part 1'), findsOneWidget);
+    expect(find.text('Audio · Verse'), findsOneWidget);
     expect(find.byKey(Key('trackFollow_${audio}_0')), findsNothing);
     expect(writer.enabled('trackRecord_$audio'), isTrue);
     expect(find.text('bar 2'), findsOneWidget);
@@ -614,9 +813,12 @@ void main() {
     expect(find.byKey(Key('trackActions_${strum}_0')), findsOneWidget);
     expect(find.text('Silent: no chord track'), findsOneWidget);
     await writer.openTrack(strum);
-    expect(find.text('Rhythm · No chord track to play'), findsOneWidget);
+    expect(
+      find.text('Rhythm · No chord track to play · Verse'),
+      findsOneWidget,
+    );
     await writer.tapKey('strumAnchor_$strum');
-    await writer.tapKey('choice_Chords');
+    await writer.tapKey('choice_Guitar chords');
 
     expect(writer.lane(strum).anchorLaneId, chords);
     expect(find.byKey(Key('trackActions_${strum}_0')), findsNothing);
@@ -633,7 +835,7 @@ void main() {
 
     await writer.openTrack(strum);
     await writer.tapKey('strumAnchor_$strum');
-    expect(find.byKey(const Key('choice_Chords')), findsOneWidget);
+    expect(find.byKey(const Key('choice_Guitar chords')), findsOneWidget);
     expect(find.byKey(const Key('choice_Guitar (2)')), findsOneWidget);
     await writer.tapKey('choice_Guitar (3)');
     expect(writer.lane(strum).anchorLaneId, third);

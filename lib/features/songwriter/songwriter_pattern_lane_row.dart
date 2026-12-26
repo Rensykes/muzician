@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/songwriter.dart';
+import '../../schema/rules/songwriter_rhythm_rules.dart' show ringingStroke;
 import '../../store/save_system_store.dart';
 import '../../store/songwriter_playback_store.dart';
 import '../../store/songwriter_store.dart';
@@ -16,6 +17,7 @@ import 'songwriter_block_sheet.dart';
 import 'songwriter_lane_header.dart';
 import 'songwriter_melody_timeline.dart';
 import 'songwriter_playhead.dart';
+import 'songwriter_strokes.dart';
 import 'songwriter_track.dart';
 
 /// A track made of patterns: Notes, or a rhythm that has no chord track.
@@ -213,11 +215,15 @@ class RhythmBars extends ConsumerWidget {
     required this.section,
     required this.lane,
     required this.instanceIndex,
+    this.onGuitar = true,
   });
 
   final SongSection section;
   final SongLane lane;
   final int instanceIndex;
+
+  /// The chords play on a guitar, which strums them down and up.
+  final bool onGuitar;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -245,6 +251,8 @@ class RhythmBars extends ConsumerWidget {
                 endBar: endBar,
                 originBar: block.startBar,
                 muted: lane.muted,
+                rings: lane.rhythmReplacesHit ?? false,
+                onGuitar: onGuitar,
               );
       },
     );
@@ -262,6 +270,8 @@ class _StrumPatternTimelinePreview extends ConsumerWidget {
     required this.endBar,
     required this.originBar,
     required this.muted,
+    required this.rings,
+    required this.onGuitar,
   });
 
   final GuitarStrumPattern pattern;
@@ -275,6 +285,10 @@ class _StrumPatternTimelinePreview extends ConsumerWidget {
   final int endBar;
   final int originBar;
   final bool muted;
+
+  /// A stroke lasts until the next one, instead of half a beat at most.
+  final bool rings;
+  final bool onGuitar;
 
   /// Tick of the stroke ringing now, or null. The preview shows one pass of the
   /// pattern, so the playing tick wraps into it.
@@ -292,135 +306,35 @@ class _StrumPatternTimelinePreview extends ConsumerWidget {
       ),
     );
     if (localBar == null) return null;
-    // Playback gates a stroke at half a beat, or at the next one.
-    final gate = math.max(1, beatTicks ~/ 2);
     return ref.watch(
-      songwriterTickInBarProvider.select((tickInBar) {
-        final tick =
-            ((localBar - originBar) * measureTicks + tickInBar) %
-            pattern.lengthTicks;
-        int? stroke;
-        for (final event in pattern.events) {
-          if (event.tick <= tick &&
-              tick < event.tick + gate &&
-              event.tick > (stroke ?? -1)) {
-            stroke = event.tick;
-          }
-        }
-        return stroke;
-      }),
+      songwriterTickInBarProvider.select(
+        (tickInBar) => ringingStroke(
+          pattern.events,
+          ((localBar - originBar) * measureTicks + tickInBar) %
+              pattern.lengthTicks,
+          gate: rings ? measureTicks : math.max(1, beatTicks ~/ 2),
+        ),
+      ),
     );
   }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final palette = StudioPalette.of(context);
-    final ringing = _ringingStroke(ref);
-    final lengthTicks = pattern.lengthTicks < 1 ? 1 : pattern.lengthTicks;
-    final events = pattern.events.asMap().entries.toList()
-      ..sort((a, b) {
-        final tickOrder = a.value.tick.compareTo(b.value.tick);
-        return tickOrder == 0 ? a.key.compareTo(b.key) : tickOrder;
-      });
-    final eventDescription = events.isEmpty
-        ? 'no strum events'
-        : events
-              .map(
-                (entry) =>
-                    '${entry.value.direction == GuitarStrumDirection.down ? 'down' : 'up'} at tick ${entry.value.tick}',
-              )
-              .join(', ');
+    final strokes = [...pattern.events]
+      ..sort((a, b) => a.tick.compareTo(b.tick));
     return Semantics(
       key: Key('strumPatternPreview_${pattern.id}'),
-      label: 'Ordered strum preview: $eventDescription',
-      child: ExcludeSemantics(
-        child: SizedBox(
-          height: 26,
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final availableWidth = constraints.maxWidth;
-              return Stack(
-                clipBehavior: Clip.hardEdge,
-                children: [
-                  Positioned.fill(
-                    child: CustomPaint(
-                      painter: _PatternTickGridPainter(
-                        lengthTicks: lengthTicks,
-                        beatTicks: beatTicks,
-                        color: StudioPalette.of(context).textMuted,
-                      ),
-                    ),
-                  ),
-                  for (final entry in events)
-                    Positioned(
-                      left: _strumEventX(
-                        entry.value.tick,
-                        lengthTicks,
-                        availableWidth,
-                      ),
-                      top: 0,
-                      bottom: 0,
-                      child: Icon(
-                        entry.value.direction == GuitarStrumDirection.down
-                            ? Icons.arrow_downward_rounded
-                            : Icons.arrow_upward_rounded,
-                        // Bigger as well as brighter, so the cue is not colour
-                        // alone.
-                        size: entry.value.tick == ringing ? 20 : 14,
-                        color: entry.value.tick == ringing
-                            ? palette.orange
-                            : palette.isStudio
-                            ? palette.sky
-                            : palette.emerald,
-                      ),
-                    ),
-                ],
-              );
-            },
-          ),
-        ),
+      label:
+          'Strokes: ${strokes.isEmpty ? 'none' : [for (final stroke in strokes) '${onGuitar ? stroke.direction.name : 'chord'} at tick ${stroke.tick}'].join(', ')}',
+      child: StrokeStrip(
+        strokes: strokes,
+        lengthTicks: pattern.lengthTicks,
+        beatTicks: beatTicks,
+        onGuitar: onGuitar,
+        current: _ringingStroke(ref),
+        color: palette.isStudio ? palette.sky : palette.emerald,
       ),
     );
   }
-
-  double _strumEventX(int tick, int lengthTicks, double width) {
-    final safeWidth = width > 16 ? width - 16 : 0;
-    final safeTick = tick.clamp(0, lengthTicks);
-    return (safeWidth * safeTick / lengthTicks)
-        .clamp(0.0, safeWidth)
-        .toDouble();
-  }
-}
-
-class _PatternTickGridPainter extends CustomPainter {
-  const _PatternTickGridPainter({
-    required this.lengthTicks,
-    required this.beatTicks,
-    required this.color,
-  });
-
-  final Color color;
-  final int lengthTicks;
-  final int beatTicks;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final line = Paint()
-      ..color = color.withValues(alpha: 0.38)
-      ..strokeWidth = 1;
-    final ticksPerBeat = beatTicks < 1 ? 1 : beatTicks;
-    final beatCount = (lengthTicks + ticksPerBeat - 1) ~/ ticksPerBeat;
-    final lineStride = beatCount > 16 ? (beatCount / 16).ceil() : 1;
-    for (var beat = 0; beat <= beatCount; beat += lineStride) {
-      final tick = (beat * ticksPerBeat).clamp(0, lengthTicks);
-      final x = size.width * tick / lengthTicks;
-      canvas.drawLine(Offset(x, 3), Offset(x, size.height - 3), line);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_PatternTickGridPainter oldDelegate) =>
-      lengthTicks != oldDelegate.lengthTicks ||
-      beatTicks != oldDelegate.beatTicks ||
-      color != oldDelegate.color;
 }

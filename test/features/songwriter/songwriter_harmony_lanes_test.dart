@@ -63,8 +63,9 @@ void main() {
     // 4 empty bar placeholders per harmony lane.
     expect(find.text('·'), findsNWidgets(8));
     // Lane labels shown when the section has more than one harmony lane.
-    expect(find.text('Chords'), findsWidgets);
-    expect(find.text('Harmony 2'), findsOneWidget);
+    expect(find.text('Guitar chords'), findsOneWidget);
+    // A name an earlier version wrote by itself.
+    expect(find.text('Guitar chords 2'), findsOneWidget);
     expect(
       container.read(songwriterProvider).sections.single.lanes,
       hasLength(2),
@@ -376,7 +377,7 @@ void main() {
         .toList();
     expect(lanes, hasLength(2));
     expect(lanes.last.label, isNull);
-    expect(find.text('Chords 2'), findsWidgets);
+    expect(find.text('Piano chords'), findsOneWidget);
     expect(lanes.last.harmonyInstrument, HarmonyLaneInstrument.piano);
     expect(find.text('Piano'), findsOneWidget);
   });
@@ -891,7 +892,9 @@ void main() {
         // Part of its chord track: it is removed from there.
         final chordsId = writer.state.sections.single.lanes.first.id;
         await openTrackSheet(tester, chordsId);
-        await tapWriterKey(tester, 'trackRemoveRhythm_$chordsId');
+        await tapWriterKey(tester, 'trackRhythm_$chordsId');
+        await tapWriterKey(tester, 'rhythmChoice_once');
+        await dismissSheet(tester);
       } else {
         await openTrackSheet(tester, laneId);
         await dismissSheet(tester);
@@ -904,7 +907,7 @@ void main() {
         isFalse,
       );
       expect(writer.state.sections.single.lanes, hasLength(1));
-      await tester.tap(find.text('Undo'));
+      await tester.tap(find.byKey(const Key('writerUndoButton')));
       await tester.pumpAndSettle();
       expect(writer.state.sections, before.sections);
     });
@@ -993,10 +996,14 @@ void main() {
         final track = rhythm ? chords : id;
         await openTrackSheet(tester, track);
         expect(tester.takeException(), isNull);
-        await tapWriterKey(
-          tester,
-          rhythm ? 'trackRemoveRhythm_$track' : 'deleteWriterLane_${id}_0',
-        );
+        if (rhythm) {
+          await tapWriterKey(tester, 'trackRhythm_$track');
+          expect(tester.takeException(), isNull);
+          await tapWriterKey(tester, 'rhythmChoice_once');
+          await dismissSheet(tester);
+        } else {
+          await tapWriterKey(tester, 'deleteWriterLane_${id}_0');
+        }
         expect(tester.takeException(), isNull);
         // The Undo message covers the foot of the next sheet.
         await tester.pump(const Duration(seconds: 5));

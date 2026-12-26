@@ -37,10 +37,11 @@
 library;
 
 import '../../models/arrangement_content.dart';
+import '../../models/harmony_lane_instrument.dart';
 import '../../models/songwriter.dart';
 import 'save_system_rules.dart' show generateId;
+import 'songwriter_name_rules.dart' show laneDisplayName;
 import 'songwriter_pattern_turn_rules.dart';
-import 'songwriter_rules.dart' show laneDisplayName;
 import 'songwriter_track_rules.dart';
 
 /// Why bars `[fromBar, toBarExclusive)` cannot move out of [sectionId], as a
@@ -50,6 +51,7 @@ String? barIntervalMoveProblem(
   required String sectionId,
   required int fromBar,
   required int toBarExclusive,
+  HarmonyLaneInstrument projectDefault = HarmonyLaneInstrument.fretboard,
 }) {
   final section = project.sections
       .where((candidate) => candidate.id == sectionId)
@@ -65,7 +67,13 @@ String? barIntervalMoveProblem(
   }
   for (final lane in section.lanes) {
     if (lane.repeat != 1) {
-      return '"${laneDisplayName(section, lane)}" repeats its pattern '
+      final name = laneDisplayName(
+        project,
+        section,
+        lane,
+        projectDefault: projectDefault,
+      );
+      return '"$name" repeats its pattern '
           '${lane.repeat} times, so its bars cannot be cut. '
           'Set its repeat to 1 first.';
     }

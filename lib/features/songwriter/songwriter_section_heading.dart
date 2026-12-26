@@ -263,7 +263,12 @@ Future<void> _showSectionSheet(
           icon: Icons.merge_type,
           disabledReason: isLast
               ? 'No section after this one'
-              : sectionMergeProblem(project, id),
+              : sectionMergeProblem(
+                  project,
+                  id,
+                  projectDefault: notifier
+                      .projectDefaultHarmonyInstrumentForSelectedProject,
+                ),
           onTap: () => unawaited(
             showMergeSectionWithNextDialog(context, ref, sectionId: id),
           ),

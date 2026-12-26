@@ -80,7 +80,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('moveLaneLaneField')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Beat').last);
+    await tester.tap(find.text('Drums').last);
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('moveLaneProblem')), findsOneWidget);
     expect(find.textContaining('past the end'), findsOneWidget);
@@ -117,7 +117,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('moveLaneLaneField')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Beat').last);
+    await tester.tap(find.text('Drums').last);
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('moveLaneProblem')), findsNothing);
     await tester.tap(find.byKey(const Key('moveLaneConfirm')));

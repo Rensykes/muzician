@@ -53,7 +53,7 @@ void main() {
     (const Size(320, 844), 1.5),
   ]) {
     testWidgets(
-      'Fretboard Harmony sound updates shared tone at $size x$scale',
+      'Fretboard Harmony sound belongs to the track at $size x$scale',
       (tester) async {
         tester.view.physicalSize = size;
         tester.view.devicePixelRatio = 1;
@@ -125,11 +125,15 @@ void main() {
           await tester.pumpAndSettle();
           expect(find.text('Distorted'), findsOneWidget);
         }
+        // The track's own: Settings stay as they were.
+        expect(container.read(settingsProvider).guitarTone, GuitarTone.clean);
+        final after = container.read(songwriterProvider);
         expect(
-          container.read(settingsProvider).guitarTone,
+          after.sections.single.lanes.single.guitarTone,
           GuitarTone.distorted,
         );
-        expect(container.read(songwriterProvider), same(before));
+        container.read(songwriterProvider.notifier).undo();
+        expect(container.read(songwriterProvider).sections, before.sections);
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox.shrink());
       },

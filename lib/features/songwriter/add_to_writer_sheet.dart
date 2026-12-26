@@ -757,6 +757,7 @@ class _AddToWriterSheetState extends ConsumerState<_AddToWriterSheet> {
   Widget _track(_View view) {
     final section = view.section;
     final track = SongTrack(
+      project: ref.read(songwriterProvider),
       section:
           section ??
           const SongSection(id: '', lengthBars: 1, order: 0, lanes: []),
@@ -777,11 +778,11 @@ class _AddToWriterSheetState extends ConsumerState<_AddToWriterSheet> {
       return _Value(newTrack, icon: track.icon);
     }
     String name(SongLane lane) {
-      final own = laneDisplayName(section, lane);
+      final own = laneNameNow(ref, section, lane);
       final anchor = _anchor(section, lane);
       return anchor == null
           ? own
-          : '$own · ${laneDisplayName(section, anchor)}';
+          : '$own · ${laneNameNow(ref, section, anchor)}';
     }
 
     final current = view.lane;

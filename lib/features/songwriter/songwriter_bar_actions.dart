@@ -16,6 +16,7 @@ class BarAction {
     this.key,
     this.destructive = false,
     this.semanticsLabel,
+    this.value,
   });
   final String label;
   final IconData icon;
@@ -26,6 +27,9 @@ class BarAction {
   /// What a screen reader says instead of [label], when the label alone
   /// leaves out what the action applies to.
   final String? semanticsLabel;
+
+  /// What the bar has now, shown beside the label in the list.
+  final String? value;
 }
 
 /// One chord of a split bar in the bar action sheet: its name, where it
@@ -72,6 +76,7 @@ Future<void> showBarActionSheet({
     key: action.key,
     label: action.label,
     icon: action.icon,
+    value: action.value,
     destructive: action.destructive,
     onTap: action.onTap,
   );

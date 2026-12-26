@@ -146,6 +146,7 @@ void main() {
             home: Scaffold(
               body: TrackFrame(
                 track: SongTrack(
+                  project: container.read(songwriterProvider),
                   section: section,
                   lane: lane,
                   defaultInstrument: HarmonyLaneInstrument.fretboard,

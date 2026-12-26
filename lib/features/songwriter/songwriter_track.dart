@@ -10,14 +10,17 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../models/guitar_sound.dart' show GuitarTone;
 import '../../models/harmony_lane_instrument.dart';
 import '../../models/songwriter.dart';
 import '../../schema/rules/songwriter_play_along_rules.dart'
     show PlayAlongFollowed, playAlongLane;
 import '../../schema/rules/songwriter_playback_rules.dart'
     show sectionBarGlobalTick;
+import '../../schema/rules/songwriter_name_rules.dart';
 import '../../schema/rules/songwriter_rules.dart';
-import '../../schema/rules/songwriter_track_rules.dart' show laneTrackId;
+import '../../schema/rules/songwriter_track_rules.dart'
+    show laneOfTrack, laneTrackId;
 import '../../store/save_system_store.dart';
 import '../../store/settings_store.dart';
 import '../../store/songwriter_playback_store.dart';
@@ -25,16 +28,18 @@ import '../../store/songwriter_practice_store.dart';
 import '../../store/songwriter_store.dart';
 import 'songwriter_undo.dart';
 
-export '../../schema/rules/songwriter_rules.dart'
-    show laneDisplayName, rhythmCustomName;
+export '../../schema/rules/songwriter_name_rules.dart' show givenLaneName;
 
 class SongTrack {
   SongTrack({
+    required this.project,
     required this.section,
     required this.lane,
     required this.defaultInstrument,
   });
 
+  /// The song, which names and numbers its tracks.
+  final SongwriterProjectSnapshot project;
   final SongSection section;
 
   /// The lane that names the track. Its id is empty for the chord row a
@@ -91,12 +96,46 @@ class SongTrack {
       kind == SongLaneKind.harmony &&
       primaryHarmonyLane(section)?.id == lane.id;
 
+  /// What it sounds on; null for a kind without a choice.
+  late final HarmonyLaneInstrument? instrument = laneInstrument(
+    project,
+    lane,
+    projectDefault: defaultInstrument,
+  );
+
   bool get isGuitarChords =>
       kind == SongLaneKind.harmony &&
-      effectiveHarmonyInstrument(lane, defaultInstrument) ==
-          HarmonyLaneInstrument.fretboard;
+      instrument == HarmonyLaneInstrument.fretboard;
 
-  String get name => laneDisplayName(section, lane);
+  late final String name = laneDisplayName(
+    project,
+    section,
+    lane,
+    projectDefault: defaultInstrument,
+  );
+
+  /// Its sound in a word (see `laneSoundName`). [preference] is the app's
+  /// guitar sound.
+  String soundName(GuitarTone preference) => laneSoundName(
+    project,
+    lane,
+    projectDefault: defaultInstrument,
+    preference: preference,
+  );
+
+  /// A guitar track without a sound of its own: it plays the app's.
+  bool get followsAppSound =>
+      instrument == HarmonyLaneInstrument.fretboard &&
+      lane.guitarTone == null &&
+      lane.melodySound == null;
+
+  /// The sections that have the track, this one included.
+  late final int sectionCount = () {
+    final trackId = laneTrackId(section, lane);
+    return project.sections
+        .where((section) => laneOfTrack(section, trackId) != null)
+        .length;
+  }();
 
   String get kindName => switch (kind) {
     SongLaneKind.harmony => 'Chords',
@@ -107,22 +146,7 @@ class SongTrack {
     SongLaneKind.save => 'Voicing',
   };
 
-  IconData get icon => switch (kind) {
-    // The placeholder row and lanes older than the instrument choice play on
-    // the project's default.
-    SongLaneKind.harmony =>
-      isGuitarChords ? Icons.grid_on_rounded : Icons.piano_outlined,
-    SongLaneKind.melody => switch (lane.melodySound) {
-      MelodyLaneSound.piano => Icons.piano_outlined,
-      MelodyLaneSound.cleanGuitar ||
-      MelodyLaneSound.distortedGuitar => Icons.grid_on_rounded,
-      null => Icons.music_note_outlined,
-    },
-    SongLaneKind.drum => Icons.graphic_eq,
-    SongLaneKind.audio => Icons.mic,
-    SongLaneKind.guitarStrum => Icons.swap_vert_rounded,
-    SongLaneKind.save => Icons.bookmark_outline,
-  };
+  IconData get icon => trackIcon(kind, instrument);
 
   /// Play along can follow it.
   bool get canFollow =>
@@ -146,9 +170,25 @@ class SongTrack {
       : null;
 }
 
+/// What a track plays on, as one icon for the whole app.
+IconData trackIcon(SongLaneKind kind, HarmonyLaneInstrument? instrument) =>
+    switch (kind) {
+      SongLaneKind.harmony || SongLaneKind.melody => instrumentIcon(instrument),
+      SongLaneKind.drum => Icons.graphic_eq,
+      SongLaneKind.audio => Icons.mic,
+      SongLaneKind.guitarStrum => Icons.swap_vert_rounded,
+      SongLaneKind.save => Icons.bookmark_outline,
+    };
+
+IconData instrumentIcon(HarmonyLaneInstrument? instrument) =>
+    instrument == HarmonyLaneInstrument.fretboard
+    ? Icons.grid_on_rounded
+    : Icons.piano_outlined;
+
 /// [section]'s tracks in the order of the sheet: chords, rhythms without a
 /// chord track, notes, drums, audio.
 List<SongTrack> sectionTracks(
+  SongwriterProjectSnapshot project,
   SongSection section,
   HarmonyLaneInstrument defaultInstrument,
 ) => [
@@ -168,6 +208,7 @@ List<SongTrack> sectionTracks(
               ) ==
               null)
         SongTrack(
+          project: project,
           section: section,
           lane: lane,
           defaultInstrument: defaultInstrument,
@@ -191,6 +232,41 @@ HarmonyLaneInstrument watchDefaultHarmonyInstrument(WidgetRef ref) {
   return ref
       .read(songwriterProvider.notifier)
       .projectDefaultHarmonyInstrumentForSelectedProject;
+}
+
+/// The name [lane] of [section] goes by at this moment.
+String laneNameNow(WidgetRef ref, SongSection section, SongLane lane) =>
+    laneDisplayName(
+      ref.read(songwriterProvider),
+      section,
+      lane,
+      projectDefault: ref
+          .read(songwriterProvider.notifier)
+          .projectDefaultHarmonyInstrumentForSelectedProject,
+    );
+
+/// The project, read again whenever the name of a lane of [section] changes:
+/// an automatic one is numbered in the whole song, so a track of another
+/// section can change it.
+SongwriterProjectSnapshot watchTrackNames(
+  WidgetRef ref,
+  SongSection section,
+  HarmonyLaneInstrument defaultInstrument,
+) {
+  ref.watch(
+    songwriterProvider.select(
+      (project) => [
+        for (final lane in section.lanes)
+          laneDisplayName(
+            project,
+            section,
+            lane,
+            projectDefault: defaultInstrument,
+          ),
+      ].join('\n'),
+    ),
+  );
+  return ref.read(songwriterProvider);
 }
 
 String sectionDisplayName(SongSection section, int index) =>
@@ -369,54 +445,4 @@ void deleteTrack(BuildContext context, WidgetRef ref, SongTrack track) {
   });
   if (notifier.historyRevision == before) return;
   showTrackUndoSnack(context, ref, 'Track deleted');
-}
-
-/// Gives [track] a rhythm over the whole section, on the strum lane it already
-/// has or on a new one, as one undo step. Returns the id of the new pattern,
-/// or null when the store refused.
-String? addTrackRhythm(WidgetRef ref, SongTrack track) {
-  final sectionId = track.section.id;
-  final notifier = ref.read(songwriterProvider.notifier);
-  String? patternId;
-  notifier.runHistoryGroup(() {
-    var laneId = track.rhythms.firstOrNull?.id ?? '';
-    if (laneId.isEmpty) {
-      laneId = notifier.addLane(
-        sectionId: sectionId,
-        kind: SongLaneKind.guitarStrum,
-      );
-      if (laneId.isEmpty) return;
-      // The store assigns a new lane to the first free chord track, guitars
-      // before pianos.
-      notifier.setLaneAnchorLane(
-        sectionId: sectionId,
-        laneId: laneId,
-        harmonyLaneId: track.lane.id,
-      );
-    }
-    patternId = notifier.addGuitarStrumPattern(
-      lengthTicks: ref.read(songwriterProvider).config.measureTicks,
-    );
-    notifier.addGuitarStrumBlock(
-      sectionId: sectionId,
-      laneId: laneId,
-      patternId: patternId!,
-      startBar: 0,
-      spanBars: track.section.lengthBars,
-    );
-  });
-  return patternId;
-}
-
-/// Takes the rhythm off [track]: its chords play once per bar again. The
-/// patterns stay in the project.
-void removeTrackRhythm(BuildContext context, WidgetRef ref, SongTrack track) {
-  final notifier = ref.read(songwriterProvider.notifier);
-  HapticFeedback.lightImpact();
-  notifier.runHistoryGroup(() {
-    for (final rhythm in track.rhythms) {
-      notifier.removeLane(sectionId: track.section.id, laneId: rhythm.id);
-    }
-  });
-  showTrackUndoSnack(context, ref, 'Rhythm removed');
 }

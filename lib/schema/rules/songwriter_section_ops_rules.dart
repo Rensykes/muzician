@@ -44,8 +44,10 @@
 /// voicings, not lanes.
 library;
 
+import '../../models/harmony_lane_instrument.dart';
 import '../../models/songwriter.dart';
 import 'save_system_rules.dart' show generateId;
+import 'songwriter_name_rules.dart';
 import 'songwriter_rules.dart';
 import 'songwriter_track_rules.dart';
 
@@ -63,12 +65,14 @@ List<SongLane> _trackLanes(SongSection section, SongLane lane) => [
 
 /// Why the track of [laneId] in [sourceSectionId] cannot move to
 /// [targetSectionId], as a user-facing sentence, or null when the move is
-/// allowed.
+/// allowed. [projectDefault] is the instrument of Harmony lanes that do not
+/// name one, for the names in the sentence.
 String? laneMoveProblem(
   SongwriterProjectSnapshot project, {
   required String sourceSectionId,
   required String laneId,
   required String targetSectionId,
+  HarmonyLaneInstrument projectDefault = HarmonyLaneInstrument.fretboard,
 }) {
   final source = _sectionById(project, sourceSectionId);
   final target = _sectionById(project, targetSectionId);
@@ -78,7 +82,8 @@ String? laneMoveProblem(
   if (source.id == target.id) return 'Choose a different section.';
   final lane = source.lanes.where((l) => l.id == laneId).firstOrNull;
   if (lane == null) return 'That track is no longer available.';
-  String name(SongLane lane) => laneDisplayName(source, lane);
+  String name(SongLane lane) =>
+      laneDisplayName(project, source, lane, projectDefault: projectDefault);
 
   // A rhythm or a voicing lane has no chords without its chord track.
   final anchor = trackAnchor(source, lane);
@@ -207,8 +212,11 @@ bool _blocksOverlap(SongBlock a, SongBlock b) =>
 /// store can never disagree.
 ({SongwriterProjectSnapshot? project, String? problem}) _mergeWithNext(
   SongwriterProjectSnapshot project,
-  String sectionId,
-) {
+  String sectionId, {
+  HarmonyLaneInstrument projectDefault = HarmonyLaneInstrument.fretboard,
+}) {
+  String name(SongSection section, SongLane lane) =>
+      laneDisplayName(project, section, lane, projectDefault: projectDefault);
   final index = project.sections.indexWhere((s) => s.id == sectionId);
   if (index < 0) {
     return (project: null, problem: 'That section is no longer available.');
@@ -238,7 +246,7 @@ bool _blocksOverlap(SongBlock a, SongBlock b) =>
         return (
           project: null,
           problem:
-              '"${laneDisplayName(section, lane)}" repeats its pattern '
+              '"${name(section, lane)}" repeats its pattern '
               '${lane.repeat} times; merging would change what it tiles over. '
               'Set its repeat to 1 first.',
         );
@@ -248,7 +256,7 @@ bool _blocksOverlap(SongBlock a, SongBlock b) =>
           return (
             project: null,
             problem:
-                '"${laneDisplayName(section, lane)}" has a block outside '
+                '"${name(section, lane)}" has a block outside '
                 '"${section.label ?? 'its section'}" (bars '
                 '${section.lengthBars}); merging cannot place it. '
                 'Move it inside first.',
@@ -390,7 +398,7 @@ bool _blocksOverlap(SongBlock a, SongBlock b) =>
       return (
         project: null,
         problem:
-            '"${laneDisplayName(own, lane)}" has no chord track to play in '
+            '"${name(own, lane)}" has no chord track to play in '
             'its section; merging would silently give it one. '
             'Add a chord track for it, or remove it first.',
       );
@@ -479,8 +487,10 @@ bool _blocksOverlap(SongBlock a, SongBlock b) =>
 /// sentence, or null when the merge is allowed.
 String? sectionMergeProblem(
   SongwriterProjectSnapshot project,
-  String sectionId,
-) => _mergeWithNext(project, sectionId).problem;
+  String sectionId, {
+  HarmonyLaneInstrument projectDefault = HarmonyLaneInstrument.fretboard,
+}) =>
+    _mergeWithNext(project, sectionId, projectDefault: projectDefault).problem;
 
 /// Returns [project] with [sectionId] merged with the section right after
 /// it (see the library header for the exact semantics), or null when

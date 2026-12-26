@@ -585,7 +585,7 @@ int melodySilentTailBars({
 }
 
 GuitarStrumPattern makeGuitarStrumPattern({
-  String name = 'Strum',
+  String name = 'Rhythm',
   required int lengthTicks,
   required int beatTicks,
 }) {
@@ -1040,12 +1040,7 @@ SongLane mixGoverningLane(SongSection section, SongLane lane) {
   return saveAnchorLane(section, lane) ?? lane;
 }
 
-/// The name of the [index]-th chord track of a section that has none of its
-/// own: "Chords", then "Chords 2", "Chords 3", …
-String harmonyLaneFallbackLabel(int index) =>
-    index == 0 ? 'Chords' : 'Chords ${index + 1}';
-
-/// The name of a track that has none of its own, by kind.
+/// What the content of a lane is called when nothing else names it, by kind.
 String laneKindFallbackLabel(SongLaneKind kind) => switch (kind) {
   SongLaneKind.harmony => 'Chords',
   SongLaneKind.save => 'Voicing',
@@ -1055,30 +1050,26 @@ String laneKindFallbackLabel(SongLaneKind kind) => switch (kind) {
   SongLaneKind.guitarStrum => 'Rhythm',
 };
 
-/// The name [lane] goes by. Lanes the user never named are numbered within
-/// their kind.
-String laneDisplayName(SongSection section, SongLane lane) {
-  final label = lane.label?.trim() ?? '';
-  final index = section.lanes
-      .where((candidate) => candidate.kind == lane.kind)
-      .toList()
-      .indexWhere((candidate) => candidate.id == lane.id);
-  final number = index <= 0 ? '' : ' ${index + 1}';
-  return switch (lane.kind) {
-    // Older projects wrote these kinds' first names as labels.
-    SongLaneKind.guitarStrum => rhythmCustomName(lane) ?? 'Rhythm$number',
-    SongLaneKind.save =>
-      label.isEmpty || label.toLowerCase() == 'save' ? 'Voicing$number' : label,
-    _ when label.isNotEmpty => label,
-    _ => '${laneKindFallbackLabel(lane.kind)}$number',
-  };
-}
-
-/// The name the user gave a Guitar Strum lane, or null.
-String? rhythmCustomName(SongLane lane) {
-  final label = lane.label?.trim() ?? '';
-  return label.isEmpty || label.toLowerCase() == 'guitar strum' ? null : label;
-}
+/// The instrument [lane], a Notes lane, sounds on. A lane older than the choice
+/// of a sound plays each pattern on the instrument it was written for; the
+/// first one speaks for it.
+HarmonyLaneInstrument melodyLaneInstrument(
+  SongwriterProjectSnapshot project,
+  SongLane lane,
+) => switch (lane.melodySound) {
+  MelodyLaneSound.piano => HarmonyLaneInstrument.piano,
+  MelodyLaneSound.cleanGuitar ||
+  MelodyLaneSound.distortedGuitar => HarmonyLaneInstrument.fretboard,
+  null =>
+    lane.blocks
+            .map(
+              (block) => project
+                  .melodyPerformancesByPatternId[block.patternId]
+                  ?.instrument,
+            )
+            .firstOrNull ??
+        HarmonyLaneInstrument.piano,
+};
 
 /// Natural pattern length of a lane = the max block end bar (0 if empty).
 int laneNaturalLength(SongLane lane) {
