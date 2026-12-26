@@ -112,6 +112,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Writer: a song written before any project was open is no longer replaced without a word when you open a project from the Writer: you can keep it in a new project first. **Save version** without a project now explains why it needs one instead of doing nothing.
 - A song written with no project open was still replaced without a word when a project was chosen from Fretboard, Piano or Piano Roll, or when a song was imported: every screen now offers to keep it in a new project first.
 - Menus: a long value, such as a sound's name with large text, is shown in full under its label instead of being cut.
+- Writer: **Move bars to new section…** keeps rhythms and drum loops playing in every bar. When a block was split, a pattern shorter than the block used to play only the first time through and leave the bars after it without rhythm or drums.
 
 ## [2.0.0] - 2026-10-28
 

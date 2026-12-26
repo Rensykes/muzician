@@ -16,6 +16,7 @@ import 'dart:math' as math;
 import '../../models/harmony_lane_instrument.dart';
 import '../../models/songwriter.dart';
 import 'save_system_rules.dart' show generateId;
+import 'songwriter_pattern_turn_rules.dart';
 import 'songwriter_rules.dart';
 
 // ── What sounds ──
@@ -364,7 +365,7 @@ SongwriterProjectSnapshot? setRhythmReplacesHit(
             blocks: [
               for (final block in lane.blocks)
                 if (block.patternId == patternId)
-                  _playing(block, copyId)
+                  blockWithOwnPattern(block, copyId)
                 else
                   block,
             ],
@@ -387,14 +388,6 @@ String _copyName(SongwriterProjectSnapshot project, String name) {
   }
   return '$base $number';
 }
-
-/// [block] with [patternId] as content of its own: the save it was linked to
-/// holds the pattern it had, and other placements may share it.
-SongBlock _playing(SongBlock block, String patternId) => block.copyWith(
-  patternId: patternId,
-  clearSaveId: true,
-  clearEmbedded: true,
-);
 
 /// One change to a section's rhythms, with the patterns it adds.
 class _RhythmEdit {
@@ -420,7 +413,7 @@ class _RhythmEdit {
       if (candidate.id == pattern.id) return candidate.id;
     }
     for (final candidate in _patterns) {
-      if (_sameRhythm(candidate, pattern)) return candidate.id;
+      if (sameStrumPattern(candidate, pattern)) return candidate.id;
     }
     return add(pattern);
   }
@@ -463,61 +456,42 @@ class _RhythmEdit {
   /// that starts from that bar, and the second one takes up the original.
   List<SongBlock> _from(SongBlock block, int bar) {
     if (bar <= block.startBar) return [block];
-    final rest = block.copyWith(
-      id: id(),
-      startBar: bar,
-      spanBars: block.endBar - bar,
-    );
     final pattern = _patterns
         .where((candidate) => candidate.id == block.patternId)
         .firstOrNull;
-    if (pattern == null || pattern.lengthTicks <= 0) return [rest];
-    final measure = project.config.measureTicks;
-    final offset = (bar - block.startBar) * measure % pattern.lengthTicks;
-    if (offset == 0) return [rest];
-    final turned = _playing(rest, patternIdOf(_startingAt(pattern, offset)));
-    final leftTicks = pattern.lengthTicks - offset;
-    final nextPass = bar + leftTicks ~/ measure;
-    // A pattern from another meter can end inside a bar, where no block can
-    // start; the turned one then plays on.
-    if (leftTicks % measure != 0 || nextPass >= block.endBar) return [turned];
     return [
-      turned.copyWith(spanBars: nextPass - bar),
-      rest.copyWith(
-        id: id(),
-        startBar: nextPass,
-        spanBars: block.endBar - nextPass,
-      ),
+      for (final part in patternPartsFrom(
+        bar,
+        blockStartBar: block.startBar,
+        endBar: block.endBar,
+        lengthTicks: pattern?.lengthTicks ?? 0,
+        measureTicks: project.config.measureTicks,
+      ))
+        _part(block, part, pattern),
     ];
   }
 
-  /// [pattern] turned to start [offset] ticks later, with the strokes before
-  /// that at its end.
-  GuitarStrumPattern _startingAt(GuitarStrumPattern pattern, int offset) {
-    final length = pattern.lengthTicks;
-    return pattern.copyWith(
-      id: '',
-      name: _turnedName(pattern, offset),
-      events: [
-        for (final event in pattern.events)
-          if (event.tick >= 0 && event.tick < length)
-            event.copyWith(tick: (event.tick - offset) % length),
-      ]..sort((a, b) => a.tick.compareTo(b.tick)),
+  SongBlock _part(
+    SongBlock block,
+    PatternPart part,
+    GuitarStrumPattern? pattern,
+  ) {
+    final placed = block.copyWith(
+      id: id(),
+      startBar: part.startBar,
+      spanBars: part.endBar - part.startBar,
     );
-  }
-
-  /// `Folk from bar 2`; turning that one back to its first bar gives `Folk`.
-  String _turnedName(GuitarStrumPattern pattern, int offset) {
-    final measure = project.config.measureTicks;
-    if (offset % measure != 0 || pattern.lengthTicks % measure != 0) {
-      return '${pattern.name} (shifted)';
-    }
-    final turned = RegExp(r'^(.+) from bar (\d+)$').firstMatch(pattern.name);
-    final name = turned?[1] ?? pattern.name;
-    final startBar = int.parse(turned?[2] ?? '1') - 1;
-    final bar =
-        (startBar + offset ~/ measure) % (pattern.lengthTicks ~/ measure);
-    return bar == 0 ? name : '$name from bar ${bar + 1}';
+    if (pattern == null || part.offset == 0) return placed;
+    return blockWithOwnPattern(
+      placed,
+      patternIdOf(
+        turnedStrumPattern(
+          pattern,
+          part.offset,
+          measureTicks: project.config.measureTicks,
+        ),
+      ),
+    );
   }
 
   SongwriterProjectSnapshot apply(SongSection section, List<SongLane> lanes) =>
@@ -531,17 +505,4 @@ class _RhythmEdit {
               candidate,
         ],
       );
-}
-
-bool _sameRhythm(GuitarStrumPattern a, GuitarStrumPattern b) {
-  if (a.name != b.name ||
-      a.lengthTicks != b.lengthTicks ||
-      a.events.length != b.events.length) {
-    return false;
-  }
-  List<(int, GuitarStrumDirection)> strokes(GuitarStrumPattern pattern) =>
-      [for (final event in pattern.events) (event.tick, event.direction)]
-        ..sort((x, y) => x.$1.compareTo(y.$1));
-  final (left, right) = (strokes(a), strokes(b));
-  return left.indexed.every((entry) => entry.$2 == right[entry.$1]);
 }

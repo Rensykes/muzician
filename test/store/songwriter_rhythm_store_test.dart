@@ -299,6 +299,43 @@ void main() {
     );
   });
 
+  test('moving bars to a new section keeps the rhythm and its save', () async {
+    final song = await _Song.create();
+    song.writer.assignRhythm(
+      sectionId: song.sectionId,
+      harmonyLaneId: song.chordsId,
+      pattern: starterRhythms(song.project.config).first,
+    );
+    await song.writer.reconcileCurrentProject();
+    final saveId = song.rhythmOf(song.chordsId)!.blocks.single.saveId;
+    expect(saveId, isNotNull);
+    expect(song.sounding, (strokes: 32, hits: 0));
+
+    await song.oneStep(
+      () => expect(
+        song.writer.moveBarsToNewSection(
+          sectionId: song.sectionId,
+          fromBar: 2,
+          toBarExclusive: 4,
+        ),
+        isTrue,
+      ),
+    );
+    expect(song.sounding, (strokes: 32, hits: 0));
+    expect(song.project.guitarStrumPatterns, hasLength(1));
+    final blocks = [
+      for (final section in song.project.sections)
+        for (final lane in section.lanes)
+          if (lane.kind == SongLaneKind.guitarStrum) ...lane.blocks,
+    ];
+    expect(blocks.map((block) => (block.startBar, block.spanBars)), [
+      (0, 2),
+      (2, 4),
+      (0, 2),
+    ]);
+    expect(blocks.map((block) => block.saveId), everyElement(saveId));
+  });
+
   test('a guitar track has its own sound, or follows the shared one', () async {
     final song = await _Song.create();
     void set(String laneId, GuitarTone? tone) =>

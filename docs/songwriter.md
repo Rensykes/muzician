@@ -43,9 +43,15 @@ the project, does not dirty the draft and does not enter Undo — and playback
 entering a folded section unfolds it. **Move bars to new section…** in the
 same menu moves a chosen bar interval into a new section right after this
 one: blocks crossing a boundary are split there (harmony sub-bar segments
-and pattern notes/steps are partitioned, clipped at the cut as an import cut
+and melody notes are partitioned, clipped at the cut as an import cut
 would), blocks after the interval shift left, and lane anchors are remapped
-onto the new section's lanes. Only lanes carrying a block inside the
+onto the new section's lanes. Drums and rhythms repeat their pattern, so each
+part of a split block goes on from the bar the pattern had reached: parts that
+start on its first bar keep the pattern and its save, the others play a copy
+until the pass ends (for a rhythm, the turned copy described in
+[What a rhythm plays](#what-a-rhythm-plays); for drums, the bars that are left).
+Drums that play less than one pass, such as a long import, get only their own
+bars. Only lanes carrying a block inside the
 interval are cloned into the new section — a lane with nothing there stays
 only in the source (which keeps every lane) — with one exception: a Harmony
 lane that a moved Save/Guitar Strum lane anchors to (explicitly, or as a
