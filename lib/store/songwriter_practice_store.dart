@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/songwriter.dart';
 import '../schema/rules/songwriter_play_along_rules.dart';
+import 'settings_store.dart';
 import 'songwriter_store.dart';
 
 class PracticeOptions {
@@ -144,12 +145,14 @@ final songwriterPracticeProvider =
 final playAlongFollowOptionsProvider = Provider<List<PlayAlongFollowOption>>((
   ref,
 ) {
-  final sections = ref.watch(songwriterProvider.select((p) => p.sections));
+  // The patterns say what a Notes track without a sound of its own plays on.
+  ref.watch(songwriterProvider.select((p) => (p.sections, p.melodyPatterns)));
   return playAlongFollowOptions(
-    sections,
+    ref.read(songwriterProvider),
     defaultInstrument: ref
         .read(songwriterProvider.notifier)
         .projectDefaultHarmonyInstrumentForSelectedProject,
+    preference: ref.watch(settingsProvider.select((s) => s.guitarTone)),
   );
 });
 

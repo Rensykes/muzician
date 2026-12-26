@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:muzician/models/arrangement_content.dart';
+import 'package:muzician/models/guitar_sound.dart' show GuitarTone;
 import 'package:muzician/models/harmony_lane_instrument.dart';
 import 'package:muzician/models/songwriter.dart';
 import 'package:muzician/schema/rules/songwriter_play_along_rules.dart';
@@ -643,8 +644,9 @@ void main() {
     expect(
       [
         for (final option in playAlongFollowOptions(
-          project.sections,
+          project,
           defaultInstrument: HarmonyLaneInstrument.fretboard,
+          preference: GuitarTone.clean,
         ))
           (option.label, option.trackId),
       ],

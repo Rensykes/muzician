@@ -39,6 +39,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Writer: **Rhythm** in a chord's sheet changes only the bars of that chord, or the ones you pick.
 - Writer: a rhythm has a name, says in how many places it is used, and **Edit a copy** changes it for one track only.
 - Writer: every guitar track has its own sound, clean or distorted, in this section or in the whole song.
+- Writer: **Play along** shows the strokes of the bar under Now and Next for a chord track with a rhythm, the one that sounds larger.
 
 ### Changed
 
@@ -102,6 +103,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Writer: the strokes of a rhythm take the place of the once-a-bar chord and ring until the next one; **Also play the chord once per bar** brings it back. Rhythms made before have it on and sound as they did. **Add rhythm…** and **Remove rhythm** are now choices of **Rhythm**.
 - Writer: the sound in a guitar track's header changes that track and no longer all guitars. Tracks without a choice of their own say **app default** and follow **Default guitar sound** (previously **Guitar sound**) in Settings; new tracks start with it and keep it.
 - Writer: a track without a name of its own says what it plays, **Guitar chords 2** or **Piano melody**, with the same name in its header, the Mixer, Play along and dialogs. Imported tracks say which instrument they were in the file.
+- Writer: the track menu of **Play along** shows each track's icon and sound under its name.
 
 ### Fixed
 

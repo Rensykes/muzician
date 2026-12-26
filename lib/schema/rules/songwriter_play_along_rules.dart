@@ -4,10 +4,13 @@
 library;
 
 import '../../models/arrangement_content.dart';
+import '../../models/guitar_sound.dart' show GuitarTone;
 import '../../models/harmony_lane_instrument.dart';
 import '../../models/songwriter.dart';
 import 'piano_roll_playback_rules.dart' as timing;
 import 'songwriter_bar_split_rules.dart' show continuesPreviousChord;
+import 'songwriter_name_rules.dart';
+import 'songwriter_rhythm_rules.dart' show strumPatternHasStrokes;
 import 'songwriter_rules.dart';
 import 'songwriter_track_rules.dart';
 
@@ -208,14 +211,15 @@ PlayAlongView initialLaneView(
 }
 
 /// One track of the song play along can follow: its place among the tracks of
-/// its kind, its name, and its instrument when it is a chord track that has the
-/// same one in every section.
+/// its kind, its name, what it sounds with, and its instrument when it is a
+/// chord or Notes track that has the same one in every section.
 class PlayAlongFollowOption {
   const PlayAlongFollowOption({
     required this.kind,
     required this.index,
     required this.trackId,
     required this.label,
+    required this.sound,
     this.instrument,
   });
 
@@ -223,7 +227,18 @@ class PlayAlongFollowOption {
   final int index;
   final String trackId;
   final String label;
+
+  /// `Clean`, `Piano`, `Drum kit`; `Guitar`, or `Guitar and piano`, for a track
+  /// that changes its sound along the song.
+  final String sound;
   final HarmonyLaneInstrument? instrument;
+
+  /// `Chords · Clean`: what it is, under its name.
+  String get detail => switch (kind) {
+    SongLaneKind.harmony => 'Chords · $sound',
+    SongLaneKind.melody => 'Notes · $sound',
+    _ => sound,
+  };
 }
 
 /// The tracks play along can follow: Notes, Drums and Chords, in that order,
@@ -232,12 +247,14 @@ class PlayAlongFollowOption {
 /// have none to show and Audio has no view, so they are left out.
 ///
 /// A track goes by the name it was given, in the first section that has one,
-/// else by its kind and place: `Chords 2`.
+/// else by its automatic one (see [laneDisplayName]). [preference] is the app's
+/// guitar sound, which tracks without a choice of their own follow.
 List<PlayAlongFollowOption> playAlongFollowOptions(
-  List<SongSection> sections, {
+  SongwriterProjectSnapshot project, {
   required HarmonyLaneInstrument defaultInstrument,
+  required GuitarTone preference,
 }) {
-  final tracks = songTracks(sections);
+  final tracks = songTracks(project.sections);
   return [
     for (final kind in const [
       SongLaneKind.melody,
@@ -249,21 +266,36 @@ List<PlayAlongFollowOption> playAlongFollowOptions(
         () {
           final lanes = track.places.map((place) => place.lane);
           final instruments = {
-            if (kind == SongLaneKind.harmony)
-              for (final lane in lanes)
-                effectiveHarmonyInstrument(lane, defaultInstrument),
+            for (final lane in lanes)
+              ?laneInstrument(project, lane, projectDefault: defaultInstrument),
           };
+          final sounds = {
+            for (final lane in lanes)
+              laneSoundName(
+                project,
+                lane,
+                projectDefault: defaultInstrument,
+                preference: preference,
+              ),
+          };
+          final first = track.places.first;
           return PlayAlongFollowOption(
             kind: kind,
             index: index,
             trackId: track.id,
             label:
-                lanes
-                    .map((lane) => lane.label?.trim() ?? '')
-                    .where((label) => label.isNotEmpty)
-                    .firstOrNull ??
-                '${laneKindFallbackLabel(kind)}'
-                    '${index == 0 ? '' : ' ${index + 1}'}',
+                lanes.map(givenLaneName).nonNulls.firstOrNull ??
+                laneDisplayName(
+                  project,
+                  first.section,
+                  first.lane,
+                  projectDefault: defaultInstrument,
+                ),
+            sound: sounds.length == 1
+                ? sounds.single
+                : instruments.length == 1
+                ? 'Guitar'
+                : 'Guitar and piano',
             instrument: instruments.length == 1 ? instruments.single : null,
           );
         }(),
@@ -353,6 +385,137 @@ PlayAlongFollowed? playAlongFollowed(
     return null;
   }
   return null;
+}
+
+/// The strokes of one bar of a chord track: [strokes] count from its start.
+typedef PlayAlongStrokes = ({
+  List<GuitarStrumEvent> strokes,
+
+  /// Each one lasts until the next, instead of half a beat at most.
+  bool rings,
+  bool onGuitar,
+});
+
+/// The rhythm of [chords], a Harmony lane of [section], as a player reads it.
+/// One muted alone is left out, for its chords play once per bar; one muted
+/// with the whole track is what the player plays in its place.
+Iterable<SongLane> _playedRhythms(
+  SongSection section,
+  SongLane chords,
+  HarmonyLaneInstrument projectDefault,
+) => section.lanes.where(
+  (lane) =>
+      guitarStrumAnchorLane(
+            section,
+            lane,
+            projectDefault: projectDefault,
+          )?.id ==
+          chords.id &&
+      (!lane.muted || chords.muted),
+);
+
+/// Whether the followed chord track has a rhythm anywhere in the song.
+bool playAlongHasRhythm(
+  SongwriterProjectSnapshot project, {
+  required HarmonyLaneInstrument projectDefault,
+  int laneIndex = 0,
+  String? trackId,
+}) => project.sections.any((section) {
+  final chords = playAlongLane(
+    section,
+    SongLaneKind.harmony,
+    laneIndex,
+    trackId: trackId,
+  );
+  return chords != null &&
+      _playedRhythms(
+        section,
+        chords,
+        projectDefault,
+      ).any((lane) => lane.blocks.isNotEmpty);
+});
+
+/// The strokes the followed chord track plays in the bar that holds [tick], as
+/// playback does: placements tile by lane repeat, a pattern starts over inside
+/// each of them, and a bar without a chord has none to strum. Null where the
+/// chords play once per bar.
+PlayAlongStrokes? playAlongStrokesAt(
+  SongwriterProjectSnapshot project,
+  int tick, {
+  required HarmonyLaneInstrument projectDefault,
+  int laneIndex = 0,
+  String? trackId,
+}) {
+  final measureTicks = project.config.measureTicks;
+  if (measureTicks <= 0 || tick < 0) return null;
+  final bar = tick ~/ measureTicks;
+  final pass = expandSections(project.sections)
+      .where((pass) => pass.globalStartBar <= bar && bar < pass.globalEndBar)
+      .firstOrNull;
+  final section = project.sections
+      .where((section) => section.id == pass?.sectionId)
+      .firstOrNull;
+  final chords = section == null
+      ? null
+      : playAlongLane(
+          section,
+          SongLaneKind.harmony,
+          laneIndex,
+          trackId: trackId,
+        );
+  if (section == null || chords == null) return null;
+  final localBar = bar - pass!.globalStartBar;
+  List<SongBlock> here(SongLane lane) => [
+    for (final block in tileLaneBlocks(
+      lane,
+      sectionLengthBars: section.lengthBars,
+    ))
+      if (block.startBar <= localBar && localBar < block.endBar) block,
+  ];
+
+  final patterns = {for (final p in project.guitarStrumPatterns) p.id: p};
+  final strokes = <int, GuitarStrumEvent>{};
+  var found = false;
+  var rings = true;
+  for (final lane in _playedRhythms(section, chords, projectDefault)) {
+    for (final block in here(lane)) {
+      final pattern = patterns[block.patternId];
+      if (pattern == null || !strumPatternHasStrokes(pattern)) continue;
+      found = true;
+      rings = rings && lane.rhythmReplacesHit == true;
+      final from = (localBar - block.startBar) * measureTicks;
+      for (final event in pattern.events) {
+        if (event.tick < 0 || event.tick >= pattern.lengthTicks) continue;
+        for (
+          var at = event.tick;
+          at < from + measureTicks;
+          at += pattern.lengthTicks
+        ) {
+          if (at < from) continue;
+          strokes[at - from] = GuitarStrumEvent(
+            tick: at - from,
+            direction: event.direction,
+          );
+        }
+      }
+    }
+  }
+  if (!found) return null;
+  final sounds = here(chords).any(
+    (block) =>
+        !block.isSilent &&
+        (block.chordSegments.isNotEmpty || hasHarmonyBlockContent(block)),
+  );
+  return (
+    strokes: [
+      if (sounds)
+        for (final tick in strokes.keys.toList()..sort()) strokes[tick]!,
+    ],
+    rings: rings,
+    onGuitar:
+        effectiveHarmonyInstrument(chords, projectDefault) ==
+        HarmonyLaneInstrument.fretboard,
+  );
 }
 
 /// The chord sounding at [tick] in [timeline] and the next one to start after

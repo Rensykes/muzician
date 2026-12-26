@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:muzician/models/arrangement_content.dart';
+import 'package:muzician/models/guitar_sound.dart' show GuitarTone;
 import 'package:muzician/models/harmony_lane_instrument.dart';
 import 'package:muzician/models/songwriter.dart';
 import 'package:muzician/schema/rules/songwriter_play_along_rules.dart';
@@ -25,6 +26,20 @@ SongLane _harmony(
   label: label,
   harmonyInstrument: instrument,
   blocks: [_chord('$id-b', symbol)],
+);
+
+List<PlayAlongFollowOption> _options(
+  List<SongSection> sections, {
+  List<NotePattern> melodyPatterns = const [],
+  GuitarTone preference = GuitarTone.clean,
+}) => playAlongFollowOptions(
+  SongwriterProjectSnapshot(
+    config: const SongwriterConfig(tempo: 120, beatsPerBar: 4, beatUnit: 4),
+    sections: sections,
+    melodyPatterns: melodyPatterns,
+  ),
+  defaultInstrument: HarmonyLaneInstrument.fretboard,
+  preference: preference,
 );
 
 void main() {
@@ -111,7 +126,7 @@ void main() {
       label: label,
       instrument: instrument,
     ).copyWith(trackId: trackId);
-    final options = playAlongFollowOptions([
+    final options = _options([
       SongSection(
         id: 'a',
         lengthBars: 1,
@@ -128,15 +143,19 @@ void main() {
           chords('b3', 'three', label: 'Keys'),
         ],
       ),
-    ], defaultInstrument: HarmonyLaneInstrument.fretboard);
+    ]);
     expect(
       [for (final o in options) (o.index, o.trackId, o.label, o.instrument)],
       [
-        (0, 'one', 'Chords', HarmonyLaneInstrument.fretboard),
+        (0, 'one', 'Guitar chords', HarmonyLaneInstrument.fretboard),
         // Sections that play it on different instruments name none.
-        (1, 'two', 'Chords 2', null),
+        (1, 'two', 'Guitar chords 2', null),
         (2, 'three', 'Keys', HarmonyLaneInstrument.fretboard),
       ],
+    );
+    expect(
+      [for (final o in options) o.detail],
+      ['Chords · Clean', 'Chords · Guitar and piano', 'Chords · Clean'],
     );
   });
 
@@ -172,9 +191,7 @@ void main() {
     );
 
     test('options cover melody, drum and harmony, never save or audio', () {
-      final options = playAlongFollowOptions([
-        rich('verse'),
-      ], defaultInstrument: HarmonyLaneInstrument.fretboard);
+      final options = _options([rich('verse')]);
 
       expect(
         [for (final o in options) (o.kind, o.index)],
@@ -199,10 +216,7 @@ void main() {
         blocks: const [SongBlock(id: 'sb', startBar: 0, spanBars: 1)],
       );
       List<SongLaneKind> kinds(List<SongLane> lanes) => [
-        for (final option in playAlongFollowOptions([
-          section(lanes),
-        ], defaultInstrument: HarmonyLaneInstrument.fretboard))
-          option.kind,
+        for (final option in _options([section(lanes)])) option.kind,
       ];
       expect(
         kinds([
@@ -221,10 +235,7 @@ void main() {
         int index = 0,
         String? trackId,
       }) => playAlongFollowed(
-        playAlongFollowOptions(
-          sections,
-          defaultInstrument: HarmonyLaneInstrument.fretboard,
-        ),
+        _options(sections),
         kind: kind,
         index: index,
         trackId: trackId,
@@ -333,6 +344,177 @@ void main() {
 
       // Past the block (which spans the first two bars) there is no grid.
       expect(playAlongDrumSequencerAt(project, 40), isNull);
+    });
+  });
+
+  group('the strokes of a bar', () {
+    const down = GuitarStrumDirection.down;
+    const up = GuitarStrumDirection.up;
+    GuitarStrumPattern pattern(String id, int length, List<int> ticks) =>
+        GuitarStrumPattern(
+          id: id,
+          name: id,
+          lengthTicks: length,
+          events: [
+            for (final (index, tick) in ticks.indexed)
+              GuitarStrumEvent(tick: tick, direction: index.isEven ? down : up),
+          ],
+        );
+    SongLane chords({
+      HarmonyLaneInstrument instrument = HarmonyLaneInstrument.fretboard,
+      bool muted = false,
+    }) => SongLane(
+      id: 'h',
+      trackId: 'guitar',
+      kind: SongLaneKind.harmony,
+      order: 0,
+      harmonyInstrument: instrument,
+      muted: muted,
+      blocks: [_chord('c', 'C').copyWith(spanBars: 3)],
+    );
+    SongLane rhythm(
+      List<(int, int, String)> blocks, {
+      bool? replaces = true,
+      bool muted = false,
+      int repeat = 1,
+    }) => SongLane(
+      id: 'r',
+      kind: SongLaneKind.guitarStrum,
+      order: 1,
+      anchorLaneId: 'h',
+      rhythmReplacesHit: replaces,
+      muted: muted,
+      repeat: repeat,
+      blocks: [
+        for (final (start, span, id) in blocks)
+          SongBlock(
+            id: 'r$start',
+            startBar: start,
+            spanBars: span,
+            patternId: id,
+          ),
+      ],
+    );
+    // Four bars with a chord in the first three, played twice.
+    SongwriterProjectSnapshot song(
+      List<SongLane> lanes,
+    ) => SongwriterProjectSnapshot(
+      config: const SongwriterConfig(tempo: 120, beatsPerBar: 4, beatUnit: 4),
+      sections: [
+        SongSection(id: 'a', lengthBars: 4, order: 0, repeat: 2, lanes: lanes),
+      ],
+      guitarStrumPatterns: [
+        pattern('two', 32, [0, 4, 20]),
+        pattern('half', 8, [0, 6]),
+        pattern('none', 16, const []),
+      ],
+    );
+    PlayAlongStrokes? at(List<SongLane> lanes, int bar, {String? track}) =>
+        playAlongStrokesAt(
+          song(lanes),
+          bar * 16 + 5,
+          projectDefault: HarmonyLaneInstrument.fretboard,
+          trackId: track,
+        );
+    List<(int, GuitarStrumDirection)>? strokes(List<SongLane> lanes, int bar) =>
+        at(lanes, bar)?.strokes.map((s) => (s.tick, s.direction)).toList();
+
+    test('come from where the pattern is in that bar', () {
+      final lanes = [
+        chords(),
+        rhythm([(1, 2, 'two')]),
+      ];
+      expect(at(lanes, 0), isNull);
+      expect(strokes(lanes, 1), [(0, down), (4, up)]);
+      expect(strokes(lanes, 2), [(4, down)]);
+      expect(at(lanes, 3), isNull);
+      // The second pass of the section, and past the end of the song.
+      expect(strokes(lanes, 5), strokes(lanes, 1));
+      expect(at(lanes, 8), isNull);
+    });
+
+    test('a pattern shorter than a bar starts over inside it', () {
+      expect(
+        strokes([
+          chords(),
+          rhythm([(0, 4, 'half')]),
+        ], 0),
+        [(0, down), (6, up), (8, down), (14, up)],
+      );
+    });
+
+    test(
+      'a bar without a chord has none; one without strokes has no rhythm',
+      () {
+        final lanes = [
+          chords(),
+          rhythm([(0, 1, 'none'), (1, 3, 'half')]),
+        ];
+        expect(at(lanes, 0), isNull);
+        expect(strokes(lanes, 3), isEmpty);
+      },
+    );
+
+    test('say how they last and on what', () {
+      final own = at([
+        chords(),
+        rhythm([(0, 4, 'half')]),
+      ], 0)!;
+      expect((own.rings, own.onGuitar), (true, true));
+      final old = at([
+        chords(),
+        rhythm([(0, 4, 'half')], replaces: null),
+      ], 0)!;
+      expect((old.rings, old.onGuitar), (false, true));
+      final piano = chords(instrument: HarmonyLaneInstrument.piano);
+      expect(
+        at([
+          piano,
+          rhythm([(0, 4, 'half')]),
+        ], 0)!.onGuitar,
+        isFalse,
+      );
+      // An old rhythm on Piano is silent.
+      expect(
+        at([
+          piano,
+          rhythm([(0, 4, 'half')], replaces: null),
+        ], 0),
+        isNull,
+      );
+    });
+
+    test('muted with its chords they stay, muted alone they go', () {
+      final blocks = [(0, 4, 'half')];
+      expect(at([chords(), rhythm(blocks, muted: true)], 0), isNull);
+      expect(
+        at([chords(muted: true), rhythm(blocks, muted: true)], 0),
+        isNotNull,
+      );
+    });
+
+    test('repeats tile as in playback, and other tracks have none', () {
+      final lanes = [
+        chords(),
+        rhythm([(0, 2, 'two')], repeat: 2),
+      ];
+      expect(strokes(lanes, 2), strokes(lanes, 0));
+      expect(at(lanes, 0, track: 'guitar'), isNotNull);
+      expect(at(lanes, 0, track: 'gone'), isNull);
+      expect(
+        playAlongHasRhythm(
+          song(lanes),
+          projectDefault: HarmonyLaneInstrument.fretboard,
+        ),
+        isTrue,
+      );
+      expect(
+        playAlongHasRhythm(
+          song([chords()]),
+          projectDefault: HarmonyLaneInstrument.fretboard,
+        ),
+        isFalse,
+      );
     });
   });
 }

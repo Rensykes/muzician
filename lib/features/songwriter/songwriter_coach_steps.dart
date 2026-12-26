@@ -43,7 +43,7 @@ List<CoachStep> playAlongCoachSteps(
     body:
         'Count-in clicks one bar before the next Play starts. Tempo and '
         'chord mute act live while playing — mute silences only the chord '
-        'lanes (Harmony, Voicing, Guitar Strum), never the whole mix. '
+        'tracks, with their rhythms, never the whole mix. '
         'Loop repeats the section being played.',
   ),
   CoachStep(

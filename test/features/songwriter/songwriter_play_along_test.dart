@@ -14,6 +14,8 @@ import 'package:muzician/store/songwriter_playback_store.dart';
 import 'package:muzician/store/songwriter_practice_store.dart';
 import 'package:muzician/store/songwriter_store.dart';
 
+import '../../support/studio_host.dart';
+
 /// Lets a test put the transport anywhere without running the clock.
 class _FakeTransport extends SongwriterPlaybackNotifier {
   void put(SongwriterPlaybackState next) => state = next;
@@ -83,6 +85,7 @@ Future<(ProviderContainer, _FakeTransport)> _pump(
   HarmonyLaneInstrument instrument = HarmonyLaneInstrument.piano,
   Size size = const Size(390, 844),
   bool tutorialSeen = true,
+  bool studio = false,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -109,7 +112,9 @@ Future<(ProviderContainer, _FakeTransport)> _pump(
   await tester.pumpWidget(
     UncontrolledProviderScope(
       container: container,
-      child: const MaterialApp(home: Scaffold(body: SongwriterScreenSheet())),
+      child: studio
+          ? const StudioHost(child: SongwriterScreenSheet())
+          : const MaterialApp(home: Scaffold(body: SongwriterScreenSheet())),
     ),
   );
   await tester.pump(const Duration(milliseconds: 600));
@@ -577,7 +582,8 @@ void main() {
     await tester.pumpAndSettle();
 
     // The primary lane first: its chord on the Fretboard.
-    expect(_text(tester, 'playAlongLaneLabel'), 'Chords · Fretboard');
+    expect(_text(tester, 'playAlongLaneLabel'), 'Guitar chords');
+    expect(find.text('Chords · Clean'), findsOneWidget);
     expect(_text(tester, 'playAlongCurrent'), 'C');
     expect(find.byType(ChordDiagram), findsOneWidget);
 
@@ -593,9 +599,137 @@ void main() {
       SongLaneKind.harmony,
     );
     expect(container.read(songwriterPracticeProvider).followedLaneIndex, 1);
-    expect(_text(tester, 'playAlongLaneLabel'), 'Keys · Piano');
+    expect(_text(tester, 'playAlongLaneLabel'), 'Keys');
+    expect(find.text('Chords · Piano'), findsOneWidget);
     expect(_text(tester, 'playAlongCurrent'), 'Am');
     expect(find.byType(PianoChordDiagram), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the strokes of the bar follow the playhead, and nothing else '
+      'is drawn again', (tester) async {
+    final (container, transport) = await _pump(
+      tester,
+      instrument: HarmonyLaneInstrument.fretboard,
+      size: const Size(1024, 768),
+      studio: true,
+    );
+    final project = container.read(songwriterProvider);
+    await container
+        .read(songwriterProvider.notifier)
+        .loadProject(
+          project.copyWith(
+            guitarStrumPatterns: const [
+              GuitarStrumPattern(
+                id: 'p',
+                name: 'P',
+                lengthTicks: 16,
+                events: [
+                  GuitarStrumEvent(
+                    tick: 0,
+                    direction: GuitarStrumDirection.down,
+                  ),
+                  GuitarStrumEvent(tick: 2, direction: GuitarStrumDirection.up),
+                ],
+              ),
+            ],
+            sections: [
+              project.sections.first.copyWith(
+                lanes: [
+                  ...project.sections.first.lanes,
+                  const SongLane(
+                    id: 'r',
+                    kind: SongLaneKind.guitarStrum,
+                    order: 1,
+                    anchorLaneId: 'verse-h',
+                    rhythmReplacesHit: true,
+                    blocks: [
+                      SongBlock(
+                        id: 'rb',
+                        startBar: 0,
+                        spanBars: 1,
+                        patternId: 'p',
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              ...project.sections.skip(1),
+            ],
+          ),
+        );
+    container.read(songwriterPracticeProvider.notifier).setOpen(true);
+    await tester.pumpAndSettle();
+
+    final strip = find.byKey(const Key('playAlongStrokes'));
+    double size(IconData icon) => tester
+        .widget<Icon>(find.descendant(of: strip, matching: find.byIcon(icon)))
+        .size!;
+    const down = Icons.arrow_downward_rounded;
+    const up = Icons.arrow_upward_rounded;
+    // In sight, not under the edge of the panel.
+    final panel = find.byKey(const Key('playAlongPanel'));
+    expect(
+      tester.getRect(strip).bottom,
+      lessThanOrEqualTo(
+        tester
+            .getRect(
+              find
+                  .ancestor(of: panel, matching: find.byType(ConstrainedBox))
+                  .first,
+            )
+            .bottom,
+      ),
+    );
+    // Parked: the strokes are there, and none sounds.
+    expect(size(down), size(up));
+
+    void at(int tick) => transport.put(
+      SongwriterPlaybackState(
+        status: SongwriterPlaybackStatus.playing,
+        currentTick: tick,
+      ),
+    );
+    at(0);
+    await tester.pumpAndSettle();
+    expect(size(down), greaterThan(size(up)));
+    // A widget that is not built again is the same object.
+    final chord = tester.widget(find.byKey(const Key('playAlongCurrent')));
+    final beats = tester.widget(find.byKey(const Key('playAlongBeats')));
+    at(2);
+    await tester.pumpAndSettle();
+    expect(size(up), greaterThan(size(down)));
+    expect(
+      tester.widget(find.byKey(const Key('playAlongCurrent'))),
+      same(chord),
+    );
+    expect(tester.widget(find.byKey(const Key('playAlongBeats'))), same(beats));
+
+    // The chorus has no rhythm: the strip keeps its place and says so.
+    at(16);
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(of: strip, matching: find.byIcon(down)),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: strip, matching: find.text('Once per bar')),
+      findsOneWidget,
+    );
+    transport.put(const SongwriterPlaybackState());
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('without a rhythm there are no strokes to show', (tester) async {
+    final (container, _) = await _pump(
+      tester,
+      size: const Size(1024, 768),
+      studio: true,
+    );
+    container.read(songwriterPracticeProvider.notifier).setOpen(true);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('playAlongCurrent')), findsOneWidget);
+    expect(find.byKey(const Key('playAlongStrokes')), findsNothing);
   });
 }
