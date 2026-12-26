@@ -86,6 +86,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- Writer: the tour no longer breaks on the narrowest phones (320 px).
 - Writer: changing the metronome or the hum sensitivity inside the note editor no longer resets the theme, note names and other settings to their defaults, and now applies to the whole app.
 - Dialogs: titles and text use the app's typeface.
 - Library: the result of updating a linked save or adding a block to Writer is now visible instead of hidden behind the sheet.

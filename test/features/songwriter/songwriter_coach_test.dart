@@ -50,4 +50,47 @@ void main() {
     expect(find.text('Play and tempo'), findsNothing);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('the tour runs to its end on every window and text size', (
+    tester,
+  ) async {
+    for (final (size, scale) in const [
+      (Size(320, 568), 1.0),
+      (Size(320, 568), 1.5),
+      (Size(390, 844), 1.5),
+      (Size(844, 390), 1.0),
+      (Size(844, 390), 1.5),
+      (Size(1024, 768), 1.5),
+    ]) {
+      final reason = '$size × $scale';
+      useWindow(tester, size);
+      final container = ProviderContainer();
+      container
+          .read(songwriterProvider.notifier)
+          .addSection(label: 'Verse', lengthBars: 4);
+      await pumpStudio(
+        tester,
+        container,
+        scale: scale,
+        child: const SongwriterScreenSheet(),
+      );
+      await tapWriterMenu(tester, 'tour');
+      while (find.text('Next').evaluate().isNotEmpty) {
+        final card = tester.getRect(find.text('Next'));
+        expect(
+          (Offset.zero & size).contains(card.center),
+          isTrue,
+          reason: 'Next at $card, $reason',
+        );
+        await tester.tap(find.text('Next'));
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+      expect(find.text('Done'), findsNothing, reason: reason);
+      expect(tester.takeException(), isNull, reason: reason);
+      await tester.pumpWidget(const SizedBox.shrink());
+      container.dispose();
+    }
+  });
 }
