@@ -141,8 +141,9 @@ Only the primary mouse button plays or selects a fret. Right-click and
 middle-click are ignored on web and desktop.
 
 - **Sound:** Clean electric is the default; choose Distorted for a driven electric
-  tone. The choice is remembered on this device and also applies to guitar parts
-  in Writer's main transport. Tapping a fret auditions that pitch with the chosen
+  tone. The choice is remembered on this device. It is the same as **Default
+  guitar sound** in Settings: new guitar tracks in Writer start with it, and the
+  ones that say *app default* follow it. Tapping a fret auditions that pitch with the chosen
   tone and the existing note-volume setting.
 - **Strum:** the down/up controls below the canvas sweep the selected strings in
   physical order, with staggered attacks. Unselected strings stay silent, equal

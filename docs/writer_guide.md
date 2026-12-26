@@ -23,10 +23,11 @@ with a primary Harmony lane using its project's default; **+ Add track** makes
 further chord tracks for Guitar or Piano. An empty Harmony lane with no anchored
 Save/Voicing lane can change instruments while keeping its lane identity.
 
-Fretboard Harmony headers provide **Sound: Clean / Distorted**. This is the
-same device preference as Fretboard audition and applies to Harmony, Guitar
-Strum, and legacy Melody guitar playback; explicit Melody lane sounds override
-it. Changing it leaves the saved chord and its notes intact. Writer uses
+Each guitar chord track has its own **Sound**, clean or distorted, in its header;
+its rhythm and voicings play with it, and the other tracks keep theirs. A track
+that says *app default* follows **Default guitar sound** in Settings, as do
+older Melody tracks without a sound. Changing it leaves the saved chord and its
+notes intact. Writer uses
 an unframed transport, plain Bars/Repeat disclosures, and compact mixer rows
 separated by dividers while preserving the musical cells and all lane controls.
 
@@ -369,20 +370,22 @@ clicked. It now plays the whole arrangement.
   placement edge; a block longer than its melody plays once and then holds a
   silent tail. Notes and voices also stop at the section edge, and melody
   content never loops past its last note.
-- **Guitar-strum lanes** play down/up steps from a 16th-note grid against one
-  explicitly selected Harmony lane, on Guitar or on Piano, where each step is a
-  whole chord in place of the once-a-bar strike. A new strum lane is available
-  only when an unused source exists.
-  Each source can belong to only one strum lane in a section. Other lanes hide
-  that occupied source; the owning lane retains its current selection.
-  Unassigned lanes reserve no source. If its saved source becomes invalid,
-  the lane shows **Unresolved** and stays silent until repaired; a truly
-  unassigned lane shows **Unassigned** and never follows the primary Harmony
-  lane. Each pattern tile
-  previews its ordered down/up events on the tick grid. Chord tones are
-  staggered by 12 ms and gated for half a beat; delayed voices shorten at a
-  block edge so they release inside it. Each 44×44 step shows down, up, or off
-  and supports keyboard focus and Enter/Space activation.
+- **Rhythm** is how a chord track is played: strokes on a 16th-note grid, down
+  or up on Guitar, whole chords on Piano. Without one the chord sounds once per
+  bar.
+  - Open the track's **•••**, then **Rhythm**: pick one of the song's rhythms, a
+    starter (*Every beat*, *Eighths*, *Off-beat*, *Folk*) or **New rhythm**. The
+    button beside each plays a bar of it without changing the song.
+  - *This section* or *Whole song* says where the choice goes. A chord's own
+    sheet has **Rhythm** too, for its bars or the ones you choose.
+  - The strokes take the place of the once-a-bar chord and ring until the next
+    one; **Also play the chord once per bar** brings it back. Rhythms made in
+    earlier versions have it on and sound as before.
+  - The pencil edits the rhythm wherever it is used, and says in how many places;
+    **Edit a copy** changes it for this track only. Each 44×44 step supports
+    keyboard focus and Enter/Space activation.
+  - A rhythm whose chord track is gone stays visible as a track of its own,
+    silent until **Plays…** gives it one.
 - The **metronome** is unchanged and still follows the Settings toggle.
 
 **Tempo timing** — Writer uses four ticks per quarter note, so a tick lasts
@@ -407,8 +410,8 @@ it. Press play/stop from the Writer header.
    and tap in some hits.
 3. Add a **Notes** track to create or reuse a pattern. In its Piano Roll editor,
    use **Bars** to extend the canvas to the melody's bars and the rename action
-   to name it, then **Save**. Choose **Add rhythm…** in a chord track's **•••**
-   to program down/up steps.
+   to name it, then **Save**. Choose **Rhythm** in a chord track's **•••** to
+   give it a strum.
 4. Press play — chords stab, melody sustains for its note lengths, strums voice
    the anchored chords, drums groove, and the playhead sweeps.
 
@@ -419,21 +422,18 @@ it. Press play/stop from the Writer header.
 ### Play along
 
 **Play along** opens a panel under the Writer header that follows playback on
-the lane you pick, so you can play along with it — its chords, its notes or
-its beats. When the project offers more than one lane to follow, a **Lane**
-menu in the panel — and in full screen — picks which one: a Melody, Drum,
-Harmony or Guitar Strum lane, by its kind and its position among that kind's
-lanes in each section (`Lead`, `Beat`, `Harmony · Fretboard`, `Keys ·
-Piano`, `Guitar strum`…). Voicing (Save) lanes are never followed on their
-own — they already sound through their Harmony lane — and Audio lanes have
-no view. A section without the chosen position follows its first lane of
-that kind. When the project has no lane of the chosen kind at all (a MIDI
-import has no Harmony lane), the panel follows the first available kind —
-Melody, then Drum, then Harmony, then an anchored Guitar Strum — without
+the track you pick, so you can play along with it — its chords, its notes or
+its beats. When the song has more than one, a **Track** menu in the panel — and
+in full screen — picks which one: Notes, Drums, then Chords, each once, with its
+icon, its name and its sound. A chord track includes its rhythm and voicings,
+and Audio tracks have no view. A section without the track stays empty. When the
+song has no track of the chosen kind at all (a MIDI import has no chords), the
+panel follows the first available kind — Notes, then Drums, then Chords —
+without
 rewriting your choice. A **View** menu beside it picks how a Melody
 lane is drawn — **Piano**, **Fretboard** or **Piano roll**; a Drum lane has
-the fixed sequencer view, and Harmony and Guitar Strum lanes keep their
-chord view. The lane and view choices last for the session, never change
+the fixed sequencer view, and chord tracks keep their chord view, with the
+strokes of the bar under Now and Next when the track has a rhythm. The track and view choices last for the session, never change
 the project, and never change the sound: a Melody lane that sounds on piano
 still sounds on piano when viewed on the Fretboard. The button is at the end
 of the header's second row, at every size.
@@ -632,11 +632,11 @@ any note is outside that instrument's current playable range; the Piano Roll
 remains available for correcting the notes. The target controls the physical
 view and mapping, independently of the Melody lane's **Sound**. New Melody lanes
 default to Piano; choose Piano, Clean guitar, or Distorted guitar per lane. An
-older unset lane displays **Pattern sounds** and retains its per-pattern
-Piano/Fretboard sound, using the shared device guitar tone for Fretboard, until
+older unset lane keeps its per-pattern Piano/Fretboard sound, and says which it
+is, using **Default guitar sound** for Fretboard, until
 an explicit sound is chosen. The choice does not change the performance mapping,
-other lanes, or global guitar preference; it takes effect at the next transport
-start.
+other lanes, or **Default guitar sound** in Settings; it takes effect at the next
+transport start.
 
 ---
 
@@ -674,9 +674,9 @@ in either orientation.
   sections use two columns at 1100 logical pixels or wider. Chord sheets put
   common actions first and retain all advanced actions. Chord rows use 64-pixel
   filled cells and 44-pixel add slots, growing for lyrics, distinct Save names,
-  and larger text. Guitar Strum shows an explicit Source beside its title and
-  neutral placement strips with accented direction previews, keeps Unassigned
-  silent, and groups its 44-pixel 16th steps by the project's canonical beat
+  and larger text. A rhythm shows
+  neutral placement strips with accented direction previews
+  and groups its 44-pixel 16th steps by the project's canonical beat
   grid (four per quarter-note beat, two per eighth-note beat). Steps can wrap
   within their labelled group on compact screens; no group crosses a bar
   boundary. Open Writer sheets and isolated melody editors follow live theme

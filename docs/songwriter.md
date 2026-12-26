@@ -192,10 +192,10 @@ the empty tracks. A track is renamed in one section at a time.
 **In the header.** The name and `•••` open the track's sheet. The button before
 the name makes **Play along** follow the track; while nothing plays it also
 moves the start to that section. The sound opens a menu: a notes track has its
-own (**Piano**, **Clean guitar**, **Distorted guitar**, or **Pattern** on older
-tracks), a guitar chord track shows the device-wide guitar tone, shared by all
-guitars. Piano chords, drums and audio have one sound, shown as plain text. In
-a narrow window or with large text the header leaves the sound to the sheet.
+own (**Piano**, **Clean guitar** or **Distorted guitar**; one from before tracks
+had a sound says what its melodies play on), and so has a guitar chord track (see [Sound](#sound)). Piano chords,
+drums and audio have one sound, shown as plain text. In a narrow window or with
+large text the header leaves the sound to the sheet.
 Mute acts on everything the track sounds with, so chords and rhythm go silent
 together, as one Undo step; when only one of the two is muted, a line under the
 name says which one plays and the button mutes the rest first.
@@ -205,9 +205,9 @@ name says which one plays and the button mutes the rest first.
 - **Follow**, **Mute** and **Mixer** (the section's mixer);
 - how it plays: sound, repeat (notes, from ×1 to the bars of the section),
   record or import (audio, in the first free bar), instrument (while the chord
-  track is empty and has no rhythm or voicings), rhythm, and, on a lone rhythm,
-  **Plays…** to choose the chord track it takes its chords from; then
-  **Rename…**;
+  track is empty and has no rhythm or voicings), **Rhythm** with the name of the
+  one it has, and, on a lone rhythm, **Plays…** to choose the chord track it
+  takes its chords from; then **Rename…**;
 - the blocks of a notes, drums, rhythm or audio track, each opening its own
   sheet; actions on a block live there and not in the track sheet;
 - *Arrange*: move up/down among the tracks of the same kind, move to
@@ -217,13 +217,54 @@ name says which one plays and the button mutes the rest first.
 
 An action that cannot run stays in the sheet, dimmed, with the reason.
 
-**Rhythm.** **Add rhythm…** on a chord track creates its Guitar Strum
-lane, a one-bar pattern and a block over the whole section, then opens the
-editor. **Remove rhythm** goes back to one strike per bar and keeps the pattern
-in the project. On a piano track the strokes are whole chords that take the
-place of the strike (see [What a rhythm plays](#what-a-rhythm-plays)). A rhythm
-that was never assigned, or whose chord track was removed, is drawn as a track
-of its own with **Plays: None** and stays silent until assigned.
+**Rhythm.** The **Rhythm** row of a chord track, on Guitar or on Piano, opens
+the sheet that chooses it (`showRhythmSheet`): **Once per bar**, the rhythms of
+the project, the starters, **New rhythm**. A choice is applied at once, as one
+Undo step.
+
+- *This section* or *Whole song* says where it goes: every section that has the
+  track, still in one step. It starts on *This section*.
+- From a chord's sheet (**Rhythm**), or from a free bar of the rhythm, the same
+  sheet works on the bars of that chord, with *From bar* and *To bar* to change
+  them. Some bars of a rhythm that repeats cannot change on their own: the sheet
+  says so.
+- **Listen** plays one bar of a rhythm on the first chord of the track with the
+  sound of the track (`rhythmPreviewProvider`), and writes nothing. It stops
+  when the sheet closes or the song starts.
+- **Also play the chord once per bar** is `rhythmReplacesHit` turned round (see
+  [What a rhythm plays](#what-a-rhythm-plays)): off for a new rhythm, on for the
+  ones made before there was a choice.
+- The pencil opens the editor: name, **Listen**, **Clear**, length and steps.
+  *Used in N places* counts the tracks the pattern plays in, because an edit is
+  heard in all of them; **Edit a copy** gives this track a pattern of its own
+  first. On Piano a step is on or off. The length is 1, 2 or 4 bars; a pattern
+  of another length, as the ones **Move bars** used to cut, opens as it is and
+  keeps its length until another is chosen.
+
+**Once per bar** takes the rhythm off and keeps the pattern in the project. A
+rhythm that was never assigned, or whose chord track was removed, is drawn as a
+track of its own with **Plays: None** and stays silent until assigned.
+
+#### Sound
+
+A guitar chord track stores its sound in `SongLane.guitarTone`. Without one it
+follows **Default guitar sound** in Settings and says *app default*; projects
+made before tracks had a sound are all like that and sound as they did. The
+header changes the sound of that track only, and a new guitar track is born
+with the value Settings has at that moment, so changing Settings later does not
+change it. When the track is in several sections the choice opens a sheet with
+*This section* and *Whole song*. A track read from MIDI or Guitar Pro says which
+instrument it was in the file.
+
+#### Names
+
+A track without a name of its own is called by what it is, *Guitar chords*,
+*Piano melody*, *Drums*, *Audio*, with a number from the second of the
+song on. The name is computed (`songwriter_name_rules.dart`), the same in the
+header, Mixer, Play along and dialogs, and is never saved. Names that older
+versions wrote by themselves (*Harmony*, *Beat*…) are shown the same way and
+left as they are in the project. **Rename…** holds the given name only; emptying
+it goes back to the computed one.
 
 **Delete track** happens at once, with an **Undo** notice, and removes the
 track from every repeat of the section; saved ideas stay in the Library. A
@@ -256,6 +297,11 @@ with Undo.
 | `songwriter_track.dart` | `SongTrack`: which lanes make a track, its name, and the changes to the whole of it (mute, move, delete, rhythm, follow) |
 | `songwriter_lane_header.dart` | What every track shares: its frame, its header and the Play along follow button |
 | `songwriter_lane_sheet.dart` | The sheet of a track |
+| `songwriter_rhythm_sheet.dart` | The *Rhythm* sheet, for a track or some of its bars |
+| `guitar_strum_pattern_sheet.dart` | The editor of a rhythm |
+| `songwriter_strokes.dart` | The strokes of a rhythm, drawn small |
+| `songwriter_sound_sheet.dart` | The sound of a track and its names |
+| `songwriter_track_scope.dart` | *This section* / *Whole song* |
 | `songwriter_block_sheet.dart` | The sheet of a block, its placement and reuse dialogs, adding a block |
 | `songwriter_harmony_lane_row.dart` | The bars of a chord track: chord and save cells, split and preview |
 | `songwriter_block_bars.dart` | The bars of a drums or rhythm lane: block tiles and free cells |
@@ -832,8 +878,8 @@ release stays inside the clipped window.
 
 `SongLane.rhythmReplacesHit` on the strum lane says how the strokes and the
 once-a-bar hit of the chord track go together. Null is what every rhythm made
-before the field has, and what **Add rhythm…** still makes on Guitar, so those
-songs sound as they did.
+before the field has, so those songs sound as they did. A rhythm chosen in the
+*Rhythm* sheet has `true`.
 
 | `rhythmReplacesHit` | Chords on Guitar | Chords on Piano |
 |---|---|---|
@@ -865,7 +911,12 @@ several bars, what follows starts on a copy turned to that bar (*Folk from bar
 still ringing at the start of the range is cut there. Some bars of a lane that
 repeats cannot change on their own; the refusal says so. `starterRhythms` writes
 four patterns for the project's meter (*Every beat*, *Eighths*, *Off-beat*,
-*Folk*); one enters the project only when a track takes it.
+*Folk*); one enters the project only when a track takes it. With `wholeSong` each
+of these, and the sound, reaches every section of the track in one Undo step.
+
+`rhythmPreviewEvents` (`songwriter_rhythm_preview_rules.dart`) flattens a copy of
+the project with only the track, its first chord and the rhythm to hear, so
+listening uses the same rules as the song and leaves the project alone.
 
 All Writer ticks share one tempo conversion: four ticks per quarter note, or
 `60,000 / (tempo × 4)` milliseconds per tick. The time signature sets the
@@ -897,7 +948,10 @@ its primary one. A kind the song lacks falls back to Notes, Drums, then Chords.
 `playAlongLane` gives the lane to read in a section, and `playAlongTimeline` its
 chords, sub-bar segments included. The panel shows them in the
 session view of `PracticeOptions.followedView` (`PlayAlongView`, filtered by
-kind with `playAlongViewsForKind`). Melody and Drum scenes read the read-only
+kind with `playAlongViewsForKind`). For a chord track with a rhythm somewhere in
+the song (`playAlongHasRhythm`) the strokes of the current bar are drawn under
+Now and Next (`playAlongStrokesAt`), *Once per bar* where the bar has none; only
+that row listens to the tick. Melody and Drum scenes read the read-only
 per-lane timelines of `songwriter_play_along_notes_rules.dart`
 (`playAlongMelodyNotes`, `playAlongDrumHits`, equivalent to
 `flattenPlaybackEvents` for the same lane), the fretboard scene its
