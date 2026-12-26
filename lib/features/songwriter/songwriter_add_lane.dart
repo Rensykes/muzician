@@ -9,66 +9,146 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/songwriter.dart';
 import '../../models/harmony_lane_instrument.dart';
+import '../../schema/rules/songwriter_track_rules.dart';
+import '../../store/settings_store.dart';
 import '../../store/songwriter_store.dart';
 import '../../theme/studio_theme.dart';
 import '../../ui/action_sheet.dart';
+import 'songwriter_lane_sheet.dart' show guitarToneNames, melodySoundNames;
 import 'songwriter_section_lyrics.dart';
+import 'songwriter_track.dart';
 
 /// The name a section goes by where it has none of its own.
 String sectionTitle(SongSection section) =>
     (section.label?.isNotEmpty ?? false) ? section.label! : 'Section';
 
-/// Opens the choice of a new track for [section]. Every choice is one tap: the
-/// instrument of a chord or note track is picked here, not in a second step.
+/// Opens the choice of a track for [section]: first the song's tracks it does
+/// not have yet, which go on here with their sound and rhythm, then the new
+/// ones. Every choice is one tap: the instrument of a chord or note track is
+/// picked here, not in a second step.
 Future<void> showAddTrackSheet(
   BuildContext context,
   WidgetRef ref,
   SongSection section,
 ) {
   final sectionId = section.id;
+  final inThisSong = _songTrackActions(ref, sectionId);
   return showActionSheet(
     context: context,
     title: 'Add track to ${sectionTitle(section)}',
-    detail: (run) => Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _InstrumentChoice(
-          kind: 'Chords',
-          icon: Icons.layers_outlined,
-          keyPrefix: 'addHarmonyLaneSheetAction',
-          onPick: (instrument) =>
-              run(() => _addChordTrack(ref, sectionId, instrument)),
-        ),
-        _InstrumentChoice(
-          kind: 'Notes',
-          icon: Icons.music_note_outlined,
-          keyPrefix: 'addMelodyLaneSheetAction',
-          onPick: (instrument) =>
-              run(() => _addNoteTrack(ref, sectionId, instrument)),
-        ),
-      ],
-    ),
     groups: [
-      SheetActionGroup([
-        SheetAction(
-          key: const Key('addDrumLaneSheetAction'),
-          label: 'Drums',
-          icon: Icons.graphic_eq,
-          onTap: () => _addDrumTrack(ref, sectionId),
+      if (inThisSong.isNotEmpty)
+        SheetActionGroup(inThisSong, title: 'In this song'),
+      SheetActionGroup(
+        [
+          SheetAction(
+            key: const Key('addDrumLaneSheetAction'),
+            label: 'Drums',
+            icon: Icons.graphic_eq,
+            onTap: () => _addDrumTrack(ref, sectionId),
+          ),
+          SheetAction(
+            key: const Key('addAudioLaneSheetAction'),
+            label: 'Audio',
+            icon: Icons.mic,
+            value: 'record or import',
+            onTap: () => ref
+                .read(songwriterProvider.notifier)
+                .addLane(
+                  sectionId: sectionId,
+                  kind: SongLaneKind.audio,
+                  newTrack: true,
+                ),
+          ),
+        ],
+        title: inThisSong.isEmpty ? null : 'New',
+        detail: (run) => Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _InstrumentChoice(
+              kind: 'Chords',
+              icon: Icons.layers_outlined,
+              keyPrefix: 'addHarmonyLaneSheetAction',
+              onPick: (instrument) =>
+                  run(() => _addChordTrack(ref, sectionId, instrument)),
+            ),
+            _InstrumentChoice(
+              kind: 'Notes',
+              icon: Icons.music_note_outlined,
+              keyPrefix: 'addMelodyLaneSheetAction',
+              onPick: (instrument) =>
+                  run(() => _addNoteTrack(ref, sectionId, instrument)),
+            ),
+          ],
         ),
-        SheetAction(
-          key: const Key('addAudioLaneSheetAction'),
-          label: 'Audio',
-          icon: Icons.mic,
-          value: 'record or import',
-          onTap: () => ref
-              .read(songwriterProvider.notifier)
-              .addLane(sectionId: sectionId, kind: SongLaneKind.audio),
-        ),
-      ]),
+      ),
     ],
   );
+}
+
+/// One row for each track of the song that [sectionId] does not have, as it is
+/// in the nearest section that has it. Two of one name also say which section
+/// that is.
+List<SheetAction> _songTrackActions(WidgetRef ref, String sectionId) {
+  final project = ref.read(songwriterProvider);
+  final notifier = ref.read(songwriterProvider.notifier);
+  final index = project.sections.indexWhere((s) => s.id == sectionId);
+  if (index < 0) return const [];
+  final defaultInstrument =
+      notifier.projectDefaultHarmonyInstrumentForSelectedProject;
+  final guitarTone = ref.read(settingsProvider).guitarTone;
+  final missing = [
+    for (final track in songTracks(project.sections))
+      if (const [
+            SongLaneKind.harmony,
+            SongLaneKind.melody,
+            SongLaneKind.drum,
+            SongLaneKind.audio,
+          ].contains(track.kind) &&
+          laneOfTrack(project.sections[index], track.id) == null)
+        (id: track.id, from: track.nearestTo(index)),
+  ];
+  return [
+    for (final (:id, :from) in missing)
+      () {
+        final track = SongTrack(
+          section: from.section,
+          lane: from.lane,
+          defaultInstrument: defaultInstrument,
+        );
+        final rhythmId = trackRhythmPattern(from.section, from.lane)?.patternId;
+        final sharesName =
+            missing
+                .where(
+                  (other) =>
+                      laneDisplayName(other.from.section, other.from.lane) ==
+                      track.name,
+                )
+                .length >
+            1;
+        final note = [
+          if (track.kind == SongLaneKind.harmony)
+            track.isGuitarChords
+                ? guitarToneNames[guitarTone]
+                : melodySoundNames[MelodyLaneSound.piano]
+          else if (track.kind == SongLaneKind.melody)
+            melodySoundNames[from.lane.melodySound],
+          project.guitarStrumPatterns
+              .where((pattern) => pattern.id == rhythmId)
+              .firstOrNull
+              ?.name,
+          if (sharesName) sectionDisplayName(from.section, from.sectionIndex),
+        ].nonNulls.join(' · ');
+        return SheetAction(
+          key: Key('addSongTrack_$id'),
+          label: track.name,
+          icon: track.icon,
+          note: note.isEmpty ? null : note,
+          onTap: () => notifier.addSongTrack(sectionId: sectionId, trackId: id),
+        );
+      }(),
+  ];
 }
 
 /// The section as it is now, or null when it has been deleted meanwhile.
@@ -90,6 +170,7 @@ void _addChordTrack(
         sectionId: sectionId,
         kind: SongLaneKind.harmony,
         harmonyInstrument: instrument,
+        newTrack: true,
       );
 }
 
@@ -105,6 +186,7 @@ void _addNoteTrack(
     final laneId = notifier.addLane(
       sectionId: sectionId,
       kind: SongLaneKind.melody,
+      newTrack: true,
     );
     if (laneId.isEmpty) return;
     if (instrument == HarmonyLaneInstrument.fretboard) {
@@ -136,6 +218,7 @@ void _addDrumTrack(WidgetRef ref, String sectionId) {
     final laneId = notifier.addLane(
       sectionId: sectionId,
       kind: SongLaneKind.drum,
+      newTrack: true,
     );
     if (laneId.isEmpty) return;
     notifier.addDrumBlock(

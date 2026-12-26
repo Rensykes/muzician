@@ -47,7 +47,7 @@ List<_Part> _parts(GuitarProImport imported) {
   // The GP builder keeps every Melody lane in order in every section (even
   // empty ones), followed by a single merged Drum lane. Labels can repeat.
   return lanes.map((lane) {
-    final view = initialLaneView(project, lane.kind, lane.index);
+    final view = initialLaneView(project, lane.kind, lane.trackId);
     var count = 0;
     if (lane.kind == SongLaneKind.drum) {
       count = imported.report.notes.drumHitsImported;

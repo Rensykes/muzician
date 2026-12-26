@@ -157,8 +157,10 @@ MuzicianExchangeImport buildMuzicianExchangeImport(
   final sections = <SongSection>[];
   final rawSections = (document['sections'] as List)
       .cast<Map<String, dynamic>>();
+  // The file has one line of chords through all its sections.
+  final trackId = generateId();
   for (var i = 0; i < rawSections.length; i++) {
-    sections.add(_section(rawSections[i], i, config, library));
+    sections.add(_section(rawSections[i], i, config, library, trackId));
   }
 
   final notices = <String>[];
@@ -250,6 +252,7 @@ SongSection _section(
   int order,
   SongwriterConfig config,
   _LibraryBuilder library,
+  String trackId,
 ) {
   final chords = (json['chords'] as List).cast<Map<String, dynamic>>().toList()
     ..sort((a, b) => (a['startBeat'] as num).compareTo(b['startBeat'] as num));
@@ -269,11 +272,12 @@ SongSection _section(
     math.max((json['bars'] as num).ceil(), (lastEndBeats / beatsPerBar).ceil()),
   );
   final lane = SongLane(
-    id: generateId(),
+    id: order == 0 ? trackId : generateId(),
     kind: SongLaneKind.harmony,
     order: 0,
     harmonyInstrument: HarmonyLaneInstrument.fretboard,
     blocks: _blocks(chords, config, lengthBars, library),
+    trackId: trackId,
   );
   return SongSection(
     id: generateId(),

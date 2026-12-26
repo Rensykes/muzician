@@ -140,6 +140,43 @@ void main() {
     }
   });
 
+  testWidgets('content of a group sits under its title, above its rows', (
+    tester,
+  ) async {
+    var ran = false;
+    await _open(
+      tester,
+      groups: [
+        SheetActionGroup([_row('Vocals')], title: 'In this song'),
+        SheetActionGroup(
+          [_row('Drums')],
+          title: 'New',
+          detail: (run) => TextButton(
+            onPressed: () => run(() => ran = true),
+            child: const Text('Chords'),
+          ),
+        ),
+        // Content alone makes a group.
+        SheetActionGroup(const [], detail: (_) => const Text('More')),
+        SheetActionGroup([_row('Delete', destructive: true)]),
+      ],
+    );
+    const order = [
+      'In this song',
+      'Vocals',
+      'New',
+      'Chords',
+      'Drums',
+      'More',
+      'Delete',
+    ];
+    expect(_drawnOrder(tester, order.reversed.toList()), order);
+    await tester.tap(find.text('Chords'));
+    await tester.pumpAndSettle();
+    expect(ran, isTrue);
+    expect(find.text('New'), findsNothing);
+  });
+
   testWidgets('the close button runs nothing', (tester) async {
     var ran = false;
     await _open(

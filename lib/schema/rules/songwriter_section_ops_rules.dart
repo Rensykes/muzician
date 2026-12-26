@@ -1,17 +1,21 @@
-/// Moving one whole lane to another existing section, and merging a section
+/// Moving one whole track to another existing section, and merging a section
 /// with the next one. Pure counterparts of two Writer actions; both are
 /// lossless or refused with a user-facing reason — never a silent cut,
 /// rebind, or drop.
 ///
-/// Lane move (`moveLaneToExistingSection`): the lane keeps its id, blocks and
+/// Track move (`moveLaneToExistingSection`): the lane keeps its id, blocks and
 /// placements (`startBar`/`spanBars` unchanged) and is appended to the
-/// destination section. A block that would end past the destination's length
-/// refuses the move (the destination is never extended implicitly); anchor
-/// relationships never cross sections silently, so a lane whose anchor stays
-/// behind — or a Harmony lane that staying lanes anchor to — refuses too.
-/// A Guitar Strum lane with a null anchor is explicitly unassigned and
-/// travels as-is, as does a lane whose anchor id is already stale (it stays
-/// unresolved either way).
+/// destination section. A chord track moves whole: its Harmony lane with the
+/// Guitar Strum lane that plays it and the Save lanes anchored to it, a null
+/// Save anchor made explicit so that the voicings do not rebind to the
+/// destination's first chord track. A block that would end past the
+/// destination's length refuses the move (the destination is never extended
+/// implicitly), and so does moving a rhythm or a voicing lane without the
+/// chord track it belongs to. A Guitar Strum lane with a null anchor is
+/// explicitly unassigned and travels as-is, as does a lane whose anchor id is
+/// already stale (it stays unresolved either way). The track stays the same
+/// track of the song, unless the destination already has it: then it becomes a
+/// track of its own.
 ///
 /// Merge (`mergeSectionIntoNext`): the next section's bars are appended to
 /// this one (its blocks offset by this section's length, patterns, saves and
@@ -24,7 +28,11 @@
 /// Save/Guitar Strum lane's anchors must themselves fuse, or both be
 /// unassigned) — otherwise the second section's lane passes over as a
 /// distinct lane. Two Harmony lanes whose rhythms could not fuse stay distinct
-/// too, each with its own rhythm. Anything that would change meaning refuses instead:
+/// too, each with its own rhythm. Lanes of the same track of the song look for
+/// each other first, and one that cannot fuse becomes a track of its own;
+/// lanes of different tracks fuse only when neither track plays in the other
+/// section and the absorbed one plays nowhere else in the song. Anything that
+/// would change meaning refuses instead:
 /// a repeating lane or a non-1 repeat on the absorbed section (stored blocks
 /// describe one tile / one play), a block placed past its own section's end
 /// (an audio clip included: it cannot be offset without leaving its bars),
@@ -37,13 +45,25 @@
 library;
 
 import '../../models/songwriter.dart';
+import 'save_system_rules.dart' show generateId;
 import 'songwriter_rules.dart';
+import 'songwriter_track_rules.dart';
 
 SongSection? _sectionById(SongwriterProjectSnapshot project, String id) =>
     project.sections.where((s) => s.id == id).firstOrNull;
 
-/// Why [laneId] of [sourceSectionId] cannot move to [targetSectionId], as a
-/// user-facing sentence, or null when the move is allowed.
+/// [lane] with the rhythm and the voicings that belong to it, in the section's
+/// order: what moves when the track moves.
+List<SongLane> _trackLanes(SongSection section, SongLane lane) => [
+  for (final candidate in section.lanes)
+    if (candidate.id == lane.id ||
+        trackAnchor(section, candidate)?.id == lane.id)
+      candidate,
+];
+
+/// Why the track of [laneId] in [sourceSectionId] cannot move to
+/// [targetSectionId], as a user-facing sentence, or null when the move is
+/// allowed.
 String? laneMoveProblem(
   SongwriterProjectSnapshot project, {
   required String sourceSectionId,
@@ -60,63 +80,46 @@ String? laneMoveProblem(
   if (lane == null) return 'That track is no longer available.';
   String name(SongLane lane) => laneDisplayName(source, lane);
 
-  for (final block in lane.blocks) {
-    if (block.endBar > target.lengthBars) {
-      return '"${name(lane)}" has a block ending at bar '
-          '${block.endBar}, past the end of '
-          '"${target.label ?? 'the destination section'}" '
-          '(${target.lengthBars} bars). Shorten the block or lengthen '
-          'that section first.';
-    }
+  // A rhythm or a voicing lane has no chords without its chord track.
+  final anchor = trackAnchor(source, lane);
+  if (anchor != null) {
+    return lane.kind == SongLaneKind.guitarStrum
+        ? '"${name(lane)}" is the rhythm of "${name(anchor)}" in this '
+              'section, and would be left without chords.'
+        : '"${name(lane)}" plays the chords of "${name(anchor)}" in this '
+              'section. Moving it alone would rebind it to another '
+              'section\u2019s chords.';
   }
 
-  // The moving lane's own anchor must travel with it or not exist here.
-  final anchorIndex = source.lanes.indexWhere(
-    (candidate) => candidate.id == lane.anchorLaneId,
-  );
-  if (lane.kind == SongLaneKind.guitarStrum && lane.anchorLaneId != null) {
-    if (anchorIndex >= 0) {
-      return '"${name(lane)}" is the rhythm of '
-          '"${name(source.lanes[anchorIndex])}" in this section, and would be '
-          'left without chords.';
-    }
-  } else if (lane.kind == SongLaneKind.save) {
-    // A null anchor resolves to this section's primary Harmony lane; moving
-    // would silently rebind it to the destination's primary (or strand it).
-    final resolved = saveAnchorLane(source, lane);
-    if (resolved != null && resolved.id != lane.id) {
-      return '"${name(lane)}" plays the chords of '
-          '"${name(resolved)}" in this section. Moving it alone would '
-          'rebind it to another section\u2019s chords.';
-    }
-  }
-
-  // Staying lanes anchored to the moving lane would dangle behind.
-  for (final staying in source.lanes) {
-    if (staying.id == lane.id) continue;
-    if (staying.kind == SongLaneKind.guitarStrum &&
-        staying.anchorLaneId == lane.id) {
-      return '"${name(lane)}" has a rhythm that would be left without '
-          'chords. Remove the rhythm first.';
-    }
-    if (staying.kind == SongLaneKind.save &&
-        saveAnchorLane(source, staying)?.id == lane.id) {
-      return '"${name(staying)}" plays the chords of '
-          '"${name(lane)}" and would be left without them.';
+  for (final part in _trackLanes(source, lane)) {
+    final what = part.id == lane.id
+        ? '"${name(lane)}" has a block'
+        : part.kind == SongLaneKind.guitarStrum
+        ? 'The rhythm of "${name(lane)}" has a block'
+        : '"${name(lane)}" has a voicing';
+    for (final block in part.blocks) {
+      if (block.endBar > target.lengthBars) {
+        return '$what ending at bar ${block.endBar}, past the end of '
+            '"${target.label ?? 'the destination section'}" '
+            '(${target.lengthBars} bars). Shorten it or lengthen that '
+            'section first.';
+      }
     }
   }
   return null;
 }
 
-/// Returns [project] with the whole lane moved from [sourceSectionId] to the
-/// end of [targetSectionId], or null when [laneMoveProblem] refuses it. The
-/// lane keeps its id and every placement; both sections' lane orders are
-/// renumbered contiguously.
+/// Returns [project] with the whole track of [laneId] moved from
+/// [sourceSectionId] to the end of [targetSectionId], or null when
+/// [laneMoveProblem] refuses it. Its lanes keep their ids and every placement;
+/// both sections' lane orders are renumbered contiguously. [idFactory] mints
+/// the track id of a track the destination already has.
 SongwriterProjectSnapshot? moveLaneToExistingSection(
   SongwriterProjectSnapshot project, {
   required String sourceSectionId,
   required String laneId,
   required String targetSectionId,
+  String Function()? idFactory,
 }) {
   if (laneMoveProblem(
         project,
@@ -128,7 +131,21 @@ SongwriterProjectSnapshot? moveLaneToExistingSection(
     return null;
   }
   final source = _sectionById(project, sourceSectionId)!;
+  final target = _sectionById(project, targetSectionId)!;
   final lane = source.lanes.firstWhere((l) => l.id == laneId);
+  final trackId = laneTrackId(source, lane);
+  final moved = [
+    for (final part in _trackLanes(source, lane))
+      if (part.id == lane.id)
+        part.copyWith(
+          trackId: laneOfTrack(target, trackId) == null
+              ? trackId
+              : (idFactory ?? generateId)(),
+        )
+      else
+        part.copyWith(anchorLaneId: lane.id),
+  ];
+  final movedIds = {for (final part in moved) part.id};
   List<SongLane> renumbered(List<SongLane> lanes) => [
     for (var i = 0; i < lanes.length; i++) lanes[i].copyWith(order: i),
   ];
@@ -138,16 +155,11 @@ SongwriterProjectSnapshot? moveLaneToExistingSection(
         if (section.id == sourceSectionId)
           section.copyWith(
             lanes: renumbered(
-              section.lanes.where((l) => l.id != laneId).toList(),
+              section.lanes.where((l) => !movedIds.contains(l.id)).toList(),
             ),
           )
         else if (section.id == targetSectionId)
-          section.copyWith(
-            lanes: renumbered([
-              ...section.lanes,
-              lane.copyWith(order: section.lanes.length),
-            ]),
-          )
+          section.copyWith(lanes: renumbered([...section.lanes, ...moved]))
         else
           section,
     ],
@@ -251,9 +263,28 @@ bool _blocksOverlap(SongBlock a, SongBlock b) =>
   // the fusion map.
   final fusedInto = <String, SongLane>{};
   final usedFirstIds = <String>{};
+  // A rhythm or a voicing lane goes where its chord track goes, which its
+  // anchor decides below.
+  bool tracksCanFuse(SongLane other, SongLane candidate) {
+    if (trackAnchor(first, other) != null ||
+        trackAnchor(second, candidate) != null) {
+      return true;
+    }
+    final track = laneTrackId(first, other);
+    final absorbed = laneTrackId(second, candidate);
+    return track == absorbed ||
+        (laneOfTrack(second, track) == null &&
+            project.sections.every(
+              (section) =>
+                  section.id == second.id ||
+                  laneOfTrack(section, absorbed) == null,
+            ));
+  }
+
   SongLane? fuseTargetFor(SongLane candidate) {
     for (final other in first.lanes) {
       if (usedFirstIds.contains(other.id)) continue;
+      if (!tracksCanFuse(other, candidate)) continue;
       if (!_sameLaneForFusion(other, candidate)) continue;
       if (candidate.kind == SongLaneKind.harmony &&
           !_rhythmsCanFuse(first, other, second, candidate)) {
@@ -397,11 +428,15 @@ bool _blocksOverlap(SongBlock a, SongBlock b) =>
     } else if (anchorLaneId != null && fusedInto.containsKey(anchorLaneId)) {
       anchorLaneId = fusedInto[anchorLaneId]!.id;
     }
+    final sameTrackStays =
+        trackAnchor(second, lane) == null &&
+        laneOfTrack(first, laneTrackId(second, lane)) != null;
     mergedLanes.add(
       lane.copyWith(
         blocks: offsetBlocks(lane.blocks),
         anchorLaneId: anchorLaneId,
         clearAnchorLaneId: clearAnchor,
+        trackId: sameTrackStays ? generateId() : null,
       ),
     );
   }

@@ -56,7 +56,9 @@ interval are cloned into the new section — a lane with nothing there stays
 only in the source (which keeps every lane) — with one exception: a Harmony
 lane that a moved Save/Guitar Strum lane anchors to (explicitly, or as a
 Save lane's implicit primary) is cloned even when empty, so the moved lane
-keeps resolving to the same harmony instead of silently rebinding. The new
+keeps resolving to the same harmony instead of silently rebinding. A cloned
+lane stays on the track it was on (see
+[Tracks through the song](#tracks-through-the-song)). The new
 section plays once; the source keeps its repeat count and per-verse lyrics.
 A move that would cut an audio clip or a pattern-repeating lane is refused
 with the reason shown in the dialog, and a successful move is one Undo step.
@@ -70,13 +72,16 @@ audio), so a lane moves within its own kind; the new order persists in the
 saved lane `order`, and each tap is one Undo step. Reordering Harmony lanes
 can change which one is primary.
 
-**Move lane to section…** in the same menu (shown with more than one
-section) moves one whole lane — same lane id, blocks at the same bars — to
-the end of another existing section. It is refused, with the reason in the
-dialog, when a block would end past the destination's length (the
-destination is never lengthened implicitly), when the lane's anchor stays
-behind in the source, or when staying lanes anchor to the moving lane; an
-explicitly unassigned Guitar Strum lane travels as-is. One Undo step.
+**Move to section…** in a track's sheet (shown with more than one section)
+moves the whole track — same lane ids, blocks at the same bars — to the end of
+another existing section. A chord track takes its rhythm and its voicings along,
+still anchored to it. It stays the same track of the song, unless the
+destination already has that track: then it becomes one of its own. The move is
+refused, with the reason in the dialog, when a block of the track, of its rhythm
+or of its voicings would end past the destination's length (the destination is
+never lengthened implicitly). A rhythm or a voicing lane does not move without
+its chord track; an explicitly unassigned Guitar Strum lane travels as-is. One
+Undo step.
 
 **Merge with next section…** in the same menu appends the next section's
 bars to this one and removes it: the second section's blocks are offset by
@@ -90,7 +95,10 @@ treats the hit the same way, same volume/pan/mute, and anchors that fuse into
 each other or are both unassigned — with the second lane's blocks offset into
 it; otherwise the second lane passes over as a distinct lane, its anchor
 remapped when its Harmony lane fused. Two chord tracks whose rhythms could not
-fuse stay two tracks, each with its own rhythm. Merging refuses,
+fuse stay two tracks, each with its own rhythm. Lanes of the same track of the
+song look for each other first, and one that cannot fuse becomes a track of its
+own; lanes of different tracks fuse only when neither track is in the other
+section and the second one is nowhere else in the song. Merging refuses,
 with the reason in the dialog: an absorbed section whose repeat is not 1,
 a repeating (tiling) lane in either section, a block placed past its own
 section's end, an anchor-less Save lane that would silently gain or lose
@@ -147,6 +155,40 @@ button with the kind's icon, name, sound, mute, and `•••`.
 Chord tracks come first, then voicings whose chord track is gone, notes, drums,
 lone rhythms and audio.
 
+#### Tracks through the song
+
+Each section owns its lanes. `SongLane.trackId` says which lanes of different
+sections are one track of the song, so that a track can be followed, moved and
+brought into another section by what it is and not by its position. The rhythm
+and the voicings of a chord track have no `trackId`: they are part of the track
+of their Harmony lane. At most one lane of a section plays a given track.
+
+`assignTrackIds` (`songwriter_track_rules.dart`) places every lane that has
+none, when a project is read (draft, version, start of the app, import) and
+after every edit: section by section, the nth lane with a kind, Harmony
+instrument and name is the nth track of the song with them, and the track takes
+the id of its first lane, so every read of an older project gives the same
+tracks. Names that older versions wrote themselves (*Harmony*, *Beat*,
+*Sample*, *Melody*) count as no name; `Harmony 2` counts as one. Nothing else in
+the project changes. An older app ignores the field and drops it when it saves;
+the next read finds the tracks again.
+
+| Edit | The track |
+|---|---|
+| **New** in **Add track**, **Duplicate**, a muted melody variation | A new one |
+| **In this song** in **Add track** | The chosen one |
+| A new section, a lane that **Add to Writer** or a first chord creates | The song's track of that kind, instrument and name that the section lacks, else a new one |
+| **Move bars**, **Move to section**, **Merge** | Kept, with the exceptions described with each action |
+| MIDI and Guitar Pro import | One per track of the file |
+| `muzician-exchange` import | One for the chords |
+
+**Add track** opens with **In this song**: the tracks the section does not have,
+with their sound and rhythm. Choosing one adds it with the name, instrument,
+sound, volume and pan it has in the nearest section that has it (of two as near,
+the one before). A chord track also gets that section's rhythm, over all the
+bars. Chords, notes, hits and clips are not copied. One Undo step. **New** holds
+the empty tracks. A track is renamed in one section at a time.
+
 **In the header.** The name and `•••` open the track's sheet. The button before
 the name makes **Play along** follow the track; while nothing plays it also
 moves the start to that section. The sound opens a menu: a notes track has its
@@ -169,7 +211,8 @@ name says which one plays and the button mutes the rest first.
 - the blocks of a notes, drums, rhythm or audio track, each opening its own
   sheet; actions on a block live there and not in the track sheet;
 - *Arrange*: move up/down among the tracks of the same kind, move to
-  another section, duplicate (a chord track with its sound and its rhythm);
+  another section, duplicate (a chord track with its sound), both with its
+  rhythm and its voicings;
 - **Delete track**.
 
 An action that cannot run stays in the sheet, dimmed, with the reason.
@@ -208,7 +251,7 @@ with Undo.
 | `songwriter_menu.dart` | The Writer menu |
 | `songwriter_section_heading.dart` | A section's name, length, repeats, **Mixer** and menu |
 | `songwriter_section_instance.dart` | One pass of a section: its ruler, its tracks in order, voicings whose chord track is gone |
-| `songwriter_add_lane.dart` | The foot of a section (`SectionFooter`), the lane choices and what each one creates |
+| `songwriter_add_lane.dart` | The foot of a section (`SectionFooter`), the tracks **Add track** offers and what each one creates |
 | `songwriter_section_lyrics.dart` | A verse's free text and a bar's verse lyric |
 | `songwriter_track.dart` | `SongTrack`: which lanes make a track, its name, and the changes to the whole of it (mute, move, delete, rhythm, follow) |
 | `songwriter_lane_header.dart` | What every track shares: its frame, its header and the Play along follow button |
@@ -231,10 +274,10 @@ the shared sheet for the actions of any object; its rules are in `DESIGN.md`
 
 | Type | Description |
 |---|---|
-| `SongwriterProjectSnapshot` | `InstrumentSnapshot` subtype (`type: 'songwriter'`) — `config`, ordered `sections`, Writer-specific per-pattern performance state, and the strum-anchor migration marker. |
+| `SongwriterProjectSnapshot` | `InstrumentSnapshot` subtype (`type: 'songwriter'`) — `config`, ordered `sections`, Writer-specific per-pattern performance state, the strum-anchor migration marker, and `laneTrackVersion` (0 when the lanes were saved before they had tracks). |
 | `SongwriterConfig` | `tempo`, `beatsPerBar`, `beatUnit`, optional `keyRoot` (pitch class) + `keyScaleName`. |
 | `SongSection` | `id`, optional `label`, `lengthBars`, `order`, `repeat`, `lanes`. |
-| `SongLane` | `id`, `kind` (`harmony`, `save`, `drum`, `melody`, `guitarStrum`, or `audio`), optional `label`, `order`, `repeat`, `blocks`; Harmony lanes carry a fixed Piano or Fretboard identity, optionally with a `guitarTone` of their own; a strum lane stores its selected Harmony source and, in `rhythmReplacesHit`, whether its strokes take the place of the hit; a Melody lane may carry an explicit `melodySound` and, when imported, the file's General MIDI program (`sourceProgram`). These three keys are left out of the JSON when unset, and an unknown value reads as unset. |
+| `SongLane` | `id`, `kind` (`harmony`, `save`, `drum`, `melody`, `guitarStrum`, or `audio`), optional `label`, `order`, `repeat`, `blocks`; Harmony lanes carry a fixed Piano or Fretboard identity, optionally with a `guitarTone` of their own; a strum lane stores its selected Harmony source and, in `rhythmReplacesHit`, whether its strokes take the place of the hit; a Melody lane may carry an explicit `melodySound` and, when imported, the file's General MIDI program (`sourceProgram`); `trackId` names the [track of the song](#tracks-through-the-song) the lane plays. These four keys are left out of the JSON when unset, and an unknown value reads as unset. |
 | `SongBlock` | `id`, `startBar`, `spanBars` (+ `endBar` getter), canonical `saveId`, and local lyrics/placement; pattern lanes reference their pattern id; legacy content fields and `embedded` snapshot are fallback data. Harmony extras include `chordSymbol`, `chordQuality`, `chordRootPc`, `chordNotes`, and `romanNumeral`. |
 | `NotePattern` / `GuitarStrumPattern` | Melody name and `lengthTicks` (normalized to whole bars on a melody save; legacy stored lengths may stay non-bar-aligned until then), pitches, local ticks, durations, and optional millisecond onset offsets; strum direction events on a 16th-note grid. Writer melody performance state is stored alongside the pattern. |
 | `WriterMelodyPerformance` | Per-pattern Piano or Fretboard target; Piano uses each note's MIDI key, while Fretboard positions map note IDs to playable strings and physical frets. |
@@ -652,6 +695,17 @@ preserve their bass note when displayed in either spelling.
 | `laneNaturalLength(lane)` | Lane pattern length = max `block.endBar` (0 if empty). |
 | `tileLaneBlocks(lane, sectionLengthBars)` | Expands a lane's blocks, tiling the pattern `lane.repeat` times from bar 0, clipped to the section length (a placement starting at/after the section end is dropped; a block spanning past the end is kept). |
 
+Which lanes are one track of the song is in `songwriter_track_rules.dart` (see
+[Tracks through the song](#tracks-through-the-song)):
+
+| Function | Purpose |
+|---|---|
+| `assignTrackIds(project, projectDefault)` | Gives a track to the lanes that have none; returns the same project when there are none. |
+| `trackAnchor(section, lane)` | The Harmony lane a rhythm or a voicing lane is part of, or `null` for a lane that is a track of its own. |
+| `laneTrackId(section, lane)` / `laneOfTrack(section, trackId)` | The track of a lane, and the lane of a track. |
+| `songTracks(sections)` | The tracks of the song in the order they first appear, each with the sections it is in and the nearest one to a given section. |
+| `trackContinuation(section, lane)` / `trackRhythmPattern(section, lane)` | The empty lane that goes on with a track in another section, and the pattern its rhythm plays. |
+
 ### Repeat semantics
 
 Playback flattening expands **section** repeats (whole section loops N×) and **lane**
@@ -831,14 +885,17 @@ metronome on the transport clock before the first tick and publishes
 each section-pass end (`practiceLoopJumps`) and moves the tick, the event cursor
 and the clip cursor back to the pass start. **Mute chords** flattens
 `withChordLanesMuted(project)`, a copy; the stored lanes keep their mute.
-`playAlongTimeline` lists the chords of the Harmony lane each section follows
-(`playAlongLane`: the lane at `PracticeOptions.followedLaneIndex` among its
-Harmony lanes, else its primary one; `playAlongLaneOptions` names the choices),
-sub-bar
-segments included, for the panel. The panel follows any lane kind
-(`playAlongFollowOptions`: Melody, Drum, Harmony and anchored Guitar Strum,
-never Save alone or Audio; `effectivePlayAlongKind` falls back Melody, Drum,
-Harmony, Strum when the stored kind is absent from the project) in the
+The panel follows one track of the song. `playAlongFollowOptions` lists the
+choices, each track once: Notes, Drums, then Chords, a chord track with its
+rhythm and voicings as one entry; never Audio, or a rhythm or voicings without
+chords. `PracticeOptions.followedTrackId` holds the choice and
+`playAlongFollowed` resolves it (`playAlongFollowedProvider`): a section without
+that track stays empty and never shows another one. Until a track is chosen, or
+when the song no longer has it, the stored kind and place count: a Notes or
+Drums track of the song, or, for chords, each section's lane at that place, else
+its primary one. A kind the song lacks falls back to Notes, Drums, then Chords.
+`playAlongLane` gives the lane to read in a section, and `playAlongTimeline` its
+chords, sub-bar segments included. The panel shows them in the
 session view of `PracticeOptions.followedView` (`PlayAlongView`, filtered by
 kind with `playAlongViewsForKind`). Melody and Drum scenes read the read-only
 per-lane timelines of `songwriter_play_along_notes_rules.dart`
@@ -987,7 +1044,8 @@ Provider: `songwriterProvider` (`NotifierProvider<SongwriterNotifier, Songwriter
 | `setTempo(tempo)` / `setMeter(beatsPerBar, beatUnit)` | Set the Writer's value, then the selected project's `ProjectConfig`; local without a real project. A new meter refits split bars and clears undo history. |
 | `setKey(root, scaleName)` | The Writer's own key, without a real project; recomputes harmony-lane Roman numerals. A project's key changes through its confirmation dialog. |
 | `setProjectName(name)` | Renames the Writer project and its folder; a name the folder refuses changes neither. |
-| `addSection` / `addLane` / `addSaveBlock` / `addHarmonyBlock` / `removeBlock` | CRUD; block adds that overlap are ignored. |
+| `addSection` / `addLane` / `addSaveBlock` / `addHarmonyBlock` / `removeBlock` | CRUD; block adds that overlap are ignored. `addLane(newTrack: true)` starts a track of its own; otherwise the lane goes on with the song's track of its kind and name. |
+| `addSongTrack(sectionId, trackId)` | Gives a section a track of the song it does not have, with its sound and rhythm; one Undo step. |
 | `addMelodyPattern` / `addGuitarStrumPattern`, their block adders and update methods | Create and edit named melody patterns and strum patterns. Melody `lengthTicks` is normalized to whole bars on save; placement validation uses the last-note bar for normalized melodies and the rounded-up stored length for legacy non-bar-aligned patterns until their next save. |
 | `setBlockPlacement(...)` | Move or resize while preserving pattern content; Melody validation also protects expanded repeat occupancy and existing repeat origins. |
 | `assignRhythm(...)` / `removeRhythm(...)` / `setRhythmReplacesHit(...)` / `copyRhythmPattern(...)` | Change the rhythm of a chord track in a section or in some bars, one Undo step each; `lastRhythmError` says why one refused. |

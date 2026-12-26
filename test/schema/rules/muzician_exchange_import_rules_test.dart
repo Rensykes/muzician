@@ -85,6 +85,10 @@ void main() {
       ).project;
 
       expect(project.name, 'FACGCE riff – sviluppo in quattro sezioni');
+      expect(
+        {for (final section in project.sections) section.lanes.single.trackId},
+        {project.sections.first.lanes.single.id},
+      );
       expect(project.config.tempo, 86);
       expect(project.config.beatsPerBar, 4);
       expect(project.config.beatUnit, 4);

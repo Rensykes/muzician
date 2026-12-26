@@ -285,17 +285,19 @@ SongSection makeSection({
   required int lengthBars,
   required int order,
   HarmonyLaneInstrument harmonyInstrument = HarmonyLaneInstrument.fretboard,
+  SongLane? chords,
 }) => SongSection(
   id: id ?? generateId(),
   label: label,
   lengthBars: lengthBars,
   order: order,
   lanes: [
-    makeLane(
-      kind: SongLaneKind.harmony,
-      order: 0,
-      harmonyInstrument: harmonyInstrument,
-    ),
+    chords ??
+        makeLane(
+          kind: SongLaneKind.harmony,
+          order: 0,
+          harmonyInstrument: harmonyInstrument,
+        ),
   ],
 );
 

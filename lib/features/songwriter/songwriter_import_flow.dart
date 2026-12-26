@@ -348,7 +348,11 @@ Future<bool> _importGuitarPro(
   }
   ref.read(songwriterStartTickProvider.notifier).setTick(choice.startTick);
   ref.read(songwriterPracticeProvider.notifier)
-    ..setFollowedLane(choice.lane.kind, choice.lane.index)
+    ..setFollowedLane(
+      choice.lane.kind,
+      choice.lane.index,
+      trackId: choice.lane.trackId,
+    )
     ..setFollowedView(choice.view);
   if (choice.practice != ref.read(songwriterPracticeProvider).open) {
     await togglePlayAlongOpen(context, ref);

@@ -141,8 +141,13 @@ void main() {
       expect(project.sections[0].lanes.map((l) => l.id), ['h1', 'm1']);
     });
 
-    test('refuses crossing anchors in both directions', () {
-      final project = _project([
+    group('a chord track', () {
+      SongwriterProjectSnapshot chordTrack({
+        int targetBars = 4,
+        int rhythmBars = 4,
+        String? voicingAnchor = 'h1',
+        List<SongLane> target = const [],
+      }) => _project([
         _section(
           'a',
           0,
@@ -151,55 +156,136 @@ void main() {
               id: 'h1',
               kind: SongLaneKind.harmony,
               order: 0,
+              trackId: 'gtr',
               harmonyInstrument: HarmonyLaneInstrument.fretboard,
+              blocks: [SongBlock(id: 'bh', startBar: 1, spanBars: 2)],
             ),
+            SongLane(id: 'm1', kind: SongLaneKind.melody, order: 1),
             SongLane(
               id: 'sv1',
               kind: SongLaneKind.save,
-              order: 1,
-              anchorLaneId: 'h1',
-              blocks: [SongBlock(id: 'bsv', startBar: 0, spanBars: 1)],
+              order: 2,
+              anchorLaneId: voicingAnchor,
+              blocks: [SongBlock(id: 'bsv', startBar: 1, spanBars: 1)],
             ),
             SongLane(
               id: 'st1',
               kind: SongLaneKind.guitarStrum,
-              order: 2,
+              order: 3,
               anchorLaneId: 'h1',
+              rhythmReplacesHit: true,
+              blocks: [
+                SongBlock(
+                  id: 'bst',
+                  startBar: 0,
+                  spanBars: rhythmBars,
+                  patternId: 'folk',
+                ),
+              ],
             ),
           ],
         ),
-        _section('b', 1, lanes: const []),
+        _section('b', 1, length: targetBars, lanes: target),
       ]);
-      // The anchored Save lane cannot leave its Harmony lane behind…
-      expect(
-        laneMoveProblem(
-          project,
-          sourceSectionId: 'a',
-          laneId: 'sv1',
-          targetSectionId: 'b',
-        ),
-        contains('chords'),
-      );
-      // …and the Harmony lane cannot leave its anchored lanes behind (the
-      // Save lane is named first, in lane order).
-      expect(
-        laneMoveProblem(
-          project,
-          sourceSectionId: 'a',
-          laneId: 'h1',
-          targetSectionId: 'b',
-        ),
-        contains('chords'),
-      );
-      expect(
-        laneMoveProblem(
-          project,
-          sourceSectionId: 'a',
-          laneId: 'st1',
-          targetSectionId: 'b',
-        ),
-        contains('without chords'),
-      );
+      SongwriterProjectSnapshot? move(SongwriterProjectSnapshot project) =>
+          moveLaneToExistingSection(
+            project,
+            sourceSectionId: 'a',
+            laneId: 'h1',
+            targetSectionId: 'b',
+            idFactory: () => 'fresh',
+          );
+      String? problem(SongwriterProjectSnapshot project, String laneId) =>
+          laneMoveProblem(
+            project,
+            sourceSectionId: 'a',
+            laneId: laneId,
+            targetSectionId: 'b',
+          );
+
+      test('moves with its rhythm and its voicings', () {
+        final before = chordTrack(
+          target: [
+            SongLane(
+              id: 'other',
+              kind: SongLaneKind.harmony,
+              order: 0,
+              trackId: 'keys',
+            ),
+          ],
+        );
+        final after = move(before)!;
+        final [source, target] = after.sections;
+        expect(source.lanes.map((l) => (l.id, l.order)), [('m1', 0)]);
+        expect(target.lanes.map((l) => (l.id, l.order)), [
+          ('other', 0),
+          ('h1', 1),
+          ('sv1', 2),
+          ('st1', 3),
+        ]);
+        final [_, chords, voicing, rhythm] = target.lanes;
+        expect(chords.trackId, 'gtr');
+        expect((voicing.anchorLaneId, rhythm.anchorLaneId), ('h1', 'h1'));
+        expect(rhythm.rhythmReplacesHit, isTrue);
+        for (final id in ['h1', 'sv1', 'st1']) {
+          expect(
+            target.lanes.singleWhere((l) => l.id == id).blocks,
+            before.sections.first.lanes.singleWhere((l) => l.id == id).blocks,
+          );
+        }
+      });
+
+      test('an old voicing lane without an anchor stays on its chords', () {
+        final after = move(
+          chordTrack(
+            voicingAnchor: null,
+            target: [SongLane(id: 'x', kind: SongLaneKind.harmony, order: 0)],
+          ),
+        )!;
+        expect(
+          after.sections.last.lanes
+              .singleWhere((l) => l.id == 'sv1')
+              .anchorLaneId,
+          'h1',
+        );
+      });
+
+      test('is a new track where the section already has that one', () {
+        final after = move(
+          chordTrack(
+            target: [
+              SongLane(
+                id: 'h2',
+                kind: SongLaneKind.harmony,
+                order: 0,
+                trackId: 'gtr',
+              ),
+            ],
+          ),
+        )!;
+        expect(
+          after.sections.last.lanes
+              .where((l) => l.kind == SongLaneKind.harmony)
+              .map((l) => (l.id, l.trackId)),
+          [('h2', 'gtr'), ('h1', 'fresh')],
+        );
+      });
+
+      test('says which part does not fit', () {
+        final short = chordTrack(targetBars: 3);
+        expect(problem(short, 'h1'), startsWith('The rhythm of "Chords"'));
+        expect(problem(short, 'h1'), contains('bar 4'));
+        expect(move(short), isNull);
+        expect(
+          problem(chordTrack(targetBars: 1, rhythmBars: 1), 'h1'),
+          startsWith('"Chords" has a block'),
+        );
+      });
+
+      test('its rhythm and voicings do not move without it', () {
+        expect(problem(chordTrack(), 'sv1'), contains('chords'));
+        expect(problem(chordTrack(), 'st1'), contains('without chords'));
+      });
     });
 
     test('an unassigned Guitar Strum lane travels as-is', () {
@@ -572,6 +658,64 @@ void main() {
           contains('rhythm for the same chord track'),
         );
         expect(mergeSectionIntoNext(project, 'a'), isNull);
+      });
+    });
+
+    group('tracks of the song', () {
+      SongLane notes(String id, String trackId, {String? label}) => SongLane(
+        id: id,
+        kind: SongLaneKind.melody,
+        order: 0,
+        label: label,
+        trackId: trackId,
+      );
+      List<(String, String?)> merge(
+        List<SongLane> first,
+        List<SongLane> second, [
+        List<SongLane> third = const [],
+      ]) => [
+        for (final lane in mergeSectionIntoNext(
+          _project([
+            _section('a', 0, lanes: first),
+            _section('b', 1, lanes: second),
+            _section('c', 2, lanes: third),
+          ]),
+          'a',
+        )!.sections.first.lanes)
+          (lane.id, lane.trackId),
+      ];
+
+      test('each lane finds its own track, whatever the order', () {
+        expect(
+          merge(
+            [notes('a1', 'one'), notes('a2', 'two')],
+            [notes('b2', 'two'), notes('b1', 'one')],
+          ),
+          [('a1', 'one'), ('a2', 'two')],
+        );
+      });
+
+      test('two tracks do not become one while either plays elsewhere', () {
+        // `two` goes on in the third section.
+        expect(
+          merge([notes('a1', 'one')], [notes('b2', 'two')], [
+            notes('c2', 'two'),
+          ]),
+          [('a1', 'one'), ('b2', 'two')],
+        );
+        expect(merge([notes('a1', 'one')], [notes('b2', 'two')]), [
+          ('a1', 'one'),
+        ]);
+      });
+
+      test('a lane that cannot join its track gets one of its own', () {
+        final merged = merge(
+          [notes('a1', 'one', label: 'Lead')],
+          [notes('b1', 'one', label: 'Solo')],
+        );
+        expect(merged.map((lane) => lane.$1), ['a1', 'b1']);
+        expect(merged.first.$2, 'one');
+        expect(merged.last.$2, isNot(anyOf('one', isNull)));
       });
     });
 

@@ -477,6 +477,9 @@ WriterNoteTracksImport buildWriterProjectFromNoteTracks({
   final melodyPatterns = <NotePattern>[];
   final melodyPerformances = <String, WriterMelodyPerformance>{};
   var fretboardNotes = 0;
+  // A track of the file is one track of the song, named after its first lane.
+  final melodyTrackIds = [for (final _ in melodyTracks) generateId()];
+  final drumTrackId = generateId();
 
   for (var s = 0; s < plan.length; s++) {
     final part = plan[s];
@@ -485,7 +488,7 @@ WriterNoteTracksImport buildWriterProjectFromNoteTracks({
     final label = _sectionLabel(part, plan.length, s, singleSectionLabel);
     final lanes = <SongLane>[];
 
-    for (final track in melodyTracks) {
+    for (final (index, track) in melodyTracks.indexed) {
       final notes = <NotePatternNote>[];
       final positions = <String, FretboardNotePosition>{};
       for (final note in track.notes) {
@@ -527,7 +530,7 @@ WriterNoteTracksImport buildWriterProjectFromNoteTracks({
       }
       lanes.add(
         SongLane(
-          id: generateId(),
+          id: s == 0 ? melodyTrackIds[index] : generateId(),
           kind: SongLaneKind.melody,
           order: lanes.length,
           label: track.label,
@@ -536,6 +539,7 @@ WriterNoteTracksImport buildWriterProjectFromNoteTracks({
           pan: track.pan,
           melodySound: writerSoundForGmProgram(track.program),
           sourceProgram: track.program,
+          trackId: melodyTrackIds[index],
         ),
       );
     }
@@ -578,11 +582,12 @@ WriterNoteTracksImport buildWriterProjectFromNoteTracks({
       }
       lanes.add(
         SongLane(
-          id: generateId(),
+          id: s == 0 ? drumTrackId : generateId(),
           kind: SongLaneKind.drum,
           order: lanes.length,
           label: 'Drums',
           blocks: blocks,
+          trackId: drumTrackId,
         ),
       );
     }

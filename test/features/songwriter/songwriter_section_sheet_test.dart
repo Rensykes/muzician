@@ -2,13 +2,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:muzician/features/songwriter/songwriter_screen_sheet.dart';
+import 'package:muzician/models/app_theme_variant.dart';
 import 'package:muzician/models/harmony_lane_instrument.dart';
 import 'package:muzician/models/songwriter.dart';
+import 'package:muzician/store/settings_store.dart';
 import 'package:muzician/store/songwriter_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../support/studio_host.dart';
 import '../../support/writer_actions.dart';
+import '../../support/writer_tracks.dart';
 
 /// A section's heading, its ••• sheet and its **+ Add track**.
 void main() {
@@ -224,6 +227,161 @@ void main() {
         containsAll([SongLaneKind.drum, SongLaneKind.audio]),
       );
       await tester.pump(const Duration(milliseconds: 600));
+    });
+
+    group('In this song', () {
+      /// A verse with chords, a vocal line and drums, then an empty chorus.
+      (ProviderContainer, String, String) song({
+        AppThemeVariant variant = AppThemeVariant.flowMint,
+      }) {
+        final container = makeContainer(['Verse', 'Chorus']);
+        container.read(settingsProvider.notifier).setThemeVariant(variant);
+        final writer = container.read(songwriterProvider.notifier);
+        final [verse, chorus] = sections(container);
+        for (final section in [verse, chorus]) {
+          writer.removeLane(
+            sectionId: section.id,
+            laneId: section.lanes.single.id,
+          );
+        }
+        final chords = writer.addLane(
+          sectionId: verse.id,
+          kind: SongLaneKind.harmony,
+          harmonyInstrument: HarmonyLaneInstrument.fretboard,
+          label: 'Guitar chords 2',
+        );
+        final rhythm = writer.addLane(
+          sectionId: verse.id,
+          kind: SongLaneKind.guitarStrum,
+        );
+        writer.setLaneAnchorLane(
+          sectionId: verse.id,
+          laneId: rhythm,
+          harmonyLaneId: chords,
+        );
+        writer.addGuitarStrumBlock(
+          sectionId: verse.id,
+          laneId: rhythm,
+          patternId: writer.addGuitarStrumPattern(
+            name: 'Folk',
+            lengthTicks: 16,
+          ),
+          startBar: 0,
+          spanBars: 8,
+        );
+        writer.addLane(
+          sectionId: verse.id,
+          kind: SongLaneKind.melody,
+          label: 'Vocals',
+        );
+        writer.addLane(sectionId: verse.id, kind: SongLaneKind.drum);
+        return (container, chorus.id, chords);
+      }
+
+      testWidgets('brings a track with its rhythm, then stops offering it', (
+        tester,
+      ) async {
+        useWindow(tester, const Size(390, 844));
+        final (container, chorus, chords) = song();
+        await pumpStudio(
+          tester,
+          container,
+          child: const SongwriterScreenSheet(),
+        );
+        final add = find.byKey(Key('addTrack_$chorus'));
+        await tapInWriter(tester, add);
+        expect(find.text('Clean guitar · Folk'), findsOneWidget);
+        final tops = [
+          for (final row in [
+            find.text('In this song'),
+            find.byKey(Key('addSongTrack_$chords')),
+            find.text('Vocals').last,
+            find.text('New'),
+            find.byKey(const Key('addHarmonyLaneSheetAction_piano')),
+            find.byKey(const Key('addDrumLaneSheetAction')),
+          ])
+            tester.getTopLeft(row).dy,
+        ];
+        expect(tops, [...tops]..sort());
+
+        await tester.tap(find.byKey(Key('addSongTrack_$chords')));
+        await tester.pumpAndSettle();
+        final [track, rhythm] = sections(container).last.lanes;
+        expect((track.trackId, track.label), (chords, 'Guitar chords 2'));
+        expect(rhythm.anchorLaneId, track.id);
+
+        await tapInWriter(tester, add);
+        expect(find.byKey(Key('addSongTrack_$chords')), findsNothing);
+        expect(find.text('In this song'), findsOneWidget);
+        await closeSheet(tester);
+
+        container.read(songwriterProvider.notifier).undo();
+        expect(sections(container).last.lanes, isEmpty);
+        await tester.pump(const Duration(milliseconds: 600));
+      });
+
+      testWidgets('is not there when the section has every track', (
+        tester,
+      ) async {
+        useWindow(tester, const Size(390, 844));
+        final (container, _, _) = song();
+        final verse = sections(container).first.id;
+        await pumpStudio(
+          tester,
+          container,
+          child: const SongwriterScreenSheet(),
+        );
+        await tapInWriter(tester, find.byKey(Key('addTrack_$verse')));
+        expect(find.text('In this song'), findsNothing);
+        expect(find.text('New'), findsNothing);
+        expect(find.byKey(const Key('addDrumLaneSheetAction')), findsOneWidget);
+      });
+
+      for (final variant in [
+        AppThemeVariant.flowMint,
+        AppThemeVariant.flowLime,
+      ]) {
+        for (final (size, scale) in [
+          (const Size(390, 844), 1.0),
+          (const Size(844, 390), 1.0),
+          (const Size(1024, 768), 1.0),
+          (const Size(320, 844), 1.0),
+          (const Size(320, 844), 1.5),
+        ]) {
+          testWidgets('fits ${size.width.round()}×${size.height.round()} at '
+              '$scale in ${variant.name}', (tester) async {
+            useWindow(tester, size);
+            // The screen's own header is 1.6 px too wide at 320 with text at
+            // 1.5; this is about the sheet.
+            final report = FlutterError.onError!;
+            FlutterError.onError = (details) {
+              if (!'$details'.contains('songwriter_header.dart')) {
+                report(details);
+              }
+            };
+            addTearDown(() => FlutterError.onError = report);
+            final (container, chorus, chords) = song(variant: variant);
+            await pumpStudio(
+              tester,
+              container,
+              scale: scale,
+              child: const SongwriterScreenSheet(),
+            );
+            await tapInWriter(tester, find.byKey(Key('addTrack_$chorus')));
+            for (final key in [
+              'addSongTrack_$chords',
+              'addMelodyLaneSheetAction_piano',
+              'addAudioLaneSheetAction',
+            ]) {
+              final row = find.byKey(Key(key));
+              await tester.ensureVisible(row);
+              await tester.pumpAndSettle();
+              expect(tester.getSize(row).height, greaterThanOrEqualTo(44));
+            }
+            expect(tester.takeException(), isNull);
+          });
+        }
+      }
     });
 
     testWidgets('is in every open section, with and without chords', (

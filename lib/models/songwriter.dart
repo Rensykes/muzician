@@ -29,6 +29,10 @@ GuitarTone? _guitarToneFromName(Object? raw) {
 /// anchors. Missing versions in old snapshots are treated as version zero.
 const strumAnchorMigrationCurrentVersion = 1;
 
+/// Version of the assignment that tells which lanes are the same track of the
+/// song. Missing versions are treated as version zero.
+const laneTrackCurrentVersion = 1;
+
 SongLaneKind _laneKindFromName(String? raw) {
   for (final v in SongLaneKind.values) {
     if (v.name == raw) return v;
@@ -551,6 +555,13 @@ class SongLane {
   /// file, whatever sound plays it here.
   final int? sourceProgram;
 
+  /// The track of the song this lane is one section's part of: lanes of
+  /// different sections with the same id are the same track. Null until the
+  /// lane is placed, when [id] stands for it. The rhythm and the voicings of a
+  /// chord track have none: they follow their Harmony lane. See
+  /// `songwriter_track_rules.dart`.
+  final String? trackId;
+
   const SongLane({
     required this.id,
     required this.kind,
@@ -567,6 +578,7 @@ class SongLane {
     this.guitarTone,
     this.rhythmReplacesHit,
     this.sourceProgram,
+    this.trackId,
   });
 
   SongLane copyWith({
@@ -585,6 +597,7 @@ class SongLane {
     GuitarTone? guitarTone,
     bool? rhythmReplacesHit,
     int? sourceProgram,
+    String? trackId,
     bool clearLabel = false,
     bool clearAnchorLaneId = false,
     bool clearHarmonyInstrument = false,
@@ -609,6 +622,7 @@ class SongLane {
     guitarTone: clearGuitarTone ? null : (guitarTone ?? this.guitarTone),
     rhythmReplacesHit: rhythmReplacesHit ?? this.rhythmReplacesHit,
     sourceProgram: sourceProgram ?? this.sourceProgram,
+    trackId: trackId ?? this.trackId,
   );
 
   Map<String, dynamic> toJson() => {
@@ -627,6 +641,7 @@ class SongLane {
     'guitarTone': ?guitarTone?.name,
     'rhythmReplacesHit': ?rhythmReplacesHit,
     'sourceProgram': ?sourceProgram,
+    'trackId': ?trackId,
   };
 
   factory SongLane.fromJson(Map<String, dynamic> json) => SongLane(
@@ -655,6 +670,10 @@ class SongLane {
     },
     sourceProgram: switch (json['sourceProgram']) {
       final int program when program >= 0 && program <= 127 => program,
+      _ => null,
+    },
+    trackId: switch (json['trackId']) {
+      final String id when id.isNotEmpty => id,
       _ => null,
     },
   );
@@ -849,6 +868,11 @@ class SongwriterProjectSnapshot extends InstrumentSnapshot {
   final List<AudioClip> audioClips;
   final int strumAnchorMigrationVersion;
 
+  /// Below [laneTrackCurrentVersion] the lanes do not say which track they are:
+  /// the project comes from before [SongLane.trackId], or from a version of the
+  /// app that dropped it.
+  final int laneTrackVersion;
+
   const SongwriterProjectSnapshot({
     this.name = 'Untitled song',
     required this.config,
@@ -860,6 +884,7 @@ class SongwriterProjectSnapshot extends InstrumentSnapshot {
     this.audioAssets = const [],
     this.audioClips = const [],
     this.strumAnchorMigrationVersion = strumAnchorMigrationCurrentVersion,
+    this.laneTrackVersion = laneTrackCurrentVersion,
   });
 
   @override
@@ -900,6 +925,7 @@ class SongwriterProjectSnapshot extends InstrumentSnapshot {
     List<AudioAsset>? audioAssets,
     List<AudioClip>? audioClips,
     int? strumAnchorMigrationVersion,
+    int? laneTrackVersion,
   }) => SongwriterProjectSnapshot(
     name: name ?? this.name,
     config: config ?? this.config,
@@ -913,6 +939,7 @@ class SongwriterProjectSnapshot extends InstrumentSnapshot {
     audioClips: audioClips ?? this.audioClips,
     strumAnchorMigrationVersion:
         strumAnchorMigrationVersion ?? this.strumAnchorMigrationVersion,
+    laneTrackVersion: laneTrackVersion ?? this.laneTrackVersion,
   );
 
   @override
@@ -932,6 +959,7 @@ class SongwriterProjectSnapshot extends InstrumentSnapshot {
     'audioAssets': audioAssets.map((a) => a.toJson()).toList(),
     'audioClips': audioClips.map((c) => c.toJson()).toList(),
     'strumAnchorMigrationVersion': strumAnchorMigrationVersion,
+    'laneTrackVersion': laneTrackVersion,
   };
 
   factory SongwriterProjectSnapshot.fromJson(Map<String, dynamic> json) =>
@@ -984,6 +1012,7 @@ class SongwriterProjectSnapshot extends InstrumentSnapshot {
             const [],
         strumAnchorMigrationVersion:
             json['strumAnchorMigrationVersion'] as int? ?? 0,
+        laneTrackVersion: json['laneTrackVersion'] as int? ?? 0,
       );
 }
 
