@@ -150,11 +150,13 @@ Inspector: Stack Builder / Selection. Reuse the builder and detection logic. On 
 
 Header, first row: the project's name, which opens the project picker; the version status; **Undo**, **Redo** and the `•••` menu, 44px each. The word "Writer" appears from 1100px, below that the navigation says it. The status is **Draft** (no version yet), **Saved** (same as the open version) or **Edited** (different, in orange) and opens *Versions*. Second row, only with a section in the song: Play, BPM (the Roll's tempo sheet), meter and key (both open *Project settings*) and **Play along**. The key is short under 500px (`Am`, `C maj`) and in words above. Under 360px Redo moves into the menu, the status becomes the Versions icon with a dot when edited, and the key is left to *Project settings*; the status is an icon with large text too. The second row wraps rather than shrink its text.
 
-Writer menu, titled with the project and `159 BPM · 4/4 · A minor`: *Versions* (Save version, Versions with their count), *Song* (Project settings…, Reorder sections…), *View* (Collapse all sections or Expand all sections, Metronome, Writer tour). It repeats no button of the header except Versions. A song with no project exists only on screen: opening, creating or importing another project, from any screen, first offers to keep it in a new project, and saving a version or opening Project settings makes the same offer.
+Writer menu, titled with the project and `159 BPM · 4/4 · A minor`: *Versions* (Save version, Versions with their count), *Song* (Mixer, Project settings…, Reorder sections…), *View* (Collapse all sections or Expand all sections, Metronome, Writer tour). It repeats no button of the header except Versions. A song with no project exists only on screen: opening, creating or importing another project, from any screen, first offers to keep it in a new project, and saving a version or opening Project settings makes the same offer.
 
 Writer uses unframed transport and metadata disclosures, compact section spacing,
 and divider-separated Mixer rows instead of nested bordered cards. Retain visible
 musical cell boundaries and 44px control targets.
+
+The *Mixer* sheet has *This section* / *Whole song* at the top when it was opened from a section of a longer song, and says under it what it sets. A chord track's rhythm is a row of its own, indented under it. A value that is not the same in every section reads *Mixed*, its slider in the quiet text colour with the thumb on the average; a partial mute is a line under the name, in orange, never a third state of the button.
 
 Section heading: name, bars, `×N`, Mixer (icon, with its word from 600px) and `•••`. The name takes the space the rest leaves, at least 140px at 390px wide; with large text bars and repeats go on a second row. Tapping the name collapses the section to its heading and a plain summary line (session view state, never saved or undone; playback reopens the section it enters).
 

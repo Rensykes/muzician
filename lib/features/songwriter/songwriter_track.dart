@@ -20,7 +20,7 @@ import '../../schema/rules/songwriter_playback_rules.dart'
 import '../../schema/rules/songwriter_name_rules.dart';
 import '../../schema/rules/songwriter_rules.dart';
 import '../../schema/rules/songwriter_track_rules.dart'
-    show laneOfTrack, laneTrackId;
+    show laneOfTrack, laneTrackId, trackLanes;
 import '../../store/save_system_store.dart';
 import '../../store/settings_store.dart';
 import '../../store/songwriter_playback_store.dart';
@@ -136,6 +136,18 @@ class SongTrack {
         .where((section) => laneOfTrack(section, trackId) != null)
         .length;
   }();
+
+  /// It in every section of the song that has it, this one included. For a
+  /// rhythm, the one of the same chord track.
+  late final List<SongTrack> places = [
+    for (final place in trackLanes(project.sections, section, lane))
+      SongTrack(
+        project: project,
+        section: place.section,
+        lane: place.lane,
+        defaultInstrument: defaultInstrument,
+      ),
+  ];
 
   String get kindName => switch (kind) {
     SongLaneKind.harmony => 'Chords',
@@ -375,16 +387,27 @@ void playFromSectionBar(
 
 // ── Changes to the whole track ──
 
-/// Mutes or unmutes everything [track] sounds with, as one undo step.
-void setTrackMuted(WidgetRef ref, SongTrack track, bool muted) {
+/// Mutes or unmutes everything [track] sounds with, in its section or in the
+/// [wholeSong], as one undo step.
+void setTrackMuted(
+  WidgetRef ref,
+  SongTrack track,
+  bool muted, {
+  bool wholeSong = false,
+}) {
   final notifier = ref.read(songwriterProvider.notifier);
+  final places = wholeSong ? track.places : [track];
   notifier.runHistoryGroup(() {
-    for (final lane in [track.lane, ...track.rhythms]) {
-      if (lane.muted == muted) continue;
+    for (final (section, lane) in [
+      (track.section, track.lane),
+      for (final place in places)
+        for (final rhythm in place.rhythms) (place.section, rhythm),
+    ]) {
       notifier.setLaneMuted(
-        sectionId: track.section.id,
+        sectionId: section.id,
         laneId: lane.id,
         muted: muted,
+        wholeSong: wholeSong,
       );
     }
   });

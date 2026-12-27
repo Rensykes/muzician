@@ -134,9 +134,21 @@ follow live appearance changes. An open melody Piano Roll keeps its isolated
 notes, tool, and snap setting; its rename action and **Bars** stepper edit the
 melody name and canvas locally. **Save** or **Update** commits the pattern;
 **Save copy** commits a separate variation.
-The mixer uses compact rows separated by dividers, one per track in the order
-of the section with a chord track's rhythm indented under it, each with volume,
-pan, rename, and mute controls.
+
+**Mixer** (`showSongwriterMixerSheet`) has a strip per track, in the order of the
+section, with volume, pan, name and mute, and one for the rhythm of a chord track
+indented under it. The mute of a chord track silences its rhythm too, as the one
+in the header does; the rhythm's own mute, volume and pan are for the rhythm only.
+
+- From a section, or from a track's sheet, it starts on *This section*; *Whole
+  song* is beside it when the song has more than one. From the Writer menu it is
+  the mixer of the whole song.
+- In the whole song a track is one strip for all the sections that have it
+  (`trackLanes`). Where they differ, volume and pan say *Mixed*, with the thumb
+  on their average, and a line under the name says in how many sections the track
+  is muted. Opening the mixer writes nothing: a gesture gives all the sections the
+  same value, as one Undo step, and the first tap on a mute silences what still
+  sounds.
 
 ### Tracks
 
@@ -187,7 +199,7 @@ with their sound and rhythm. Choosing one adds it with the name, instrument,
 sound, volume and pan it has in the nearest section that has it (of two as near,
 the one before). A chord track also gets that section's rhythm, over all the
 bars. Chords, notes, hits and clips are not copied. One Undo step. **New** holds
-the empty tracks. A track is renamed in one section at a time.
+the empty tracks.
 
 **In the header.** The name and `•••` open the track's sheet. The button before
 the name makes **Play along** follow the track; while nothing plays it also
@@ -202,7 +214,7 @@ name says which one plays and the button mutes the rest first.
 
 **The track sheet** (`•••`, `showTrackSheet`) has, in order:
 
-- **Follow**, **Mute** and **Mixer** (the section's mixer);
+- **Follow**, **Mute** and **Mixer** (on this section);
 - how it plays: sound, repeat (notes, from ×1 to the bars of the section),
   record or import (audio, in the first free bar), instrument (while the chord
   track is empty and has no rhythm or voicings), **Rhythm** with the name of the
@@ -264,7 +276,8 @@ song on. The name is computed (`songwriter_name_rules.dart`), the same in the
 header, Mixer, Play along and dialogs, and is never saved. Names that older
 versions wrote by themselves (*Harmony*, *Beat*…) are shown the same way and
 left as they are in the project. **Rename…** holds the given name only; emptying
-it goes back to the computed one.
+it goes back to the computed one. For a track of several sections it asks *This
+section* or *Whole song*, one Undo step either way.
 
 **Delete track** happens at once, with an **Undo** notice, and removes the
 track from every repeat of the section; saved ideas stay in the Library. A

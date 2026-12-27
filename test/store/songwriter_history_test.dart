@@ -35,6 +35,36 @@ void main() {
     ]);
   });
 
+  test('a level for the whole song is one step, an equal one is none', () {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final notifier = container.read(songwriterProvider.notifier);
+    for (var i = 0; i < 8; i++) {
+      notifier.addSection(label: 'Part $i', lengthBars: 4);
+    }
+    List<SongLane> chords() => [
+      for (final section in container.read(songwriterProvider).sections)
+        section.lanes.first,
+    ];
+    void level(double volume) => notifier.setLaneVolume(
+      sectionId: container.read(songwriterProvider).sections[3].id,
+      laneId: chords()[3].id,
+      volume: volume,
+      wholeSong: true,
+    );
+    final steps = notifier.undoCount;
+
+    level(0.5);
+    expect(chords().map((lane) => lane.volume).toSet(), {0.5});
+    expect(notifier.undoCount, steps + 1);
+    level(0.5);
+    expect(notifier.undoCount, steps + 1);
+    expect(notifier.undo(), isTrue);
+    expect(chords().map((lane) => lane.volume).toSet(), {1.0});
+    expect(notifier.redo(), isTrue);
+    expect(chords().map((lane) => lane.volume).toSet(), {0.5});
+  });
+
   test('melody-note and strum-event edits undo and redo', () {
     final container = ProviderContainer();
     addTearDown(container.dispose);

@@ -2958,48 +2958,73 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
     (l) => l.copyWith(repeat: repeat < 1 ? 1 : repeat),
   );
 
-  /// Sets or clears a lane's display label. Empty / whitespace-only labels
-  /// clear to null so kind fallbacks ("Chords", "Drums", …) apply again.
+  /// Gives a track its name in [sectionId], or in every section that has it
+  /// with [wholeSong]. An empty one takes the name away, and the automatic name
+  /// applies again. Lanes that already go by [label] stay as they are, with
+  /// whatever name an older version wrote. One undo step.
   void renameLane({
     required String sectionId,
     required String laneId,
     required String? label,
+    bool wholeSong = false,
   }) {
-    final trimmed = label?.trim();
-    _replaceLane(
+    final name = label?.trim() ?? '';
+    _changeTrack(
       sectionId,
       laneId,
-      (l) => trimmed == null || trimmed.isEmpty
-          ? l.copyWith(clearLabel: true)
-          : l.copyWith(label: trimmed),
+      (lane) => (givenLaneName(lane) ?? '') == name
+          ? lane
+          : name.isEmpty
+          ? lane.copyWith(clearLabel: true)
+          : lane.copyWith(label: name),
+      wholeSong: wholeSong,
     );
   }
 
+  /// Sets the level of a track, or of the rhythm of a chord track, in
+  /// [sectionId] or in every section that has it with [wholeSong], as
+  /// [setLanePan] and [setLaneMuted] do for theirs. One undo step.
   void setLaneVolume({
     required String sectionId,
     required String laneId,
     required double volume,
-  }) => _replaceLane(
-    sectionId,
-    laneId,
-    (l) => l.copyWith(volume: volume.clamp(0.0, 1.0)),
-  );
+    bool wholeSong = false,
+  }) {
+    final level = volume.clamp(0.0, 1.0);
+    _changeTrack(
+      sectionId,
+      laneId,
+      (l) => l.volume == level ? l : l.copyWith(volume: level),
+      wholeSong: wholeSong,
+    );
+  }
 
   void setLanePan({
     required String sectionId,
     required String laneId,
     required double pan,
-  }) => _replaceLane(
-    sectionId,
-    laneId,
-    (l) => l.copyWith(pan: pan.clamp(-1.0, 1.0)),
-  );
+    bool wholeSong = false,
+  }) {
+    final place = pan.clamp(-1.0, 1.0);
+    _changeTrack(
+      sectionId,
+      laneId,
+      (l) => l.pan == place ? l : l.copyWith(pan: place),
+      wholeSong: wholeSong,
+    );
+  }
 
   void setLaneMuted({
     required String sectionId,
     required String laneId,
     required bool muted,
-  }) => _replaceLane(sectionId, laneId, (l) => l.copyWith(muted: muted));
+    bool wholeSong = false,
+  }) => _changeTrack(
+    sectionId,
+    laneId,
+    (l) => l.muted == muted ? l : l.copyWith(muted: muted),
+    wholeSong: wholeSong,
+  );
 
   /// Gives a Notes track its sound in [sectionId], or in every section that has
   /// it with [wholeSong]. One undo step.

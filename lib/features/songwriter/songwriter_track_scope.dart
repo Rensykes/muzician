@@ -13,8 +13,10 @@ class TrackScopeChoice extends StatelessWidget {
     super.key,
     required this.wholeSong,
     required this.onChanged,
+    this.padding = const EdgeInsets.fromLTRB(16, 0, 16, 8),
   });
 
+  final EdgeInsets padding;
   final bool wholeSong;
   final ValueChanged<bool> onChanged;
 
@@ -22,7 +24,7 @@ class TrackScopeChoice extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = StudioPalette.of(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      padding: padding,
       child: Wrap(
         spacing: 8,
         runSpacing: 4,

@@ -67,7 +67,7 @@ List<CoachStep> writerCoachSteps(WriterCoachKeys k) => [
     body:
         'Tap the name to open another project. Beside it, Draft, Saved or '
         'Edited says how the song stands against its versions: tap it to '
-        'open them. The ••• menu saves a version and holds the rest.',
+        'open them. The ••• menu saves versions and mixes the whole song.',
   ),
   CoachStep(
     key: k.transport,

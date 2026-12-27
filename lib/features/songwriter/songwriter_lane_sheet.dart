@@ -144,11 +144,7 @@ Future<void> showTrackSheet(
         label: 'Mixer',
         icon: Icons.equalizer,
         onTap: shown(
-          () => showSongwriterMixerSheet(
-            context,
-            sectionId: section.id,
-            title: 'Mixer · ${sectionDisplayName(section, sectionIndex)}',
-          ),
+          () => showSongwriterMixerSheet(context, sectionId: section.id),
         ),
       ),
     ],

@@ -40,6 +40,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Writer: a rhythm has a name, says in how many places it is used, and **Edit a copy** changes it for one track only.
 - Writer: every guitar track has its own sound, clean or distorted, in this section or in the whole song.
 - Writer: **Play along** shows the strokes of the bar under Now and Next for a chord track with a rhythm, the one that sounds larger.
+- Writer: **Mixer**, in the Writer's menu, sets a track in the whole song: mute, volume and pan go to every section that has it, in one **Undo**. Where the sections differ it says **Mixed**, or in how many the track is muted, and changes nothing until you do. A section's Mixer can be widened to **Whole song**.
+- Writer: **Rename…** on a track of several sections gives the name to this section or to the whole song.
 
 ### Changed
 
@@ -104,6 +106,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Writer: the sound in a guitar track's header changes that track and no longer all guitars. Tracks without a choice of their own say **app default** and follow **Default guitar sound** (previously **Guitar sound**) in Settings; new tracks start with it and keep it.
 - Writer: a track without a name of its own says what it plays, **Guitar chords 2** or **Piano melody**, with the same name in its header, the Mixer, Play along and dialogs. Imported tracks say which instrument they were in the file.
 - Writer: the track menu of **Play along** shows each track's icon and sound under its name.
+- Writer: muting a chord track in the **Mixer** silences its rhythm too, as the mute in its header does. The rhythm keeps a mute of its own.
 
 ### Fixed
 

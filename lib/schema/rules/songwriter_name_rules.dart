@@ -147,6 +147,24 @@ String laneDisplayName(
   return earlier == 0 ? name : '$name ${earlier + 1}';
 }
 
+/// The name [track] goes by where the whole song counts: the one it was given,
+/// in the first section that has one, else its automatic one.
+String songTrackName(
+  SongwriterProjectSnapshot project,
+  SongTrackPlaces track, {
+  required HarmonyLaneInstrument projectDefault,
+}) =>
+    track.places
+        .map((place) => givenLaneName(place.lane))
+        .nonNulls
+        .firstOrNull ??
+    laneDisplayName(
+      project,
+      track.places.first.section,
+      track.places.first.lane,
+      projectDefault: projectDefault,
+    );
+
 /// The General MIDI family of [program], 0 to 127: what a track of an imported
 /// file played on there.
 String gmFamilyName(int program) => const [

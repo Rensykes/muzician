@@ -285,6 +285,60 @@ void main() {
     expect(songTracks(between.sections).single.nearestTo(1).lane.id, 'a');
   });
 
+  group('a change to the whole song', () {
+    // Chords in every section, with a rhythm in the last two; notes in two.
+    final project = _assign(
+      _song([
+        [_chords('a'), _notes('riff', label: 'Riff')],
+        [_chords('a2'), _lane('r2', SongLaneKind.guitarStrum, anchor: 'a2')],
+        [
+          _chords('a3'),
+          _chords('b3', label: 'Pads'),
+          _notes('riff3', label: 'Riff'),
+          _lane('r3', SongLaneKind.guitarStrum, anchor: 'a3'),
+          _lane('pads3', SongLaneKind.guitarStrum, anchor: 'b3'),
+        ],
+      ]),
+    );
+    List<String> lanes(int section, String id) => [
+      for (final place in trackLanes(
+        project.sections,
+        project.sections[section],
+        project.sections[section].lanes.singleWhere((lane) => lane.id == id),
+      ))
+        place.lane.id,
+    ];
+
+    test('takes the lanes of the track, or of its rhythm', () {
+      expect(lanes(1, 'a2'), ['a', 'a2', 'a3']);
+      expect(lanes(2, 'riff3'), ['riff', 'riff3']);
+      expect(lanes(2, 'r3'), ['r2', 'r3']);
+      expect(lanes(2, 'pads3'), ['pads3']);
+    });
+
+    test('leaves alone what it does not change', () {
+      SongwriterProjectSnapshot mute(String id, {bool muted = true}) =>
+          changeTrackLanes(
+            project,
+            sectionId: 's2',
+            laneId: id,
+            change: (lane) =>
+                lane.muted == muted ? lane : lane.copyWith(muted: muted),
+          );
+      final muted = mute('r3');
+      expect(
+        [
+          for (final section in muted.sections)
+            for (final lane in section.lanes)
+              if (lane.muted) lane.id,
+        ],
+        ['r2', 'r3'],
+      );
+      expect(muted.sections.first, same(project.sections.first));
+      expect(mute('r3', muted: false), same(project));
+    });
+  });
+
   test('a continued track keeps how it sounds, not what it plays', () {
     const lane = SongLane(
       id: 'h',

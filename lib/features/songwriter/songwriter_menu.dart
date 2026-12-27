@@ -11,6 +11,7 @@ import '../../store/settings_store.dart';
 import '../../store/songwriter_store.dart';
 import '../../store/songwriter_view_store.dart';
 import '../../ui/action_sheet.dart';
+import 'songwriter_mixer_sheet.dart';
 
 /// Opens the actions of the song. What the header shows as a button is not
 /// repeated here; [showRedo] is for a header too narrow for its Redo.
@@ -66,6 +67,13 @@ void showWriterMenu(
         ),
       ], title: 'Versions'),
       SheetActionGroup([
+        SheetAction(
+          key: const Key('writerMenuTile_mixer'),
+          label: 'Mixer',
+          icon: Icons.equalizer,
+          disabledReason: sectionIds.isEmpty ? 'No sections yet' : null,
+          onTap: () => showSongwriterMixerSheet(context),
+        ),
         SheetAction(
           key: const Key('writerMenuTile_project_settings'),
           label: 'Project settings…',

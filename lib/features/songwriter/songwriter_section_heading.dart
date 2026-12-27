@@ -83,11 +83,8 @@ class SectionHeading extends ConsumerWidget {
         ),
       ),
     ];
-    void openMixer() => showSongwriterMixerSheet(
-      context,
-      sectionId: section.id,
-      title: 'Mixer — $title',
-    );
+    void openMixer() =>
+        showSongwriterMixerSheet(context, sectionId: section.id);
     final actions = [
       if (size.width < 600)
         IconButton(

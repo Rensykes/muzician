@@ -869,7 +869,11 @@ void main() {
     expect(writer.lane(drums).muted, isFalse);
     await writer.tapKey('trackMixer_${drums}_0');
     expect(find.byType(SongwriterMixerSheet), findsOneWidget);
-    expect(find.text('Mixer · Verse'), findsOneWidget);
+    expect(find.byKey(const Key('mixerScope')), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.byKey(const Key('mixerScope'))).data,
+      'Verse',
+    );
   });
 
   testWidgets('a block plays from its own bar', (tester) async {

@@ -207,6 +207,7 @@ void main() {
     expect(entries, [
       'save_version',
       'versions',
+      'mixer',
       'project_settings',
       'reorder_sections',
       'collapse_sections',

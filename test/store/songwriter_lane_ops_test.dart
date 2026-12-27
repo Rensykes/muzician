@@ -880,6 +880,53 @@ void main() {
       n.renameLane(sectionId: s, laneId: l, label: null);
       expect(label(), isNull);
     });
+
+    test('a whole-song name spares the names the app wrote', () {
+      final c = ProviderContainer();
+      addTearDown(c.dispose);
+      final n = c.read(songwriterProvider.notifier);
+      for (final (index, name) in ['Beat', 'Loop', 'Beat'].indexed) {
+        n.addSection(label: 'S$index', lengthBars: 4);
+        n.addLane(
+          sectionId: c.read(songwriterProvider).sections.last.id,
+          kind: SongLaneKind.drum,
+          label: name,
+        );
+      }
+      // One track, whose name an older version wrote in two sections.
+      final project = c.read(songwriterProvider);
+      final first = project.sections.first.lanes.last;
+      n.loadProject(
+        project.copyWith(
+          sections: [
+            for (final section in project.sections)
+              section.copyWith(
+                lanes: [
+                  for (final lane in section.lanes)
+                    lane.kind == SongLaneKind.drum
+                        ? lane.copyWith(trackId: first.trackId)
+                        : lane,
+                ],
+              ),
+          ],
+        ),
+      );
+      List<String?> labels() => [
+        for (final section in c.read(songwriterProvider).sections)
+          section.lanes.last.label,
+      ];
+      void rename(String? label) => n.renameLane(
+        sectionId: c.read(songwriterProvider).sections.first.id,
+        laneId: first.id,
+        label: label,
+        wholeSong: true,
+      );
+
+      rename('');
+      expect(labels(), ['Beat', null, 'Beat']);
+      rename('Groove');
+      expect(labels(), ['Groove', 'Groove', 'Groove']);
+    });
   });
 
   group('lane mix ops', () {

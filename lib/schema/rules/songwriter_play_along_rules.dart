@@ -246,9 +246,8 @@ class PlayAlongFollowOption {
 /// entry, its rhythm and voicings included. A rhythm or voicings without chords
 /// have none to show and Audio has no view, so they are left out.
 ///
-/// A track goes by the name it was given, in the first section that has one,
-/// else by its automatic one (see [laneDisplayName]). [preference] is the app's
-/// guitar sound, which tracks without a choice of their own follow.
+/// Each goes by its [songTrackName]. [preference] is the app's guitar sound,
+/// which tracks without a choice of their own follow.
 List<PlayAlongFollowOption> playAlongFollowOptions(
   SongwriterProjectSnapshot project, {
   required HarmonyLaneInstrument defaultInstrument,
@@ -278,19 +277,15 @@ List<PlayAlongFollowOption> playAlongFollowOptions(
                 preference: preference,
               ),
           };
-          final first = track.places.first;
           return PlayAlongFollowOption(
             kind: kind,
             index: index,
             trackId: track.id,
-            label:
-                lanes.map(givenLaneName).nonNulls.firstOrNull ??
-                laneDisplayName(
-                  project,
-                  first.section,
-                  first.lane,
-                  projectDefault: defaultInstrument,
-                ),
+            label: songTrackName(
+              project,
+              track,
+              projectDefault: defaultInstrument,
+            ),
             sound: sounds.length == 1
                 ? sounds.single
                 : instruments.length == 1

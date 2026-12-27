@@ -1003,7 +1003,8 @@ class _WriterInfoTab extends StatelessWidget {
               desc:
                   '+ Add track, at the foot of a section, adds chords, notes, '
                   'drums or audio. A track\'s ••• has its sound, mute, mixer, '
-                  'rhythm and order.',
+                  'rhythm and order. Mixer in the Writer\'s own ••• sets a '
+                  'track in the whole song.',
               color: palette.emerald,
             ),
             _Entry(

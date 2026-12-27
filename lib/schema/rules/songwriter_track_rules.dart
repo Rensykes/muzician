@@ -217,8 +217,30 @@ SongLane trackContinuation(
   trackId: laneTrackId(section, lane),
 );
 
-/// [project] with [change] made to the lane that plays the track of [laneId]
-/// in every section that has it. [laneId] is not that of a rhythm or a voicing.
+/// The lanes that play in the song what [lane] plays in [section], in the
+/// song's order: its track in every section that has it, or, for the rhythm or
+/// a voicing of a chord track, that part of the track.
+List<({SongSection section, SongLane lane})> trackLanes(
+  List<SongSection> sections,
+  SongSection section,
+  SongLane lane,
+) {
+  final isPart = trackAnchor(section, lane) != null;
+  final trackId = laneTrackId(section, lane);
+  return [
+    for (final place in sections)
+      if (laneOfTrack(place, trackId) case final owner?)
+        if (!isPart)
+          (section: place, lane: owner)
+        else
+          for (final candidate in place.lanes)
+            if (candidate.kind == lane.kind &&
+                trackAnchor(place, candidate)?.id == owner.id)
+              (section: place, lane: candidate),
+  ];
+}
+
+/// [project] with [change] made to every one of the [trackLanes] of [laneId].
 SongwriterProjectSnapshot changeTrackLanes(
   SongwriterProjectSnapshot project, {
   required String sectionId,
@@ -228,24 +250,24 @@ SongwriterProjectSnapshot changeTrackLanes(
   final section = project.sections.where((s) => s.id == sectionId).firstOrNull;
   final lane = section?.lanes.where((l) => l.id == laneId).firstOrNull;
   if (section == null || lane == null) return project;
-  final trackId = laneTrackId(section, lane);
-  var changed = false;
-  final sections = [
-    for (final section in project.sections)
-      () {
-        final own = laneOfTrack(section, trackId);
-        final next = own == null ? null : change(own);
-        if (identical(own, next)) return section;
-        changed = true;
-        return section.copyWith(
-          lanes: [
-            for (final lane in section.lanes)
-              if (lane.id == own!.id) next! else lane,
-          ],
-        );
-      }(),
-  ];
-  return changed ? project.copyWith(sections: sections) : project;
+  final changed = <String, Map<String, SongLane>>{};
+  for (final place in trackLanes(project.sections, section, lane)) {
+    final next = change(place.lane);
+    if (identical(next, place.lane)) continue;
+    (changed[place.section.id] ??= {})[place.lane.id] = next;
+  }
+  if (changed.isEmpty) return project;
+  return project.copyWith(
+    sections: [
+      for (final section in project.sections)
+        if (changed[section.id] case final lanes?)
+          section.copyWith(
+            lanes: [for (final lane in section.lanes) lanes[lane.id] ?? lane],
+          )
+        else
+          section,
+    ],
+  );
 }
 
 /// [lane], a Harmony lane that is about to join [section], with the sound it

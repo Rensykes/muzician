@@ -133,16 +133,16 @@ void main() {
 
     await openWriterMenu(tester);
     expect(find.text('Collapse all sections'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('writerMenuTile_collapse_sections')));
-    await tester.pumpAndSettle();
+    await closeSheet(tester);
+    await tapWriterMenu(tester, 'collapse_sections');
     expect(container.read(writerCollapsedSectionsProvider), hasLength(2));
 
     // One entry, which now does the opposite.
     await openWriterMenu(tester);
     expect(find.text('Collapse all sections'), findsNothing);
     expect(find.text('Expand all sections'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('writerMenuTile_collapse_sections')));
-    await tester.pumpAndSettle();
+    await closeSheet(tester);
+    await tapWriterMenu(tester, 'collapse_sections');
     expect(container.read(writerCollapsedSectionsProvider), isEmpty);
   });
 }

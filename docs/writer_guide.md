@@ -656,9 +656,16 @@ in either orientation.
   tempo sheet, time signature and key open **Project settings**. Controls wrap at
   larger text sizes. Below 360 logical pixels Redo is in the menu, the status is
   an icon and the key is only in Project settings.
-- **Writer menu** (•••): **Save version** and **Versions**; **Project settings…**
-  (name, tempo, meter, key) and **Reorder sections…**; **Collapse all sections**
-  or **Expand all sections**, **Metronome** and **Writer tour**.
+- **Writer menu** (•••): **Save version** and **Versions**; **Mixer** for the
+  whole song, **Project settings…** (name, tempo, meter, key) and **Reorder
+  sections…**; **Collapse all sections** or **Expand all sections**,
+  **Metronome** and **Writer tour**.
+- **Mixer**: one row per track with name, mute, volume and pan, and one for the
+  rhythm of a chord track under it. Opened from a section it sets that section,
+  or the **Whole song**; opened from the Writer menu it sets the whole song, so a
+  track goes silent everywhere with three taps (•••, **Mixer**, mute) and comes
+  back with one **Undo**. Where the sections differ the row says **Mixed**, or in
+  how many of them the track is muted, until you move something.
 - **A song without a project** is only on screen. **Save version**, **Versions**
   and **Project settings…** ask to keep it in a new project or to choose another
   one. The project list asks too when you choose, create or import another one,
