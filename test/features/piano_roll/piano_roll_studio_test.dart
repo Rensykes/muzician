@@ -110,6 +110,33 @@ Future<void> _tab(WidgetTester tester, int tab) async {
 }
 
 void main() {
+  testWidgets('the time signature is whole on a phone, column or not', (
+    tester,
+  ) async {
+    await tester.runAsync(loadAppFont);
+    useWindow(tester, const Size(390, 844));
+    final theme = ValueNotifier(AppThemeVariant.flowMint);
+    addTearDown(theme.dispose);
+    final container = _container();
+    addTearDown(container.dispose);
+    await tester.pumpWidget(_host(container, theme));
+    await tester.pumpAndSettle();
+
+    for (final column in [0, null]) {
+      container.read(pianoRollProvider.notifier).selectColumn(column);
+      await tester.pumpAndSettle();
+      final readouts = find.ancestor(
+        of: find.text('SIG'),
+        matching: find.byType(SingleChildScrollView),
+      );
+      expect(
+        tester.getRect(find.text('4/4')).right,
+        lessThanOrEqualTo(tester.getRect(readouts.first).right),
+        reason: 'column $column',
+      );
+    }
+  });
+
   // The title row and the grid below it depend on real letter widths.
   setUpAll(loadAppFont);
 

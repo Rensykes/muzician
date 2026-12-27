@@ -6,6 +6,7 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+
 import '../models/piano_roll.dart' show TimeSignature;
 import '../theme/studio_theme.dart';
 
@@ -24,9 +25,10 @@ const List<String> kTimeSignatureOptions = <String>[
 
 /// Formats an absolute tick as `bar.beat.sub` (e.g. `1.1.0`).
 ///
-/// Returns `--.--.--` when [tick] is null.
+/// Returns `–` when [tick] is null: no wider than a position, so that the
+/// readouts after it stay in view on a phone.
 String tickToBarBeatDisplay(int? tick, TimeSignature ts) {
-  if (tick == null) return '--.--.--';
+  if (tick == null) return '–';
   final beatTicks = ts.ticksPerBeat;
   final measureTicks = beatTicks * ts.beatsPerMeasure;
   final bar = (tick ~/ measureTicks) + 1;

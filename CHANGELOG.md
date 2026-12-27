@@ -144,6 +144,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Writer: **Move bars to new section…** keeps rhythms and drum loops playing in every bar. When a block was split, a pattern shorter than the block used to play only the first time through and leave the bars after it without rhythm or drums.
 - Writer: **Play along** stays on the track you follow. In a section without that track, after **Move bars to new section…** for example, it used to show another one under the same name; now it stays empty until the track comes back.
 - Writer: a rhythm of three bars, as **Move bars to new section…** could leave, opens in the editor and keeps its length instead of failing.
+- Piano Roll: on a phone the time signature is no longer cut while no column is selected.
 - Writer: in the preview of a rhythm, each stroke stands on its beat; towards the end of the bar they used to slip before it.
 
 ## [2.0.0] - 2026-10-28
