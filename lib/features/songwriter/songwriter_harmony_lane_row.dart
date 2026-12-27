@@ -404,9 +404,7 @@ class BarRow extends ConsumerWidget {
         if (!result.success) {
           ScaffoldMessenger.maybeOf(context)?.showSnackBar(
             SnackBar(
-              content: Text(
-                result.errorMessage ?? 'Could not add this Harmony chord.',
-              ),
+              content: Text(result.errorMessage ?? 'Could not add this chord.'),
             ),
           );
           return;
@@ -512,7 +510,7 @@ class BarRow extends ConsumerWidget {
                   block.chordQuality,
                   spelling,
                 ) ??
-                'Harmony'
+                'Chord'
           : 'Bar',
       actions: [
         BarAction(
@@ -946,7 +944,7 @@ class BarRow extends ConsumerWidget {
                               .chordQuality,
                           spelling,
                         ) ??
-                        'Harmony chord',
+                        'Chord',
                   ),
                   onTap: () {
                     Navigator.of(context).pop();

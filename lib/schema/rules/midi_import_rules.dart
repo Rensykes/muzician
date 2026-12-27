@@ -141,7 +141,7 @@ class MidiImportReport {
     lines.addAll(notes.lossLines);
     lines.add(
       'No chords were detected: a MIDI file holds notes, not chords, so the '
-      'project has no Harmony lane.',
+      'project has no chord track.',
     );
     lines.add(
       'Velocity, pitch bend, aftertouch and controllers other than volume '
@@ -163,13 +163,13 @@ class MidiImportReport {
 
   /// One-line outcome for the top of the summary.
   String get headline {
-    final lanes = '$tracks ${tracks == 1 ? 'lane' : 'lanes'}';
+    final written = '$tracks ${tracks == 1 ? 'track' : 'tracks'}';
     final sections =
         '${notes.sectionCount} ${notes.sectionCount == 1 ? 'section' : 'sections'}';
     final bars =
         '${notes.barsImported} ${notes.barsImported == 1 ? 'bar' : 'bars'}';
     return '$notesKept of the file\'s $notesTotal '
-        '${notesTotal == 1 ? 'note' : 'notes'} imported, in $lanes, '
+        '${notesTotal == 1 ? 'note' : 'notes'} imported, in $written, '
         '$bars over $sections.';
   }
 }

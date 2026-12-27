@@ -280,7 +280,7 @@ class _SongwriterMelodyPatternEditorState
     Navigator.pop(context);
     messenger.showSnackBar(
       SnackBar(
-        content: Text('Saved “$name” on a muted lane. Use Mixer to compare.'),
+        content: Text('Saved “$name” on a muted track. Use Mixer to compare.'),
       ),
     );
   }
@@ -676,7 +676,7 @@ class _MelodyNameDialogState extends State<_MelodyNameDialog> {
         decoration: InputDecoration(
           hintText: 'Melody name',
           helperText: widget.variation
-              ? 'Save the entire edited phrase on a new muted lane. The original and linked copies stay unchanged.'
+              ? 'Save the entire edited phrase on a new muted track. The original and linked copies stay unchanged.'
               : null,
           helperMaxLines: 6,
           hintStyle: TextStyle(color: palette.textMuted),

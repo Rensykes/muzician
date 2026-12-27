@@ -311,8 +311,8 @@ bool _isEligibleWriterSource(InstrumentSnapshot snapshot) =>
 String _unavailableReason(InstrumentSnapshot snapshot) => switch (snapshot) {
   HarmonyChordSnapshot(:final harmonyInstrument) =>
     harmonyInstrument == HarmonyLaneInstrument.piano
-        ? 'Piano Harmony saves need valid selected keys and matching Harmony notes to enter Writer.'
-        : 'Fretboard Harmony saves need a valid Chord-mode shape with one note per string and matching Harmony notes to enter Writer.',
+        ? 'A saved piano chord needs valid keys that match its notes to enter Writer.'
+        : 'A saved guitar chord needs a valid Chord-mode shape, one note per string, that matches its notes to enter Writer.',
   FretboardSnapshot() => 'Fretboard selections need Chord mode with one note per string to enter Writer.',
   PianoSnapshot() => 'Piano selections need at least one unique key within the selected range to enter Writer.',
   _ => 'This instrument selection is not valid for Writer.',

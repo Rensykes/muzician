@@ -449,8 +449,8 @@ void main() {
     await _open(tester);
     expect(
       find.text(
-        'Piano Harmony saves need valid selected keys and matching Harmony '
-        'notes to enter Writer.',
+        'A saved piano chord needs valid keys that match its notes to enter '
+        'Writer.',
       ),
       findsOneWidget,
     );

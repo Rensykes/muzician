@@ -17,9 +17,9 @@ Future<HarmonySharedSaveEditChoice?> showHarmonySharedSaveEditChoice(
   builder: (dialogContext) => MuzicianDialog(
     title: 'This chord is used in multiple places',
     content: Text(
-      '“$saveName” is linked to $placementCount Harmony blocks. '
-      'Update all placements, or save a copy to the Library and leave the '
-      'existing blocks unchanged.',
+      '“$saveName” plays in $placementCount places of the song. '
+      'Update all placements, or save a copy to the Library and leave them '
+      'unchanged.',
     ),
     actions: [
       MuzicianDialogButton(

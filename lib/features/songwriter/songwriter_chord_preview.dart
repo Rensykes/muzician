@@ -97,7 +97,7 @@ ChordPreviewChord previewChordForBlock({
     );
   }
   return ChordPreviewChord(
-    label: label ?? 'Harmony',
+    label: label ?? 'Chord',
     numeral: block.romanNumeral,
     root: root,
     quality: block.chordQuality,

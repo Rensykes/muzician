@@ -53,7 +53,7 @@ void main() {
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
     expect(find.text('Voicings'), findsOneWidget);
-    expect(find.text('Harmony'), findsOneWidget);
+    expect(find.text('Thirds'), findsOneWidget);
     expect(find.text('Library'), findsOneWidget);
   });
 

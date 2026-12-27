@@ -65,7 +65,7 @@ class SettingsScreen extends ConsumerWidget {
                 useFlats ? NoteSpelling.flats : NoteSpelling.sharps,
               ),
             ),
-            const _SettingName('Default Harmony instrument for new projects'),
+            const _SettingName('Default chord instrument for new projects'),
             for (final instrument in HarmonyLaneInstrument.values)
               _Choice(
                 key: ValueKey('settings_harmony_${instrument.name}'),
@@ -73,7 +73,7 @@ class SettingsScreen extends ConsumerWidget {
                     ? Icons.grid_on_rounded
                     : Icons.piano_outlined,
                 title: instrument == HarmonyLaneInstrument.fretboard
-                    ? 'Fretboard'
+                    ? 'Guitar'
                     : 'Piano',
                 selected:
                     settings.defaultNewProjectHarmonyInstrument == instrument,

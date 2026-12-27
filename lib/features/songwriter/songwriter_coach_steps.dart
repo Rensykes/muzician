@@ -55,7 +55,7 @@ List<CoachStep> playAlongCoachSteps(
               'On wide screens play along stays a '
               'panel under the header, and its close keeps playback running.'
         : 'Close returns to the Writer; playback keeps playing. The '
-              'full-screen button shows the same lane as large as the '
+              'full-screen button shows the same track as large as the '
               'screen allows.',
   ),
 ];

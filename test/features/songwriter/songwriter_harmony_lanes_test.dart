@@ -1329,7 +1329,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Voicings'), findsOneWidget);
-    expect(find.text('Harmony'), findsWidgets);
+    expect(find.text('Thirds'), findsOneWidget);
     expect(find.text('Library'), findsOneWidget);
     // Lyrics stay primary-only, so the edit label omits them here.
     expect(find.text('Edit chord'), findsOneWidget);

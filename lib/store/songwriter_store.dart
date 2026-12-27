@@ -352,7 +352,7 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
       (section) => section.id == sectionId,
     );
     if (sectionIndex < 0 || block.isSilent) {
-      return _harmonyMutationFailure('Choose a valid Harmony bar.');
+      return _harmonyMutationFailure('Choose a valid bar for the chord.');
     }
     final section = state.sections[sectionIndex];
     final existingLane = laneId == null
@@ -367,14 +367,14 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
               .firstOrNull;
     if (laneId != null && existingLane == null) {
       return _harmonyMutationFailure(
-        'That Harmony Lane is no longer available.',
+        'That chord track is no longer available.',
       );
     }
     if (block.startBar < 0 ||
         block.spanBars < 1 ||
         block.startBar >= section.lengthBars ||
         _blocksById(state).containsKey(block.id)) {
-      return _harmonyMutationFailure('Choose a valid Harmony bar.');
+      return _harmonyMutationFailure('Choose a valid bar for the chord.');
     }
     final instrument =
         existingLane?.harmonyInstrument ??
@@ -499,14 +499,14 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
     if (existing is! HarmonyChordSnapshot) {
       return const HarmonyInstrumentEditResult(
         success: false,
-        errorMessage: 'This is not a compatible Harmony chord save.',
+        errorMessage: 'This save does not hold a chord for Writer.',
       );
     }
     if (snapshot is HarmonyChordSnapshot &&
         snapshot.harmonyInstrument != existing.harmonyInstrument) {
       return const HarmonyInstrumentEditResult(
         success: false,
-        errorMessage: 'The edited instrument does not match this Harmony save.',
+        errorMessage: 'The edited instrument does not match this save.',
       );
     }
     final native = snapshot is HarmonyChordSnapshot
@@ -581,7 +581,7 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
     final source = resolveSaveInProject(saveState, projectId, sourceSaveId);
     if (project?.kind != SaveFolderKind.project ||
         source?.snapshot is! HarmonyChordSnapshot) {
-      lastHarmonyMutationError = 'This is not a compatible Harmony chord save.';
+      lastHarmonyMutationError = 'This save does not hold a chord for Writer.';
       return null;
     }
     final saveId = ref
@@ -632,7 +632,7 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
             (lane!.harmonyInstrument ??
                 projectDefaultHarmonyInstrumentForSelectedProject)) {
       lastHarmonyMutationError =
-          'Choose a Harmony save made for this lane’s instrument.';
+          'Choose a chord saved for this track’s instrument.';
       return false;
     }
     final normalized = _validatedHarmonyInstrumentEdit(
@@ -680,11 +680,13 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
     };
     if (!matchesInstrument) {
       lastHarmonyMutationError =
-          'Choose ${canonical.harmonyInstrument.name} for this Harmony Lane.';
+          'This chord needs a '
+          '${canonical.harmonyInstrument == HarmonyLaneInstrument.piano ? 'piano' : 'guitar'} '
+          'track.';
       return null;
     }
     if (!hasHarmonyContent(canonical.writerBlock)) {
-      lastHarmonyMutationError = 'This Harmony save has invalid chord data.';
+      lastHarmonyMutationError = 'This save has invalid chord data.';
       return null;
     }
     if (!isWriterEligibleNativeSelection(native)) {
@@ -1564,7 +1566,7 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
         : null;
     if (composite != null && !_isPlayableHarmonyComposite(composite)) {
       lastHarmonyMutationError =
-          'This Harmony Save has an invalid native selection.';
+          'The notes in this save do not fit its instrument.';
       return null;
     }
     final oldNative = composite?.instrumentState;
@@ -1581,7 +1583,7 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
 
     if (writerBlock.chordRootPc == null && writerBlock.chordQuality == null) {
       lastHarmonyMutationError =
-          'Exact Harmony needs a valid native selection with the same notes.';
+          'Exact notes need a valid selection with the same notes.';
       return null;
     }
 
@@ -1742,7 +1744,7 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
   ) {
     final label = name.trim();
     if (snapshot == null || !isValidSaveName(label)) {
-      lastHarmonyMutationError = 'Enter a name for this exact Harmony.';
+      lastHarmonyMutationError = 'Enter a name for these notes.';
       return null;
     }
     if (!isWriterEligibleNativeSelection(snapshot)) {
@@ -6010,7 +6012,7 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
         if (section == null ||
             lane == null ||
             linkedHarmonyInstrument != result.snapshot!.harmonyInstrument) {
-          lastHarmonyMutationError = 'Every linked Harmony Lane and Save / Voicing anchor must use the save’s instrument.';
+          lastHarmonyMutationError = 'Every chord track and voicing that uses this save must play its instrument.';
           return false;
         }
       }

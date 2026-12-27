@@ -312,7 +312,7 @@ void showHarmonyBlockSheet(
 }) {
   final hasChord = block.chordRootPc != null && block.chordQuality != null;
   final title = block.chordSymbol == null
-      ? (hasChord ? '?' : 'Harmony')
+      ? (hasChord ? '?' : 'Chord')
       : formatRecognizedChordLabel(
           symbol: block.chordSymbol!,
           rootPc: block.chordRootPc ?? -1,
@@ -348,7 +348,7 @@ void showHarmonyBlockSheet(
           TabBar(
             tabs: [
               const Tab(text: 'Voicings'),
-              const Tab(text: 'Harmony'),
+              const Tab(text: 'Thirds'),
               if (showLibrary) const Tab(text: 'Library'),
             ],
           ),
@@ -465,14 +465,14 @@ class _HarmonyTab extends StatelessWidget {
     if (!hasChord) {
       return const Padding(
         padding: EdgeInsets.symmetric(vertical: 12),
-        child: Text('Set a chord to see harmony'),
+        child: Text('Set a chord to see its third above'),
       );
     }
     final s = thirdAbove;
     if (s == null) {
       return const Padding(
         padding: EdgeInsets.symmetric(vertical: 12),
-        child: Text('Set a key to see harmony suggestions'),
+        child: Text('Set a key to see the third above'),
       );
     }
     return Align(

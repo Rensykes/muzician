@@ -804,11 +804,11 @@ void main() {
     );
     expect(result.report.losses, hasLength(2));
     expect(result.report.losses.first, contains('No chords were detected'));
-    expect(result.report.losses.first, contains('no Harmony lane'));
+    expect(result.report.losses.first, contains('no chord track'));
     expect(result.report.losses.last, contains('Velocity'));
     expect(
       result.report.headline,
-      '1 of the file\'s 1 note imported, in 1 lane, 1 bar over 1 section.',
+      '1 of the file\'s 1 note imported, in 1 track, 1 bar over 1 section.',
     );
   });
 

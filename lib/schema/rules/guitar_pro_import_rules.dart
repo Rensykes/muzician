@@ -198,7 +198,7 @@ class GuitarProImportReport {
 
   /// One-line outcome for the top of the summary.
   String get headline {
-    final lanes = '$tracks ${tracks == 1 ? 'lane' : 'lanes'}';
+    final written = '$tracks ${tracks == 1 ? 'track' : 'tracks'}';
     final sections =
         '${notes.sectionCount} ${notes.sectionCount == 1 ? 'section' : 'sections'}';
     final bars =
@@ -207,7 +207,7 @@ class GuitarProImportReport {
         ? ' ${notes.fretboardNotesImported} keep their string and fret.'
         : '';
     return '$notesKept of the file\'s $notesTotal '
-        '${notesTotal == 1 ? 'note' : 'notes'} imported, in $lanes, '
+        '${notesTotal == 1 ? 'note' : 'notes'} imported, in $written, '
         '$bars over $sections.$fretboard';
   }
 
@@ -369,12 +369,12 @@ class GuitarProImportReport {
     lines.addAll(notes.lossLines);
     lines.add(
       'No chords were detected: a tab holds notes, not chords, so the project '
-      'has no Harmony lane.',
+      'has no chord track.',
     );
     lines.add(
       'Bends, slides, hammer-ons, harmonics, vibrato, dead notes, dynamics, '
       'chord diagrams, lyrics, and the mixer and effects are not imported; '
-      'voices are merged into one lane.',
+      'voices are merged into one track.',
     );
     return lines;
   }

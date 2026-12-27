@@ -357,8 +357,8 @@ one link to its section/category. Repeated renderings of the same source block
 reuse that link. The Library lists linked entries once under their section,
 without the category folders, while retaining one canonical save record.
 
-The app-wide **Default Harmony instrument for new projects** setting selects
-Piano or Fretboard for projects created through the usual project flow. If it
+The app-wide **Default chord instrument for new projects** setting selects
+**Guitar** (Fretboard) or **Piano** for projects created through the usual project flow. If it
 is unset, that flow asks before creating the first project and stores the
 choice in Settings and the project's config. Each new section
 starts with one primary Harmony lane using its project's default. Additional

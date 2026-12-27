@@ -199,7 +199,7 @@ void main() {
       findsNothing,
     );
     for (final label in [
-      'Default Harmony instrument for new projects',
+      'Default chord instrument for new projects',
       'Default guitar sound',
       'Data Recovery',
     ]) {

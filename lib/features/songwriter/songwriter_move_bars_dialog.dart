@@ -131,9 +131,9 @@ class _MoveBarsDialogState extends ConsumerState<_MoveBarsDialog> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'The bars move, with every lane, into a new section right '
+            'The bars move, with every track, into a new section right '
             'after this one. Blocks crossing a boundary are split there; '
-            'an audio clip or a repeating pattern lane stops a move that '
+            'an audio clip or a track that repeats stops a move that '
             'would cut it.',
             style: TextStyle(color: palette.textSecondary),
           ),
