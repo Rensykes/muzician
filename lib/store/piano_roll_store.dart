@@ -177,7 +177,7 @@ class PianoRollNotifier extends Notifier<PianoRollState>
       state = state.copyWith(activeTool: tool);
 
   void setSnapTicks(int ticks) =>
-      state = state.copyWith(snapTicks: ticks.clamp(1, 16));
+      state = state.copyWith(snapTicks: ticks.clamp(1, 32));
 
   void setSound(PianoRollSound sound) => state = state.copyWith(sound: sound);
 
