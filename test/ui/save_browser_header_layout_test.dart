@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -10,10 +11,62 @@ import 'package:muzician/models/save_system.dart';
 import 'package:muzician/store/save_system_store.dart';
 import 'package:muzician/store/songwriter_store.dart';
 import 'package:muzician/features/piano/piano_save_panel.dart';
+import 'package:muzician/ui/library_sheet.dart';
+import 'package:muzician/ui/save_browser_panel.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../support/studio_host.dart';
+
 void main() {
+  setUpAll(loadAppFont);
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  testWidgets('titles and Organise actions are whole at 320 px, large text', (
+    tester,
+  ) async {
+    useWindow(tester, const Size(320, 568));
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final saves = container.read(saveSystemProvider.notifier);
+    saves.selectProject(saves.createProject('Song', const ProjectConfig())!);
+    void expectWhole(String text) => expect(
+      tester
+          .renderObject<RenderParagraph>(
+            find.textContaining(text, findRichText: true).first,
+          )
+          .didExceedMaxLines,
+      isFalse,
+      reason: text,
+    );
+
+    await pumpStudio(
+      tester,
+      container,
+      scale: 1.5,
+      child: LibrarySheetScope(
+        close: () {},
+        child: SaveBrowserPanel(title: 'Add from Library', onPick: (_) {}),
+      ),
+    );
+    expectWhole('Add from Library');
+
+    await pumpStudio(
+      tester,
+      container,
+      scale: 1.5,
+      child: SaveBrowserPanel(
+        key: const Key('library'),
+        rootFolderId: container.read(saveSystemProvider).selectedProjectId,
+        onLoad: (_) {},
+      ),
+    );
+    await tester.tap(find.byKey(const Key('libraryOrganise')));
+    await tester.pumpAndSettle();
+    for (final action in ['Move', 'Rename', 'Delete']) {
+      expectWhole(action);
+    }
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets(
     'the Library fits with a linked banner at compact and wide sizes',

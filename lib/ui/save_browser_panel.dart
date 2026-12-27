@@ -1508,13 +1508,19 @@ class _SaveBrowserPanelState extends ConsumerState<SaveBrowserPanel> {
       minimumSize: const Size.fromHeight(46),
       side: BorderSide(color: palette.glassBorder),
     );
+    // Three across: the narrowest phones have no room for the usual padding.
+    final third = outlined.copyWith(
+      padding: const WidgetStatePropertyAll(
+        EdgeInsets.symmetric(horizontal: 4),
+      ),
+    );
     Widget action(String label, VoidCallback? onPressed, {Color? color}) =>
         Expanded(
           child: OutlinedButton(
             key: Key('libraryOrganise-$label'),
             style: color == null
-                ? outlined
-                : outlined.copyWith(
+                ? third
+                : third.copyWith(
                     foregroundColor: WidgetStateProperty.resolveWith(
                       (states) =>
                           states.contains(WidgetState.disabled) ? null : color,

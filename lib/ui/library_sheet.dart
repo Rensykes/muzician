@@ -113,7 +113,8 @@ class LibraryHeader extends StatelessWidget {
                     ),
                 ],
               ),
-              maxLines: 1,
+              // Large text leaves no room for the whole title on one line.
+              maxLines: MediaQuery.textScalerOf(context).scale(10) > 12 ? 2 : 1,
               overflow: TextOverflow.ellipsis,
             ),
           ),

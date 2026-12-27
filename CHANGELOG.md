@@ -147,6 +147,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Writer: a rhythm of three bars, as **Move bars to new section…** could leave, opens in the editor and keeps its length instead of failing.
 - Piano Roll: on a phone the time signature is no longer cut while no column is selected.
 - Piano Roll: the **32t** snap is 32 steps; it used to set 16.
+- Library: on the narrowest phones with large text, the title of **Add from Library** and the **Rename** button of **Organise** are no longer cut.
 - Writer: in the preview of a rhythm, each stroke stands on its beat; towards the end of the bar they used to slip before it.
 
 ## [2.0.0] - 2026-10-28
