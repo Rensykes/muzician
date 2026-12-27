@@ -113,15 +113,15 @@ bool snapshotOffKey(
 IconData saveInstrumentIcon(String instrument) {
   switch (instrument) {
     case 'piano':
-      return Icons.piano;
+      return Icons.piano_outlined;
     case 'piano_roll':
-      return Icons.grid_on;
+      return Icons.view_timeline_outlined;
     case 'writer_block':
       return Icons.library_add;
     case 'songwriter':
       return Icons.library_music;
     case 'fretboard':
     default:
-      return Icons.music_note;
+      return Icons.grid_on_rounded;
   }
 }

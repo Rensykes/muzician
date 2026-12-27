@@ -108,6 +108,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Writer: the track menu of **Play along** shows each track's icon and sound under its name.
 - Writer: muting a chord track in the **Mixer** silences its rhythm too, as the mute in its header does. The rhythm keeps a mute of its own.
 - Writer: the notice after an import and the list of saved chords say **Guitar** and **Library**, as the rest of the app does, instead of Fretboard and Harmony library.
+- Writer: voicings, saved chords and the melody's *Edit performance* use the icons of the Fretboard and Piano tabs.
 
 ### Fixed
 

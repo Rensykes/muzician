@@ -928,8 +928,8 @@ class BarRow extends ConsumerWidget {
                   key: Key('harmonyLibrarySave_${entry.id}'),
                   leading: Icon(
                     instrument == HarmonyLaneInstrument.piano
-                        ? Icons.piano
-                        : Icons.music_note,
+                        ? Icons.piano_outlined
+                        : Icons.grid_on_rounded,
                     color: StudioPalette.of(context).violet,
                   ),
                   title: Text(entry.name),
@@ -1357,9 +1357,8 @@ class BarRow extends ConsumerWidget {
       )
       .firstOrNull;
 
-  /// Instrument icon for a save block: piano for a piano save, guitar
-  /// (music note) for a fretboard save. Falls back to a bookmark when the
-  /// referenced save can't be resolved.
+  /// Instrument icon for a save block: that of the Piano or Fretboard tab, or
+  /// a bookmark when the referenced save can't be resolved.
   IconData _saveIcon(WidgetRef ref, SongBlock save) {
     final saveState = ref.read(saveSystemProvider);
     final snapshot = resolveBlockSnapshot(
