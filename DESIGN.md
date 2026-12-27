@@ -20,16 +20,16 @@ A guitarist or pianist writes during rehearsal in moderate/dim light, holding an
 
 Settings → Appearance exposes two palettes, Studio Flow · Mint (default) and Studio Flow · Lime. They share behavior, composition and typeface and differ only in colour. Missing, unknown and retired preference values (`studio`, `studioMuzician`) resolve to Mint. `StudioPalette.isStudio` is false only for `StudioPalette.legacy`, the look of hosts mounted without an app theme. No system/light mode in this phase. Shared components resolve the nearest inherited palette so a dialog is not silently restyled by a global mutable singleton.
 
-Studio Flow · Mint uses petrol `#10191C` with mint `#81EAC7` and amber `#FFCB83`. Studio Flow · Lime uses black `#0E0E10` with lime `#E4FA67` and peach `#FFAC85`. Both use flat backgrounds. In Writer, the Guitar Pro preview stacks on compact screens and splits into overview and import details on wide screens. A note-only section shows its material before the Add Harmony action. Compact practice opens full screen without rotation; the instrument preview in Explore is independent of the saved performance target.
+Studio Flow · Mint uses petrol `#10191C` with mint `#81EAC7` and amber `#FFCB83`. Studio Flow · Lime uses black `#0E0E10` with lime `#E4FA67` and peach `#FFAC85`. Both use flat backgrounds. In Writer, the Guitar Pro preview stacks on compact screens and splits into overview and import details on wide screens. A note-only section shows its material before **+ Add track**. Compact practice opens full screen without rotation; the instrument preview in Explore is independent of the saved performance target.
 
 Studio Flow composition, matched against the approved mockups:
 
 - An applied scale is a state of the **Scale** control itself, on Fretboard, Piano and Piano Roll: root-note colour, tinted fill and outline, never colour alone; an off-key chord turns it to the warning colour with its icon.
 - Drawers: one 16px side margin shared by title, chips, tabs and rows, 8px between pills, 36px pills inside 44px targets with centred labels.
-- Playback: the playhead crosses every lane, and what sounds now stands out by colour and size: notes and strum strokes take the playback colour, drum hits, already in that colour, turn to the primary text colour. Only the row under the playhead listens to the tick.
+- Playback: the playhead crosses every track, and what sounds now stands out by colour and size: notes and strum strokes take the playback colour, drum hits, already in that colour, turn to the primary text colour. Only the row under the playhead listens to the tick.
 - Typeface: Outfit (bundled, OFL) for every label, including canvas text and buttons. Read it from `StudioPalette.fontFamily` wherever a painter or a button's own `textStyle` bypasses the theme.
 - One main filled action per screen (**Add to Writer**, **Play along**, **Play**, **Create & open Writer**, **Update**); otherwise a fill only marks the active tool or segment, and menus stay neutral. Radius 10, flat cards without borders, hairline dividers between sections.
-- Writer: title and draft row, transport row, then sections with lanes drawn as real note and drum previews. Bars are numbered through the song, not per section.
+- Writer: project and version-status row, transport row, then sections with tracks drawn as real note and drum previews. Bars are numbered through the song, not per section.
 - Fretboard and Piano: menus beside the title, board, then the chord symbol with its notes, Save idea and Add to Writer on one row, then the inspector. Unselected notes stay legible but quiet; selected ones take the accent.
 - Piano adds a 44px overview strip under the keys: the whole range, the selected notes and the visible octaves. Dragging or tapping it scrolls the keyboard and never changes the selection.
 

@@ -116,8 +116,8 @@ as read-only raw text. Each entry offers **Copy**, **Export**, and confirmed
 until explicitly deleted.
 
 The Settings screen has five groups, each under its heading: **Appearance**
-(theme), **Music** (flat note names, default Harmony instrument), **Sound**
-(preview volume, guitar sound, metronome), **Display** (skip the out-of-key
+(theme), **Music** (flat note names, default chord instrument), **Sound**
+(preview volume, default guitar sound, metronome), **Display** (skip the out-of-key
 warning) and **Data & feedback** (recovery, Send feedback).
 
 Export preserves the stored string's UTF-8 bytes without decoding or
@@ -435,7 +435,7 @@ Stores app-wide preferences persisted to `SharedPreferences`:
 |---|---|---|
 | `suppressOutOfKeyAlert` | `false` | Suppress the out-of-key confirmation dialog |
 | `noteVolume` | `0.8` | Playback volume (0.0–1.0) |
-| `guitarTone` | `clean` | Device-local Clean or Distorted electric guitar, chosen in Settings, in Fretboard's Sound menu or in a guitar track's sheet; shared with Writer Harmony, Guitar Strum and legacy Melody guitar playback, but not explicit Melody lane sounds |
+| `guitarTone` | `clean` | Device-local Clean or Distorted electric guitar, chosen in Settings (**Default guitar sound**) or in Fretboard's Sound menu; followed by the Writer's guitar tracks without a sound of their own and by older Melody lanes without one, and the sound a new guitar track starts with |
 | `showNoteLabels` | `true` | Render note-name text on instrument canvases |
 | `noteSpelling` | `sharps` | Global musical-label spelling; **Prefer flat note names** selects `flats` |
 | `themeVariant` | `flowMint` | Device-local `flowMint` or `flowLime` palette |

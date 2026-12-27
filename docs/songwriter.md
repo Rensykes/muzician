@@ -15,34 +15,43 @@ Settings does not change that preference.
 
 ## Studio workspace
 
-Writer follows the appearance chosen in Settings. The title row holds the
-editable project name, the draft status, **Undo** and the Writer menu; Undo
-stays available after the last section is removed. In that menu, **Save
-version** saves through the existing named Save flow; **Writer versions** opens whole-project versions alongside **Section
-blocks**. **Draft** means the active project session is saved automatically.
-**Draft changed** means it differs from the bound named Writer version; it is
-not a warning that the draft will disappear. The Writer menu retains New
-project, Import, Undo/Redo, version browsing, structure editing, and project renaming.
+Writer follows the appearance chosen in Settings. The first row of the header
+holds the project's name, which opens the project picker, the version status,
+**Undo**, **Redo** and the Writer menu (`•••`); Undo stays available after the
+last section is removed. The status says how the song stands against its named
+versions and opens them: **Draft** (no version yet), **Saved** (same as the open
+version) or **Edited** (different). It is never a warning that the song may be
+lost: the active session is saved automatically.
 
-The unframed transport exposes key, BPM, play/stop, and metronome. It wraps at narrow
-widths and larger text sizes. Its key and BPM values use a single compact line;
-all transport and history controls retain 44-pixel touch targets. The Writer
-menu keeps these commands available as well. Project-key changes still require
-confirmation.
+The second row holds play/stop, BPM, time signature, key and **Play along**. BPM
+opens the tempo sheet; time signature and key open **Project settings**, where a
+new key still requires confirmation. The rows wrap at narrow widths and larger
+text sizes, and every control keeps a 44-pixel touch target. Below 360 pixels
+Redo moves into the menu, the status is an icon and the key is only in **Project
+settings**.
+
+The Writer menu has three groups: *Versions* (**Save version**, **Versions**),
+*Song* (**Mixer** for the whole song, **Project settings…**, **Reorder
+sections…**) and *View* (**Collapse all sections** or **Expand all sections**,
+**Metronome**, **Writer tour**). New projects and imports are in the project
+picker.
 
 Only the primary mouse button drags or resizes a melody block. Right-click and
 middle-click are ignored on web and desktop.
 
-Sections keep their name, bars, repeat count, Mixer icon, and **Section actions**
-menu in a compact row, reflowing when space is limited. **Remove section** lives
-in that menu and remains recoverable with Undo. The chevron at the start of the
-row folds a section to its heading plus a one-line summary (bars, repeats,
-lane count); **Collapse all** / **Expand all** above the sections do the same
-for every section. Folding is session view state only — it is not saved with
-the project, does not dirty the draft and does not enter Undo — and playback
-entering a folded section unfolds it. **Move bars to new section…** in the
-same menu moves a chosen bar interval into a new section right after this
-one: blocks crossing a boundary are split there (harmony sub-bar segments
+A section's heading has its name, bars, repeat count, **Mixer** and `•••` in a
+compact row, reflowing when space is limited. The `•••` sheet has **Play from
+here**, **Add track**, **Rename…**, **Move up**, **Move down**, **Move bars to new
+section…**, **Merge with next section…** and **Delete section**, which happens at
+once and is recoverable with Undo. Tapping the name folds the section to its
+heading plus a one-line summary (bars, repeats, track count); **Collapse all
+sections** in the Writer menu does the same for every section. Folding is session
+view state only — it is not saved with the project, does not mark the song as
+edited and does not enter Undo — and playback entering a folded section unfolds
+it.
+
+**Move bars to new section…** moves a chosen bar interval into a new section right
+after this one: blocks crossing a boundary are split there (harmony sub-bar segments
 and melody notes are partitioned, clipped at the cut as an import cut
 would), blocks after the interval shift left, and lane anchors are remapped
 onto the new section's lanes. Drums and rhythms repeat their pattern, so each
@@ -65,12 +74,10 @@ with the reason shown in the dialog, and a successful move is one Undo step.
 This is how a long import with no section marks gets broken into manageable
 sections: move an interval out, fold the rest.
 
-**Reorder lanes…** in the same menu (shown when a kind has two lanes) lists
-the section's lanes with 44-pixel up/down arrows. The sheet renders fixed
-kind groups (harmony, unresolved saves, drums, melody, guitar strum,
-audio), so a lane moves within its own kind; the new order persists in the
-saved lane `order`, and each tap is one Undo step. Reordering Harmony lanes
-can change which one is primary.
+**Move up** and **Move down** in a track's sheet move it among the tracks of its
+kind, in the order the section draws them; the new order persists in the saved
+lane `order`, and each tap is one Undo step. Moving a chord track to the top
+makes it the primary one.
 
 **Move to section…** in a track's sheet (shown with more than one section)
 moves the whole track — same lane ids, blocks at the same bars — to the end of
@@ -83,7 +90,7 @@ never lengthened implicitly). A rhythm or a voicing lane does not move without
 its chord track; an explicitly unassigned Guitar Strum lane travels as-is. One
 Undo step.
 
-**Merge with next section…** in the same menu appends the next section's
+**Merge with next section…** in the section's sheet appends the next section's
 bars to this one and removes it: the second section's blocks are offset by
 this section's length, with patterns, canonical saves and block lyrics
 untouched, and the merged section keeps this section's id, label, repeat
@@ -115,11 +122,13 @@ Exact Harmony labels remain literal and gain no inferred degree. A single
 section uses the available width; multiple sections flow into two columns
 only at widths of at least 1100 logical pixels.
 
-Tapping a block opens its contextual sheet. Common play, chord-change, and
-verse-lyric actions appear first, with every applicable advanced action below:
-voicings/library, replacement, native instrument editing, rename, a copy in the
-Library, and removal. This reuses the existing editor flows rather than introducing
-a second editor with separate musical state.
+Tapping a chord opens its sheet: **Play from here**, **Preview on Fretboard** or
+**Preview on Piano**, **Change chord** (with **From library** inside it), **Split
+bar**, **Voicings**, **Rhythm** for its bars, **Edit in Fretboard** or **Edit in
+Piano**, **Lyrics**, **Rename saved idea…**, **Save a copy to Library…** and
+**Delete chord**. A bar with several chords lists them with a **Change** button
+each, and has **Change split** and **Merge bar**. The sheet reuses the existing
+editor flows rather than introducing a second editor with separate musical state.
 
 Rhythm blocks use neutral strips with accented down/up previews. The rhythm
 editor follows the canonical project beat grid:
@@ -273,7 +282,9 @@ instrument it was in the file.
 A track without a name of its own is called by what it is, *Guitar chords*,
 *Piano melody*, *Drums*, *Audio*, with a number from the second of the
 song on. The name is computed (`songwriter_name_rules.dart`), the same in the
-header, Mixer, Play along and dialogs, and is never saved. Names that older
+header, Mixer, Play along and dialogs, and is never saved. The Mixer of the whole
+song calls a track by the name given in the first section that has one
+(`songTrackName`). Names that older
 versions wrote by themselves (*Harmony*, *Beat*…) are shown the same way and
 left as they are in the project. **Rename…** holds the given name only; emptying
 it goes back to the computed one. For a track of several sections it asks *This
@@ -415,9 +426,9 @@ The block keeps its canonical Save; `_applyCanonicalSnapshots` copies Save
 content with `copyWith`, so the segments survive reconciliation.
 
 Import needs no open project: a file is a whole song, so it creates its project
-whether a project, the Dump or nothing is selected. Leaving the Dump keeps its
-sketch; leaving a project with unsaved changes asks Keep / Discard / Cancel as
-**New project** does. **New project** itself still starts from a project.
+whether a project, the Dump or nothing is selected. Leaving the Dump or a
+project keeps its sketch; a song written with no project open is offered one
+first, as **New project** does.
 
 Every distinct chord becomes exact Harmony saves in an **Imported chords**
 folder of the new project, so it appears in the Harmony library and the Save
@@ -433,15 +444,15 @@ back to the file's `midi` when both are gone. A tuning with no preset adds
 Piano saves only; a voicing behind the capo, past fret 24 or with two notes on a
 string adds no Fretboard save, and pitches outside the 88 keys add no Piano
 save. The import confirmation names what was left out; every chord still plays
-from the file. A bar's action sheet lists **Fretboard: chord · bar N, beat M**
-and **Piano: chord · bar N, beat M** for each of its chords: they load that
-shape — with its tuning and capo on the Fretboard — into the instrument tab to
-look at, without a linked edit. Imported chords are otherwise placement-only
-content, offering play, lyrics and removal rather than chord editing.
+from the file. The sheet of a bar with several chords gives each one a
+**Fretboard** and a **Piano** button: they load that shape — with its tuning and
+capo on the Fretboard — into the instrument tab to look at, without a linked
+edit. **Change chord**, or **Change** beside one of several, replaces an imported
+chord with a Writer chord; the others stay as the file wrote them.
 
 ### Import a MIDI file (`.mid` / `.midi`)
 
-**Import** also accepts a Standard MIDI File and opens it as a new project
+**Import a song** also accepts a Standard MIDI File and opens it as a new project
 (`importMidiFile` in `midi_import_rules.dart`, reading with `dart_midi_pro`;
 the flow picks by extension in `songwriter_import_flow.dart`). The shared step
 "tracks of notes on the Writer grid → sections of at most 32 bars"
@@ -493,7 +504,7 @@ picker to `FileType.any` with a content check is a possible follow-up.
 
 ### Import a Guitar Pro file (`.gp` / `.gpx` / `.gp3`–`.gp5`)
 
-**Import** also opens a Guitar Pro 6, 7 or 8 file (`.gpx` = GP6, `.gp` =
+**Import a song** also opens a Guitar Pro 6, 7 or 8 file (`.gpx` = GP6, `.gp` =
 GP7/GP8) or a binary Guitar Pro 3, 4 or 5 file (see below) as a new project (`importGuitarProFile` in
 `guitar_pro_import_rules.dart`; the containers are unpacked in
 `guitar_pro_container_rules.dart`; the flow picks by extension in
@@ -663,7 +674,7 @@ The block action sheet opens its native Piano or Fretboard editor, and
 the bar's own shape first, then common alternatives
 (`songwriter_chord_preview_rules.dart`). Exact Piano
 or valid Fretboard Chord selections also become Harmony, retaining the chosen
-name and native notes even without recognition. They appear in Harmony Library
+name and native notes even without recognition. They appear in the Library
 and offer **Change chord**, with **From library** inside it. Root, quality, and Roman
 numeral remain absent until the user explicitly chooses a chord; theory and
 voicing suggestions require that identity. Exact Harmony playback retains
@@ -739,7 +750,7 @@ Wheel chord symbols and Roman numerals follow the device's text-size setting.
 Each of the seven degrees exposes a labeled accessibility action that selects
 the same chord as its visible wedge.
 
-KEY, chord tools, and musical previews use the global Sharps/Flats preference.
+The key, chord tools, and musical previews use the global Sharps/Flats preference.
 Custom Save names and exact Harmony labels stay literal; recognized slash chords
 preserve their bass note when displayed in either spelling.
 
@@ -763,6 +774,7 @@ Which lanes are one track of the song is in `songwriter_track_rules.dart` (see
 | `trackAnchor(section, lane)` | The Harmony lane a rhythm or a voicing lane is part of, or `null` for a lane that is a track of its own. |
 | `laneTrackId(section, lane)` / `laneOfTrack(section, trackId)` | The track of a lane, and the lane of a track. |
 | `songTracks(sections)` | The tracks of the song in the order they first appear, each with the sections it is in and the nearest one to a given section. |
+| `trackLanes(sections, section, lane)` / `changeTrackLanes(project, …)` | The lanes a gesture on the *Whole song* reaches, a rhythm through its chord track, and the change to all of them. |
 | `trackContinuation(section, lane)` / `trackRhythmPattern(section, lane)` | The empty lane that goes on with a track in another section, and the pattern its rhythm plays. |
 
 ### Repeat semantics
@@ -865,9 +877,10 @@ tuning, capo, and fret count. The target and positions persist with the Writer
 session and in canonical Writer block saves, so reopen and reuse preserve them.
 The target chooses the physical view and mapping independently of the Melody
 lane's **Sound**: Piano, Clean guitar, or Distorted guitar. Newly created Melody
-lanes default to Piano. Older lanes without an explicit sound display **Pattern
-sounds** (**Pattern** in the header): each pattern's performance target chooses piano or guitar, and guitar
-uses the shared device tone until a sound is chosen. An explicit choice affects
+lanes default to Piano, or to Clean guitar for a guitar track. Older lanes without
+an explicit sound show the sound they play: each pattern's performance target
+chooses piano or guitar, and guitar uses the shared device tone until a sound is
+chosen. An explicit choice affects
 only that lane, not the global guitar tone or performance mapping, and takes
 effect on the next transport start. Positions follow a note through Piano Roll
 edits by note ID and MIDI pitch; a removed or pitch-changed note must be mapped
@@ -945,9 +958,9 @@ when editing Writer note patterns.
 reach `startPlayback` only while play-along is open. Count-in runs one bar of
 metronome on the transport clock before the first tick and publishes
 `SongwriterPlaybackState.countInBeatsLeft`. A practice tempo scales the tick
-(`practiceTickDuration`) and drops audio clips. **Loop section** is read live at
+(`practiceTickDuration`) and drops audio clips. **Loop** is read live at
 each section-pass end (`practiceLoopJumps`) and moves the tick, the event cursor
-and the clip cursor back to the pass start. **Mute chords** flattens
+and the clip cursor back to the pass start. **Mute** (the chords) flattens
 `withChordLanesMuted(project)`, a copy; the stored lanes keep their mute.
 The panel follows one track of the song. `playAlongFollowOptions` lists the
 choices, each track once: Notes, Drums, then Chords, a chord track with its
@@ -984,7 +997,7 @@ tick-indexed event list the transport walks:
   uses native MIDI notes or fret positions in their original register.
   Symbolic Harmony uses `chordNotes` stacked ascending from octave 4, falling
   back to `chordRootPc` + `chordQuality` intervals. Silent blocks stay silent.
-  A block that carries sub-bar `chordSegments` (see **Import** below) instead
+  A block that carries sub-bar `chordSegments` (see **Import a song** above) instead
   fires one stab per segment, on that segment's own tick, using the segment's
   `midiNotes` when it has them.
 - **Save blocks** resolve their canonical save first, then retained fallback
@@ -1107,7 +1120,7 @@ Provider: `songwriterProvider` (`NotifierProvider<SongwriterNotifier, Songwriter
 
 | Method | Description |
 |---|---|
-| `newProject()` | Reset the active project's Writer session. Writer's **New project** action creates a separate Save System project and uses the protected project-switch flow described above. |
+| `newProject()` | Reset the active project's Writer session. **New project** in the project picker does not use it: it creates a separate Save System project. |
 | `setTempo(tempo)` / `setMeter(beatsPerBar, beatUnit)` | Set the Writer's value, then the selected project's `ProjectConfig`; local without a real project. A new meter refits split bars and clears undo history. |
 | `setKey(root, scaleName)` | The Writer's own key, without a real project; recomputes harmony-lane Roman numerals. A project's key changes through its confirmation dialog. |
 | `setProjectName(name)` | Renames the Writer project and its folder; a name the folder refuses changes neither. |
@@ -1115,6 +1128,7 @@ Provider: `songwriterProvider` (`NotifierProvider<SongwriterNotifier, Songwriter
 | `addSongTrack(sectionId, trackId)` | Gives a section a track of the song it does not have, with its sound and rhythm; one Undo step. |
 | `addMelodyPattern` / `addGuitarStrumPattern`, their block adders and update methods | Create and edit named melody patterns and strum patterns. Melody `lengthTicks` is normalized to whole bars on save; placement validation uses the last-note bar for normalized melodies and the rounded-up stored length for legacy non-bar-aligned patterns until their next save. |
 | `setBlockPlacement(...)` | Move or resize while preserving pattern content; Melody validation also protects expanded repeat occupancy and existing repeat origins. |
+| `setLaneMuted(...)` / `setLaneVolume(...)` / `setLanePan(...)` / `renameLane(...)` | Set a lane, or with `wholeSong` every section that has its track, as one Undo step. Values that are already there write nothing. |
 | `assignRhythm(...)` / `removeRhythm(...)` / `setRhythmReplacesHit(...)` / `copyRhythmPattern(...)` | Change the rhythm of a chord track in a section or in some bars, one Undo step each; `lastRhythmError` says why one refused. |
 | `setHarmonyLaneGuitarTone(...)` | Gives a guitar chord track its own sound; null follows the device preference again. |
 | `repeatMelodyBlock(...)` / `setMelodyLaneSound(...)` | Create a linked placement at a valid start / set an explicit sound for one Melody lane. |
@@ -1154,16 +1168,16 @@ versions can be inspected.
 
 ## Undo / Redo
 
-Writer's overflow menu contains **Undo** and **Redo**; Studio also exposes
-an Undo icon in the title row. Both controls have
+**Undo** and **Redo** are in the first row of the header; below 360 pixels Redo is
+in the Writer menu. Both have
 accessible button labels, can be reached with Tab, and activate with Enter or
 Space. The active project keeps up to 50 prior immutable snapshots in memory,
 including melody and strum
 patterns and audio references. Text dialogs apply once when saved, confirmed
 pickers and other dialogs commit once, and canceling discards a text draft;
 drag and slider gestures commit once on release. A new edit after Undo clears
-Redo. Switching projects, choosing
-**New Writer Project**, loading a named save/snapshot, or changing the meter
+Redo. Switching projects, creating a
+new one, loading a version, or changing the meter
 (which refits the parts of split bars) clears both history branches.
 
 The project's name, key, tempo and meter are not undo steps. Undo and Redo
@@ -1196,7 +1210,7 @@ the symbol/name. Example in C major: a saved F-major voicing shows `IV`.
 
 The Writer save panel has two views:
 
-- **Writer versions** save and load a whole `SongwriterProjectSnapshot`. Saving
+- **Versions** save and load a whole `SongwriterProjectSnapshot`. Saving
   captures current canonical content for every resolvable block, including
   patterns, clips, and required audio metadata. Loading restores that version's
   recoverable musical content without overwriting shared root saves or changing
@@ -1205,7 +1219,9 @@ The Writer save panel has two views:
   creates a new Writer-owned save for that older content and keeps blocks that
   shared the same save linked together. A load starts clean against the
   materialized version.
-- **Section blocks** browse, rename, and use individual linked block saves.
+- **Section blocks** browse, rename, and use individual linked block saves. Whole
+  rolls saved in the Piano Roll are here too, and go in as a melody (see
+  [From the Piano Roll](#from-the-piano-roll)).
   A same-project Writer-native save can be placed with **Add to Writer**,
   restoring its pattern or clip
   and seeding local lyrics. Reusing a save in another section adds a link to
@@ -1224,7 +1240,7 @@ Writer summarizes the difference before loading and applies the current
 project config to the active session. The saved version remains unchanged.
 Project config retrofits do not rewrite named Writer versions.
 
-**Writer saves** opens in the Library sheet: title and tabs stay fixed while
+**Versions**, in the Writer menu or from the status, opens in the Library sheet: title and tabs stay fixed while
 each tab scrolls its own saves, so they remain reachable on short screens.
 Loading a version or adding a block closes it and shows the result in Writer.
 
@@ -1239,9 +1255,9 @@ project settings sheet changes both. The tempo set from the Writer's BPM control
 or in that sheet is stored in the project, so it survives a restart and
 reaches the Piano Roll; unlike the sheet's **Apply**, the BPM control does not
 retime saved Piano Roll ideas. Without a real project the tempo stays local to
-the Writer. The key chip opens a
-project-key picker; setting, changing, or clearing tonic and scale/mode asks
-for confirmation before updating the project. Fretboard and Piano use the
+the Writer. The key in the header opens **Project settings**; setting, changing,
+or clearing tonic and scale/mode asks for confirmation before updating the
+project. Fretboard and Piano use the
 same confirmed project-key workflow. Cancel leaves the project unchanged,
 and a dialog opened for another project cannot update the current one.
 Instrument handoff asks for a real project inside its own sheet if
@@ -1271,7 +1287,7 @@ filled in, so a recognized chord takes two taps:
   chord keeps its symbol, root, quality and pitch names; Writer picks its
   voicing. **Exact notes** keeps the full instrument snapshot and the chosen
   name, needs no recognized chord, has no symbolic identity and appears in the
-  Harmony Library; **Change chord** replaces it.
+  Library; **Change chord** replaces it.
 - **Where**: the section and the chord track, both as menus (a single matching
   track is only named; a missing one is announced and made), then the bars.
   A bar that is taken shows what it holds, repeats included. The sheet proposes

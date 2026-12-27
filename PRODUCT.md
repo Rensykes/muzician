@@ -16,19 +16,19 @@ Muzician is a songwriting workspace that connects guitar and piano exploration, 
 
 The chosen product direction is **Studio** (18 October 2026): a precise, calm songwriting workbench with the musical surface first and contextual tools close to it. This document defines the target and the existing musical contracts; implementation status is tracked in [the Studio ledger](docs/studio-redesign/PROGRESS.md).
 
-Writer Harmony lanes are instrument-bound to Piano or Fretboard. Projects
-created through the usual project flow use the app's configured default,
-prompting when it has not been set; each new section starts with a primary lane
-using that project's default. **New project** in Writer asks for Piano or
-Fretboard each time and stores the choice on that project without changing the
-app-wide default. An authored chord has one canonical Save containing both
+Writer is written in tracks: Chords, Notes, Drums and Audio. A track is the same
+one in every section that has it, so it can be named, mixed and followed through
+the song. A chord track is bound to Guitar or Piano and carries its rhythm and
+its voicings. **New project** asks for a name and for the instrument of the first
+chord track, with the default from Settings already chosen; each new section
+starts with a chord track on the project's instrument. An authored chord has one canonical Save containing both
 its Writer chord and native instrument realization. Shared-save edits offer an
 explicit all-uses update or a copy in the Library; replacing a Writer chord is a
 separate action that preserves its placement and lyrics.
 
 Harmony also accepts named, exact Piano and Fretboard Chord selections without
 chord recognition. These retain native notes and positions, remain reusable in
-the project's Harmony Library, and offer Change chord and Replace chord.
+the project's Library, and offer Change chord.
 Fretboard Free is for exploration and saved ideas; it cannot enter or play in
 Writer. Converting Free ideas into melody is outside this workflow.
 
@@ -37,10 +37,10 @@ Full shows every note label in both Chord and Free; Solo labels only selected
 positions. Piano uses the same Full/Solo rule while retaining all physical keys.
 
 Guitar audition uses a plucked electric-guitar voice, with Clean and Distorted
-tones. The tone is a device preference, shared by Fretboard, Writer Harmony and
-Guitar Strum, and legacy Melody guitar playback, rather than part of a saved
-chord. Explicit Melody lane sounds are independent. Writer exposes the same
-Sound menu on Fretboard Harmony lanes. Fretboard offers explicit down/up
+tones. The tone is a device preference for Fretboard, and the sound new guitar
+tracks start with, rather than part of a saved chord. Every guitar track in Writer
+then keeps a sound of its own, in a section or in the whole song; a track without
+one follows the preference. Fretboard offers explicit down/up
 strums of the selected strings, including unrecognized shapes. A strum requires
 one selected position per string and preserves tuning, capo and doubled pitches.
 
@@ -59,32 +59,32 @@ labels retain their meaning. Writer's chord wheel supports seven-degree scales;
 other configured scales open the root/quality picker directly without changing
 the key.
 
-Writer supports reusable section-level melody and guitar-strum patterns.
-Strum patterns use an explicitly selected Fretboard Harmony lane and preview
-their down/up events on each tile. Within
-a section, each Fretboard Harmony lane can be assigned to only one Guitar
-Strum lane; occupied targets are hidden from other strum selectors.
-Unassigned lanes reserve no target.
+Writer supports reusable melodies and rhythms.
+A rhythm is how a chord track is played: down and up strokes on Guitar, whole
+chords on Piano. It is chosen for some bars, a section or the whole song, can be
+heard before it is chosen, and takes the place of the once-a-bar chord. A chord
+track has one rhythm in a section; a rhythm without chords stays visible and
+silent until it is given some.
 Melody patterns can target Piano or Fretboard, with saved note positions and a
 performance view gated when the current instrument cannot play every note.
 Melodies are named and their length is normalized to whole bars from the last
 note on save, edited with a Bars control in Piano Roll. Melody placements wrap
 across numbered bar rows and resize by whole bars within the placement limit:
 the last-note bar for normalized melodies, or the rounded-up stored length for
-legacy non-bar-aligned patterns until their next save. An accessible **Adjust
-placement** dialog offers the same edits without dragging. A shorter placement
+legacy non-bar-aligned patterns until their next save. An accessible **Placement…**
+dialog offers the same edits without dragging. A shorter placement
 clips notes at its edge. An over-long retained placement may move unchanged but
 any resize must fit the limit; it keeps its occupied bars and shows a silent
 tail without looping. Automatic repeats reserve their visible bars and cannot
 be silently displaced by a changed repeat period. Repeat / reuse creates a
-linked placement; Make Unique detaches just the selected placement.
-Each new Melody lane defaults to Piano and can instead select Clean or Distorted
-guitar independently of its pattern's performance target. Unset legacy lanes
+linked placement; Make unique detaches just the selected placement.
+Each new Notes track is made for Piano or Guitar and can change its sound
+independently of its pattern's performance target. Older tracks without a sound
 retain per-pattern sound and the shared guitar tone until explicitly changed.
-Writer's main menu can create a separate Save System project; Keep, Discard,
-and Cancel protect the current Writer session. Discard restores its bound
-named Save or clears the session and binding while retaining named Saves.
-Writer audio lanes remain part of the section sketch.
+Projects are created, opened, imported, renamed and deleted in one list, from any
+screen. The project left behind always keeps its song; a song written with no
+project open is offered one before another project replaces it.
+Audio tracks remain part of the section sketch.
 Writer provides bounded, project-scoped undo and redo so a draft can be
 explored and recovered.
 
@@ -107,7 +107,7 @@ Creative, clear, musician-first. Muzician should feel encouraging and musically 
 3. **Show theory in context.** Chord, scale, key, and voicing information should support a musical decision and remain optional.
 4. **Make the draft audible.** Let users hear changes in the section or arrangement they are writing.
 5. **Protect creative work.** Keep drafts recoverable with undo and redo, communicate save state clearly, and confirm project replacement before it begins.
-6. **Make the next handoff visible.** Instrument → Writer remains available. Harmony, saved voicings, melody, and guitar strums become Writer lanes; tempo, meter, and key carry over. Writer audio stays in Writer.
+6. **Make the next handoff visible.** Instrument → Writer is one sheet, already filled in. Chords, voicings, melodies and rhythms become Writer tracks; tempo, meter, and key carry over. Writer audio stays in Writer.
 
 ## Accessibility & Inclusion
 
@@ -127,6 +127,6 @@ Fretboard and Piano share a visible project context, full screen title, dominant
 
 Piano Roll retains all five tools, manual gestures, column detection, Stack Builder and Quick, scale, Library, Add from Library and Hum Recorder. Mobile keeps snap in the borderless tool row and the pitch range as a gesture-driven transport readout; the inspector is limited to Stack Builder and Selection. Record must identify humming-to-notes, not suggest audio track or MIDI recording. Selection of a time column remains distinct from note selection. Add to Writer takes the whole phrase to a Notes track of the song, notes and timing unchanged, and leaves the Roll as it was.
 
-Writer makes project/version actions, transport, section structure, Harmony source, chord/text relationship and contextual editing clearer. All lane types and existing safeguards remain available. Long songs stay navigable two ways: sections fold to a summary line as view-only state (never saved, never undoable), and a bar interval can move into a new section with all lanes' content preserved — the way to break up a long import that arrived without section marks. Rhythmic step editors group subdivisions by beat with usable touch targets. Save idea, reusable Harmony, current auto-persisted draft and named Writer version have distinct labels. The existing music logic and save/link semantics above remain authoritative.
+Writer makes project/version actions, transport, section structure, tracks, chord/text relationship and contextual editing clearer. All track types and existing safeguards remain available. Long songs stay navigable two ways: sections fold to a summary line as view-only state (never saved, never undoable), and a bar interval can move into a new section with all tracks' content preserved — the way to break up a long import that arrived without section marks. Rhythmic step editors group subdivisions by beat with usable touch targets. Save idea, saved chords, the current auto-saved song and named versions have distinct labels. The existing music logic and save/link semantics above remain authoritative.
 
 Success means users can identify the current project/workspace, play/select an idea, inspect a voicing, save it or place it in Writer, and edit/play a section without losing context. Verify empty, populated, long-name, exact-Harmony, out-of-key, shared-save and disabled-action states at compact and wide sizes. The selected concept images govern composition, density, control shapes and visual hierarchy. Compare populated runtime screenshots directly against them; implementation must preserve their character while adapting to real device safe areas, text scaling and actual musical content. Do not implement invented controls from them.
