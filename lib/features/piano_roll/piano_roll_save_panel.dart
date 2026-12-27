@@ -6,7 +6,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/project_config.dart';
 import '../../models/save_system.dart';
-import '../../schema/rules/roll_handoff_rules.dart';
 import '../../schema/rules/save_system_rules.dart';
 import '../../store/piano_roll_store.dart';
 import '../../store/save_system_store.dart';
@@ -41,11 +40,9 @@ class PianoRollSavePanel extends ConsumerWidget {
         final root = saveState.folders
             .where((folder) => folder.id == selectedId)
             .firstOrNull;
-        final snapshot = save.snapshot;
         return root != null &&
             isProjectRoot(root) &&
-            snapshot is PianoRollSnapshot &&
-            rollPhraseProblem(rollFromSnapshot(snapshot)) == null &&
+            isWriterRoll(save) &&
             isFolderInProject(saveState.folders, save.folderId, selectedId);
       },
       onUseInWriter: (save) => startRollHandoff(

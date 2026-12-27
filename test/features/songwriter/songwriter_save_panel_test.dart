@@ -303,6 +303,69 @@ void main() {
     );
   });
 
+  testWidgets('a saved roll goes from Section blocks to a Notes track', (
+    tester,
+  ) async {
+    useWindow(tester, const Size(390, 844));
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final saveSystem = container.read(saveSystemProvider.notifier);
+    final projectId = saveSystem.createProject('Song', const ProjectConfig())!;
+    saveSystem.selectProject(projectId);
+    final writer = container.read(songwriterProvider.notifier)
+      ..addSection(label: 'Verse', lengthBars: 4);
+    PianoRollSnapshot roll(List<Map<String, dynamic>> notes) =>
+        PianoRollSnapshot(
+          tempo: 120,
+          key: null,
+          numerator: 4,
+          denominator: 4,
+          totalMeasures: 4,
+          notes: notes,
+          pitchRangeStart: 48,
+          pitchRangeEnd: 84,
+          selectedColumnTick: null,
+          snapTicks: 1,
+          highlightedNotes: const [],
+        );
+    saveSystem
+      ..saveSnapshot(
+        'Two bar riff',
+        projectId,
+        roll(const [
+          {'midiNote': 60, 'startTick': 0, 'durationTicks': 4},
+          {'midiNote': 64, 'startTick': 20, 'durationTicks': 4},
+        ]),
+      )
+      ..saveSnapshot('Blank roll', projectId, roll(const []));
+
+    await pumpStudio(tester, container, child: const SongwriterSavePanel());
+    await tester.tap(find.text('Section blocks'));
+    await tester.pumpAndSettle();
+    final add = find.byKey(const Key('useWriterSaveButton'));
+    await tester.tap(find.text('Blank roll'));
+    await tester.pumpAndSettle();
+    expect(add, findsNothing);
+    await tester.tap(find.text('Two bar riff'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(add);
+    await tester.tap(add);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(_confirmKey));
+    await tester.pumpAndSettle();
+
+    final song = container.read(songwriterProvider);
+    final lane = song.sections.single.lanes.singleWhere(
+      (lane) => lane.kind == SongLaneKind.melody,
+    );
+    expect(lane.blocks.single.spanBars, 2);
+    expect(song.melodyPatterns.single.name, 'Two bar riff');
+    expect(find.textContaining('Added Two bar riff · Verse'), findsOneWidget);
+    writer.undo();
+    expect(container.read(songwriterProvider).melodyPatterns, isEmpty);
+    await tester.pump(const Duration(milliseconds: 600));
+  });
+
   testWidgets('a strum block with no chord track to play says what to add', (
     tester,
   ) async {

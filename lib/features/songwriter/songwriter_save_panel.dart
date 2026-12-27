@@ -13,6 +13,7 @@ import '../../ui/core/muzician_dialog.dart';
 import '../../ui/library_sheet.dart';
 import '../../ui/save_browser_panel.dart';
 import '../../utils/note_utils.dart';
+import '../piano_roll/piano_roll_writer_handoff.dart';
 import 'add_to_writer_sheet.dart';
 
 /// Writer's named Writer versions and reusable Section blocks.
@@ -53,40 +54,48 @@ class _SongwriterSavePanelState extends ConsumerState<SongwriterSavePanel> {
       callback(entry);
       return;
     }
-    final snapshot = entry.snapshot;
-    if (snapshot is! WriterBlockSnapshot ||
-        snapshot.laneKind == SongLaneKind.harmony) {
-      return;
-    }
-
-    final notifier = ref.read(songwriterProvider.notifier);
+    if (!_canUseInWriter(entry)) return;
     final added = await showAddToWriterSheet(
       context: context,
       sources: [
-        WriterSource(
-          label: entry.name,
-          laneKind: snapshot.laneKind,
-          add: (placement, _) =>
-              notifier.insertWriterBlockFromSave(
-                saveId: entry.id,
-                sectionId: placement.sectionId,
-                laneKind: snapshot.laneKind,
-                startBar: placement.startBar,
-                laneId: placement.laneId,
-                anchorLaneId: placement.anchorLaneId,
-                expectedProjectId: placement.projectId,
-                createSectionIfMissing: placement.sectionId == null,
-                stagedSectionLengthBars: newWriterSectionBars,
-              )
-              ? null
-              : notifier.lastHarmonyMutationError ??
-                    'That bar is taken or this save is no longer available.',
-        ),
+        switch (entry.snapshot) {
+          WriterBlockSnapshot(:final laneKind) => _blockSource(entry, laneKind),
+          _ => savedRollSource(ref, entry),
+        },
       ],
     );
     if (added == null || !mounted) return;
     _showFeedback(
-      'Added ${entry.name} · ${added.sectionName}, bar ${added.bar + 1}',
+      'Added ${entry.name} · ${added.sectionName}, '
+      '${sourceBars(added.source, added.bar)}',
+    );
+  }
+
+  bool _canUseInWriter(SaveEntry entry) => switch (entry.snapshot) {
+    WriterBlockSnapshot(:final laneKind) => laneKind != SongLaneKind.harmony,
+    _ => isWriterRoll(entry),
+  };
+
+  WriterSource _blockSource(SaveEntry entry, SongLaneKind laneKind) {
+    final notifier = ref.read(songwriterProvider.notifier);
+    return WriterSource(
+      label: entry.name,
+      laneKind: laneKind,
+      add: (placement, _) =>
+          notifier.insertWriterBlockFromSave(
+            saveId: entry.id,
+            sectionId: placement.sectionId,
+            laneKind: laneKind,
+            startBar: placement.startBar,
+            laneId: placement.laneId,
+            anchorLaneId: placement.anchorLaneId,
+            expectedProjectId: placement.projectId,
+            createSectionIfMissing: placement.sectionId == null,
+            stagedSectionLengthBars: newWriterSectionBars,
+          )
+          ? null
+          : notifier.lastHarmonyMutationError ??
+                'That bar is taken or this save is no longer available.',
     );
   }
 
@@ -251,9 +260,7 @@ class _SongwriterSavePanelState extends ConsumerState<SongwriterSavePanel> {
                           entry.folderId,
                           selected.id,
                         ) &&
-                        entry.snapshot is WriterBlockSnapshot &&
-                        (entry.snapshot as WriterBlockSnapshot).laneKind !=
-                            SongLaneKind.harmony,
+                        _canUseInWriter(entry),
                   ),
                 ),
               ],

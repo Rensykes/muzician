@@ -411,13 +411,13 @@ Each instrument has a thin save panel widget that wraps `SaveBrowserPanel` with 
 | `PianoRollSavePanel` | `lib/features/piano_roll/piano_roll_save_panel.dart` | `'piano_roll'` |
 | `SongwriterSavePanel` | `lib/features/songwriter/songwriter_save_panel.dart` | `'songwriter'` |
 
-The Writer panel separates whole-project **Writer versions** from individual
+The Writer panel separates whole-project **Versions** from individual
 **Section blocks**. A Writer-native block save can be browsed, renamed, or used
 in Writer, but is never loaded as a whole Writer version. Fretboard and Piano
 ideas in any folder of a project have an explicit **Add to Writer** action; Dump
 ideas stay in Dump. A whole roll has it too when it has notes and ends within
-32 bars: it goes in as a melody of its own, a copy that keeps no link to the
-save. Opening a linked voicing for editing offers **Update linked
+32 bars, in the Library of the Roll and among the **Section blocks**: it goes in
+as a melody of its own, a copy that keeps no link to the save. Opening a linked voicing for editing offers **Update linked
 save** only while that save still has a Writer link.
 
 ### `PianoRollSaveStackLoader` (`lib/features/piano_roll/piano_roll_save_stack_loader.dart`)

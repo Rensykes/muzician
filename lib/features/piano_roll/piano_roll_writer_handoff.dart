@@ -41,6 +41,20 @@ Future<void> startRollHandoff({
   );
 }
 
+/// Whether [save] is a whole roll with a phrase the Writer can take.
+bool isWriterRoll(SaveEntry save) => switch (save.snapshot) {
+  final PianoRollSnapshot snapshot =>
+    rollPhraseProblem(rollFromSnapshot(snapshot)) == null,
+  _ => false,
+};
+
+/// The whole roll in [save], which [isWriterRoll] accepts.
+WriterSource savedRollSource(WidgetRef ref, SaveEntry save) => _source(
+  ref,
+  rollFromSnapshot(save.snapshot as PianoRollSnapshot),
+  save: save,
+);
+
 WriterSource _source(WidgetRef ref, PianoRollState roll, {SaveEntry? save}) {
   final bars = rollPhraseBars(roll);
   final count = roll.notes.length;
