@@ -186,7 +186,7 @@ void main() {
     expect(
       shown,
       contains(
-        '5 of the file\'s 5 notes imported, in 2 lanes, 2 bars over 1 section.',
+        '5 of the file\'s 5 notes imported, in 2 tracks, 2 bars over 1 section.',
       ),
     );
     expect(shown, contains('tempo 1 time'));
