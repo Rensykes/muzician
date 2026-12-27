@@ -18,36 +18,6 @@ import 'package:flutter/services.dart';
 
 import '../theme/studio_theme.dart';
 
-// ── Scaffold ────────────────────────────────────────────────────────────────
-
-class MockupScaffold extends StatelessWidget {
-  final Widget child;
-  final String activeNavLabel;
-  const MockupScaffold({
-    super.key,
-    required this.child,
-    required this.activeNavLabel,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: StudioPalette.of(context).scaffoldBg,
-      body: Container(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: StudioPalette.of(context).gradientColors,
-          ),
-        ),
-        child: SafeArea(bottom: false, child: child),
-      ),
-      bottomNavigationBar: MockBottomNav(activeLabel: activeNavLabel),
-    );
-  }
-}
-
 // ── Compact app bar ─────────────────────────────────────────────────────────
 
 class CompactAppBar extends StatelessWidget {
@@ -1056,87 +1026,6 @@ class _WidgetSheet extends StatelessWidget {
             ),
           ),
         ),
-      ),
-    );
-  }
-}
-
-// ── Mock bottom nav ─────────────────────────────────────────────────────────
-
-class MockBottomNav extends StatelessWidget {
-  final String activeLabel;
-  const MockBottomNav({super.key, required this.activeLabel});
-
-  @override
-  Widget build(BuildContext context) {
-    final pad = MediaQuery.of(context).padding.bottom;
-    return Container(
-      height: 56 + pad,
-      padding: EdgeInsets.only(bottom: pad),
-      decoration: BoxDecoration(
-        color: StudioPalette.of(context).surface.withValues(alpha: 0.92),
-        border: Border(
-          top: BorderSide(color: StudioPalette.of(context).glassBorder),
-        ),
-      ),
-      child: Row(
-        children: [
-          _NavItem(
-            icon: Icons.music_note_rounded,
-            label: 'Fretboard',
-            selected: activeLabel == 'Fretboard',
-          ),
-          _NavItem(
-            icon: Icons.piano_rounded,
-            label: 'Piano',
-            selected: activeLabel == 'Piano',
-          ),
-          _NavItem(
-            icon: Icons.grid_on_rounded,
-            label: 'Roll',
-            selected: activeLabel == 'Roll',
-          ),
-          _NavItem(
-            icon: Icons.settings_rounded,
-            label: 'Settings',
-            selected: activeLabel == 'Settings',
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _NavItem extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final bool selected;
-  const _NavItem({
-    required this.icon,
-    required this.label,
-    this.selected = false,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final color = selected
-        ? StudioPalette.of(context).sky
-        : StudioPalette.of(context).textMuted;
-    return Expanded(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(icon, color: color, size: 22),
-          const SizedBox(height: 2),
-          Text(
-            label,
-            style: TextStyle(
-              color: color,
-              fontSize: 10.5,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ],
       ),
     );
   }
