@@ -93,7 +93,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Library: browsing no longer edits. A save's **⋯** is now **Organise…**, which opens Organise with that save already ticked; a folder's actions are in a sheet named after it.
 - Settings: grouped as **Appearance**, **Music**, **Sound**, **Display** and **Data & feedback**, with the guitar sound and the metronome added. They are the same preferences as on Fretboard, in the Writer and in the Piano Roll.
 - Navigation: the Writer tab is a page instead of a pencil, which now only means *rename*.
-- Help: a **Writer** page, with a button that starts the Writer tour.
+- Help: a **Writer** page, with a button that starts the Writer tour. The Fretboard page names the four groups of tunings.
 - Writer: adding a section block from the Library uses the same sheet, with the bars to choose from instead of a number to type, and says before confirming when a rhythm has no chords to play.
 - Writer: bass tracks imported from MIDI and Guitar Pro files play on the clean guitar, as a plucked string, instead of the piano. Songs already imported keep their sound.
 - Writer: **Duplicate** on a chord track copies its rhythm with the chords.

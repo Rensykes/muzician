@@ -321,8 +321,8 @@ class _FretboardInfoTab extends StatelessWidget {
               icon: Icons.tune,
               label: 'Tuning',
               desc:
-                  'Choose from 10 presets: Standard, Drop D, Open G, Open D, Open '
-                  'E, DADGAD, Half-step Down, Full-step Down, Open A, Open C.',
+                  'Choose from 26 tunings in four groups: Standard, Drop, Open '
+                  'and Alternate.',
               color: StudioPalette.of(context).orange,
             ),
             _Entry(
