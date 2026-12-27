@@ -915,7 +915,7 @@ class BarRow extends ConsumerWidget {
               Padding(
                 padding: const EdgeInsets.all(20),
                 child: Text(
-                  'No chords saved for ${instrument.name == 'piano' ? 'Piano' : 'Fretboard'} yet.',
+                  'No ${instrument.name == 'piano' ? 'piano' : 'guitar'} chords saved yet.',
                   style: TextStyle(
                     color: StudioPalette.of(context).textSecondary,
                   ),

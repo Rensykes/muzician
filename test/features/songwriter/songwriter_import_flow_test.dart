@@ -109,7 +109,7 @@ void main() {
     expect(
       find.textContaining(
         'Imported “FACGCE riff – sviluppo in quattro sezioni”. '
-        '12 Fretboard and 12 Piano shapes added to the Harmony library',
+        '12 Guitar and 12 Piano shapes added to the Library',
       ),
       findsOneWidget,
     );

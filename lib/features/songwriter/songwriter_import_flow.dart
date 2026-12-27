@@ -241,7 +241,7 @@ String muzicianExchangeImportSummary(
       .length;
   final shapes = [
     for (final (instrument, label) in const [
-      (HarmonyLaneInstrument.fretboard, 'Fretboard'),
+      (HarmonyLaneInstrument.fretboard, 'Guitar'),
       (HarmonyLaneInstrument.piano, 'Piano'),
     ])
       if (count(instrument) > 0) '${count(instrument)} $label',
@@ -250,7 +250,7 @@ String muzicianExchangeImportSummary(
   final library = shapes.isEmpty
       ? ''
       : ' ${shapes.join(' and ')} shape${total == 1 ? '' : 's'} added to the '
-            'Harmony library in “$muzicianExchangeLibraryFolderName”.';
+            'Library, in “$muzicianExchangeLibraryFolderName”.';
   final notice = imported.libraryNotice == null
       ? ''
       : ' ${imported.libraryNotice}';

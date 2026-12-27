@@ -177,7 +177,7 @@ MuzicianExchangeImport buildMuzicianExchangeImport(
     ].join(' ');
     notices.add(
       'The tuning $names has no Fretboard preset, so the chords were added '
-      'to the Harmony library for Piano only.',
+      'to the Library for Piano only.',
     );
   } else if (library.unplayableOnFretboard.isNotEmpty) {
     notices.add(
