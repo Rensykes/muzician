@@ -59,6 +59,7 @@ lib/
   schema/rules/
     piano_roll_rules.dart                 ← tick math, MIDI helpers, defaults
     piano_roll_import_rules.dart          ← stack building, snapshot-import mapping
+    roll_handoff_rules.dart               ← length, sound and meter of a phrase for Writer
     piano_roll_playback_rules.dart        ← playback sequencing
     piano_roll_stack_builder_rules.dart   ← canonical generation, recognition, retargeting
     mono_pitch_rules.dart                 ← hum-to-MIDI pitch estimation
@@ -72,8 +73,9 @@ lib/
     piano_roll_grid.dart                  ← main editor canvas (PianoRollGrid)
     piano_roll_screen_v2.dart             ← adaptive layout shell (Roll tab body)
     piano_roll_stack_builder.dart         ← unified Stack Builder (Canonico/Avanzato)
-    piano_roll_save_stack_loader.dart     ← load stacks from saved progressions
-    piano_roll_save_panel.dart            ← first-class piano-roll save/load
+    piano_roll_save_stack_loader.dart     ← Add from Library: stack a saved chord
+    piano_roll_save_panel.dart            ← Library: save and load whole rolls
+    piano_roll_writer_handoff.dart        ← Add to Writer for the Roll or a saved one
     piano_roll_detection_panel.dart       ← detect chord/scale at selected column
     piano_roll_hum_recorder.dart          ← hum → MIDI (mobile, web, desktop)
   features/instrument_shared/
@@ -146,7 +148,7 @@ Legacy state type kept for its quality/duration label maps. The store and widget
 | `buildChordStackMidis(root, quality, anchor, lo, hi)` | Builds a chord stack of MIDI notes from root + quality |
 | `extractSnapshotImportMidis(snapshot, ...)` | Extracts MIDI notes from instrument snapshots for import |
 
-Import rules handle `FretboardSnapshot` (tuning + fret → MIDI) and `PianoSnapshot` (direct MIDI). `PianoRollSnapshot` returns empty from this path — full roll load uses the dedicated save panel.
+Import rules handle `FretboardSnapshot` (tuning + fret → MIDI) and `PianoSnapshot` (direct MIDI). `PianoRollSnapshot` returns empty from this path — full roll load uses the Library. `HarmonyChordSnapshot` holds its shape in `instrumentState`: pass that to keep its exact positions.
 
 ---
 
@@ -188,10 +190,11 @@ First-class piano-roll persistence. Saves the full session for later resume.
 ```
 PianoRollSavePanel → SaveBrowserPanel (filter: 'piano_roll')
   ├── Save: captureSnapshot() → PianoRollSnapshot → saveSystemProvider
-  └── Load: loadSnapshot(snap) → pianoRollProvider.loadSnapshot()
+  ├── Load: loadSnapshot(snap) → pianoRollProvider.loadSnapshot()
+  └── Add to Writer: startRollHandoff(reuseSave) → songwriterProvider, the Roll untouched
 ```
 
-The stack-import loader (`PianoRollSaveStackLoader`) ignores `PianoRollSnapshot` entries — use the dedicated save panel for full-roll persistence.
+**Add from Library** (`PianoRollSaveStackLoader`) leaves `PianoRollSnapshot` entries out: whole rolls are loaded from the Library.
 
 ---
 
@@ -265,8 +268,8 @@ Hum-to-MIDI records on **mobile, web and desktop** through the `record` package,
 | Editor grid (all gestures) | |
 | Playback transport | |
 | Stack composer | |
-| Save/load (PianoRollSnapshot) | |
-| Stack import from Fretboard/Piano | |
+| Library (PianoRollSnapshot) | |
+| Add from Library (Fretboard/Piano chords) | |
 | Detection panel | |
 | Scale/highlight tools | |
 | Keyboard shortcuts | |
@@ -347,7 +350,7 @@ Onset-sequencer transport that plays notes via the synthesised `NotePlayer` engi
 
 ### Metronome
 
-Configurable via the Roll Settings sheet ([Settings](#roll-settings)). When `AppSettings.metronomeEnabled` is `true` the playback loop emits a click on every beat boundary (`tick % beatTicks == 0`) — accented click on the downbeat (`tick % measureTicks == 0`), softer click on the other beats. Beat length follows the time signature: `beatTicks = 4` for `x/4` signatures, `2` for `x/8`.
+One switch for the whole app, shown in [Roll setup](#roll-setup), in the Writer menu and in Settings → Sound. When `AppSettings.metronomeEnabled` is `true` the playback loop emits a click on every beat boundary (`tick % beatTicks == 0`) — accented click on the downbeat (`tick % measureTicks == 0`), softer click on the other beats. Beat length follows the time signature: `beatTicks = 4` for `x/4` signatures, `2` for `x/8`.
 
 | Layer | Code |
 |---|---|
@@ -370,14 +373,16 @@ Configurable via the Roll Settings sheet ([Settings](#roll-settings)). When `App
 
 ---
 
-## Roll Settings
+## Roll setup
 
-Per-page settings sheet opened via the gear action in the Piano Roll header. Exposes:
+Sheet opened from the `tune_rounded` button in the Piano Roll header. Exposes:
 
 | Setting | Persistence | Default | Effect |
 |---|---|---|---|
 | `metronomeEnabled` | `SharedPreferences` (via `AppSettings`) | `true` | Plays a click on every beat during playback (accent on downbeat). |
 | Sound picker | `PianoRollState.sound` → `PianoRollSnapshot.sound` | `piano` | Picks the timbre used for playback and grid note auditions (see [Sound](#sound)). |
+
+The metronome is the app's preference, not the roll's. Writer's note editor keeps its roll in a container of its own, where `SharedSettingsNotifier` passes the app's settings through: a second `SettingsNotifier` there would start from the defaults and store them over the user's preferences.
 
 The sheet lives in `lib/features/piano_roll/piano_roll_screen_v2.dart` (`_SettingsSheet`); the persisted metronome field is `AppSettings.metronomeEnabled`; the mutator is `SettingsNotifier.setMetronomeEnabled(bool)`. The sound picker renders one `_SoundPill` per `PianoRollSound` value and calls `pianoRollProvider.notifier.setSound(option)`. Test helpers should override the setting via direct state assignment to bypass `SharedPreferences` — see `test/store/piano_roll_playback_store_test.dart` for the pattern.
 
@@ -385,7 +390,7 @@ The sheet lives in `lib/features/piano_roll/piano_roll_screen_v2.dart` (`_Settin
 
 ## Sound
 
-Each piano roll has one playback timbre, `PianoRollState.sound` (a `PianoRollSound`), picked from the Sound row of [Roll Settings](#roll-settings):
+Each piano roll has one playback timbre, `PianoRollState.sound` (a `PianoRollSound`), picked from the Sound row of [Roll setup](#roll-setup):
 
 | Value | Label | Renderer |
 |---|---|---|
@@ -401,7 +406,7 @@ Each piano roll has one playback timbre, `PianoRollState.sound` (a `PianoRollSou
 - **Persistence:** saved as `PianoRollSnapshot.sound` (the enum's `name`, see [PianoRollSnapshot](#pianorollsnapshot-libmodelssave_systemdart)); `lib/store/save_system_store.dart`'s project-config rewrite carries `snap.sound` forward when it rebuilds a `PianoRollSnapshot`'s tempo/key/signature fields.
 - **Playback:** the default `pianoRollPlaybackSinkProvider` reads `pianoRollProvider`'s `sound` at the moment each note plays (via `pianoRollTimbrePlayerProvider` → `NotePlayer.previewTimbre`), so changing the sound mid-edit applies to the next playback without restarting.
 - **Grid auditions:** tapping/dragging a note in `PianoRollGrid` previews it with the same roll sound.
-- **Out of scope:** Writer's embedded note editors are unaffected — they keep their existing legacy sound handling. `PianoRollScreenV2(showSound: false)` hides the Sound section of Roll Settings in both embedded hosts, since their `NotePattern`s have no field to persist a picked sound.
+- **Out of scope:** Writer's embedded note editors are unaffected — they keep their existing legacy sound handling. `PianoRollScreenV2(showSound: false)` hides the Sound section of Roll setup in both embedded hosts, since their `NotePattern`s have no field to persist a picked sound.
 
 ---
 
@@ -449,8 +454,10 @@ settings container. Theme switching retains notes, time column, tool, selection,
 grid zoom/scroll and the open Stack Builder wizard. All three painters receive the
 immutable palette and repaint when it changes.
 
-- **Header:** full Piano Roll title, with project context, help and Roll Settings
+- **Header:** full Piano Roll title, with project context, help and Roll setup
   on a separate row. Long project names retain a full tooltip and semantic label.
+- **Add to Writer:** the filled action beside the title. See
+  [Add to Writer](#add-to-writer).
 - **Transport:** unframed rewind, play/pause, stop, tempo, bar/beat, time
   signature and the pitch-range readout. Readouts scroll horizontally when
   space is tight; the range readout stays pinned at the right.
@@ -486,19 +493,37 @@ immutable palette and repaint when it changes.
   shift by an octave, long-press to restore MIDI 48–84, or tap for the same
   actions in a small menu. It remains outside the inspector and updates as the
   range changes.
-- **Utility strip:** Quick, Scale, Hum recorder, Save and Import. Scroll the
-  strip horizontally to reach later actions on compact screens.
+- **Utility strip:** Quick, Scale, Hum recorder, Library and Add from Library.
+  Scroll the strip horizontally to reach later actions on compact screens.
 
 Quick copies selected notes to the selected column, or repeats the last added
 stack when there is no note selection. It does nothing until either source is
 available. Hum recorder records humming into notes on mobile, web and desktop
 platforms; it does not record an audio track.
 
-Scale, Hum recorder, Save, Import and Settings open named, scrollable sheets.
+Scale, Hum recorder, Library, Add from Library and Roll setup open named,
+scrollable sheets.
 These follow the live Studio theme while open, including nested confirmation
-dialogs. Save uses the full-roll Save/Load flow; Import places note stacks from
-Piano or Fretboard Saves. No velocity lane, automation or Writer-transfer action
-is added.
+dialogs. Library saves and loads whole rolls; Add from Library stacks the notes
+of a chord saved on Piano or Fretboard. No velocity lane or automation is added.
+
+### Add to Writer
+
+**Add to Writer** takes every note of the Roll, from bar 1 to the bar the last
+note ends in, to a Notes track of the song. It opens the sheet shared with
+Fretboard and Piano with the first free bars already chosen, so it takes two
+taps; the Roll is never changed. Placement, new tracks, sounds and undo are in
+[songwriter.md](songwriter.md#from-the-piano-roll).
+
+The button is off with no notes, or when the phrase ends after bar 32 (a roll
+saved in a longer meter can); a tap on it then says why. A phrase in another
+meter than the song's is refused in the sheet. Opening a project from the sheet
+gives the Roll that project's meter: the sheet then asks to start again, since
+the phrase on the Roll is no longer the one it was opened for.
+
+It never takes a row from the grid: when its words do not fit beside the title
+it shows the Writer icon alone. With `showSavePanels: false`, as in Writer's own
+note editor, it is not there.
 
 ---
 
@@ -590,14 +615,13 @@ The builder recognises custom voicings (e.g. `G2 C3 E3 G3 C4` displays as "C maj
 ---
 
 ### `PianoRollSaveStackLoader`
-Connects the save system to the piano roll. Lets the user browse saved progressions and place their notes into the timeline:
+**Add from Library**: the Library in pick mode (`SaveBrowserPanel.onPick`), then a placement step for the save that was tapped.
 
-- **Folder browser** with breadcrumb navigation via `saveSystemProvider`
-- **Placement mode toggle**: "Exact MIDI" (loads original MIDI values) vs "Pitch Class" (transposes to fit current pitch window using `bestMidiInRangeForPitchClass`)
-- **"Add Stack" button**: calls `addNoteStack()` at current column
-- **Filtered to Fretboard and Piano snapshots only** — `PianoRollSnapshot` entries are hidden from this loader (use the dedicated save panel for full-roll persistence)
+- **List**: the chords of every project, the open project's first, with search and filters. Rolls, Writer versions, drum loops and saves without notes are left out (`accepts`). Nothing can be edited here.
+- **Placement**: "Exact MIDI" keeps the saved notes, octaves included; "Pitch Class" puts one of each note inside the visible range (`bestMidiInRangeForPitchClass`). It starts on Pitch Class when no saved note is visible, names the notes it will add, and says how many the visible range leaves out.
+- **Add stack at bar.beat.tick**: calls `addNoteStack()` at the selected column, or after the last note, then closes the sheet. When the column already has notes it asks: **Keep both**, **Overwrite** or **Cancel**.
 
-Supports `FretboardSnapshot` (MIDI via tuning + string + fret) and `PianoSnapshot` (MIDI directly from selected keys).
+Supports `FretboardSnapshot` (MIDI via tuning + string + fret), `PianoSnapshot` (MIDI directly from selected keys) and `HarmonyChordSnapshot` (the shape it holds).
 
 ---
 
@@ -631,8 +655,9 @@ First-class piano-roll save/load UI, opened as the Library. Wraps `SaveBrowserPa
 
 - **Save**: captures current `PianoRollState` as a `PianoRollSnapshot`
 - **Load**: applies a snapshot to restore tempo, signature, notes, range, selection, snap, and highlights, then closes the Library
+- **Add to Writer**: puts the saved phrase in the song without loading it, for saves of the open project that have notes and end within 32 bars
 
-Separate from the stack-import loader — this is for full piano roll sessions.
+Separate from Add from Library, which stacks one saved chord.
 
 ---
 
@@ -719,8 +744,8 @@ Rendered as a modal bottom sheet at 88 % of screen height with a drag handle.
 ## Project lock
 
 When a project is selected, Roll inherits its key, tempo, and time-signature.
-Tempo and meter use the project config sheet from the project chip in the
-header (`ProjectChip` shown in `PianoRollScreenV2`). The shared scale picker
+Tempo and meter are in **Project settings**, under **•••** beside the project in
+the list the header's project chip opens (`ProjectChip` in `PianoRollScreenV2`). The shared scale picker
 asks for confirmation before changing or clearing the project key. Dump and
 "no project" leave scale choices local.
 
@@ -741,12 +766,12 @@ project's tonal centre.
 
 ## Standalone Roll vs. Writer Melody Editor
 
-The standalone `Roll` tab (`PianoRollScreenV2`) uses `pianoRollProvider` with the default container and the selected Studio appearance. Writer's isolated melody editor inherits that Studio appearance while disabling Scale and Save/Import.
+The standalone `Roll` tab (`PianoRollScreenV2`) uses `pianoRollProvider` with the default container and the selected Studio appearance. Writer's isolated melody editor inherits that Studio appearance while leaving out Scale, Library, Add from Library and Add to Writer.
 Both use `PianoRollGrid` and `PianoRollDetectionPanel`, but the provider scope keeps their states independent. Utility and tempo sheets retain the launching editor container, so their Consumers edit that pattern rather than the standalone Roll.
 The embedded editor opens on the first note and omits the standalone project selector. Closing does not commit the draft. **Save** or **Update** writes the pattern back to Writer. **Explore** previews draft pitches and possible harmonies without changing either instrument. **Save copy** from a populated placement saves the whole edited phrase to a separate muted lane, leaving the original untouched. See the [Writer guide](writer_guide.md).
 
 ### Studio visual refinement (19 October 2026)
 
-Compact portrait keeps the active tool labelled, the other four tools available as labelled-by-tooltip icons, and Snap visible. The utility row uses Quick / Scale / Hum / Save / Import; Hum retains the full Hum recorder tooltip and panel title. While a scale or project key is applied, Scale is outlined and tinted and its tooltip names it. Large text and short viewports retain scrolling rather than compressing targets below44px.
+Compact portrait keeps the active tool labelled, the other four tools available as labelled-by-tooltip icons, and Snap visible. The utility row uses Quick / Scale / Hum / Library / Add; Hum retains the full Hum recorder tooltip and panel title. While a scale or project key is applied, Scale is outlined and tinted and its tooltip names it. Large text and short viewports retain scrolling rather than compressing targets below44px.
 
 The ruler identifies each measure as bar:1 and labels its subsequent beats when zoom permits. Stronger beat lines, accented active-column notes and a2px selected-note outline distinguish musical state. With adequate vertical space, column context and existing selection actions sit under the grid while Stack Builder stays open. Wide canonical builders use a bounded panel; Custom and other inspectors retain their available editing space. Added notes from toolbar/builder operations are revealed vertically when no grid gesture is active; this does not change pitches, timing or the gesture state machine.

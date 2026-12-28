@@ -51,26 +51,20 @@ Every top-level folder has a `kind`:
 | `beatUnit` | `int` | 4 |
 | `defaultHarmonyInstrument` | `HarmonyLaneInstrument` | Fretboard |
 
-When a project is selected, tempo and time-signature follow its config. The
-project config sheet prompts before retrofitting eligible saves in the project's
-subtree. Writer, Fretboard, and Piano also let the user set, change, or clear
+When a project is selected, tempo and time-signature follow its config.
+**Project settings** retrofits eligible saves in the project's subtree and asks
+first only when the key changes. Writer, Fretboard, and Piano also let the user set, change, or clear
 the project's tonic and scale/mode after confirmation. Cancel keeps the prior
 key. Instrument Save loads retain the active project key, including Piano Roll.
 Named Writer versions are immutable and are not retrofitted; the active Writer
 session follows the current project config.
 
-Writer's main-menu **New project** action creates and selects an independent project root
-with an empty Writer session. It asks for Piano or Fretboard on every creation
-and stores that choice in the new project's `ProjectConfig` without changing
-the app-wide default. If the current Writer session differs from its bound
-active named Writer Save (or from the full project-default session when
-unbound), the user chooses **Keep**, **Discard**, or **Cancel**. Keep retains
-the outgoing session. Discard restores the bound Save through canonical Writer
-block reconciliation, keeps the current project config, and forks changed
-linked block content when needed. If no valid Writer Save is bound, Discard
-clears the session and binding. Either path preserves all named Save entries.
-Cancel creates no project. The project and outgoing Writer disposition are
-persisted together through the shared Writer journal transaction.
+**New project** in the project picker creates and selects an independent project
+root with an empty Writer session, after asking for its name and for Piano or
+Fretboard, stored in the new project's `ProjectConfig`. The outgoing project
+always keeps its Writer session and its named saves. The project and the outgoing
+session are persisted together through the shared Writer journal transaction, so
+a failed write creates nothing.
 
 ### Migration
 
@@ -120,8 +114,11 @@ the source key. Settings then exposes preserved entries under **Data Recovery**
 as read-only raw text. Each entry offers **Copy**, **Export**, and confirmed
 **Delete backup**; deletion removes only that entry. Recovery backups remain
 until explicitly deleted.
-The Settings screen presents these controls, including recovery, in compact
-divider-separated groups rather than separate cards.
+
+The Settings screen has five groups, each under its heading: **Appearance**
+(theme), **Music** (flat note names, default chord instrument), **Sound**
+(preview volume, default guitar sound, metronome), **Display** (skip the out-of-key
+warning) and **Data & feedback** (recovery, Send feedback).
 
 Export preserves the stored string's UTF-8 bytes without decoding or
 re-encoding JSON. Filenames include a sanitized source key and a unique backup
@@ -323,13 +320,13 @@ pure functions in `lib/schema/rules/save_library_rules.dart`.
 
 - **Cards** show a miniature (vertical chord box with muted/open strings, base
   fret and capo; keyboard; notes; drum rows; song sections), the name, and the
-  chord with its notes. A pencil marks saves used in Writer, a warning sign
+  chord with its notes. A page marks saves used in Writer, a warning sign
   notes outside the project key. A save opened last is marked **Loaded**.
 - **Tap a card** to hear it (up to 4 s, `lib/schema/rules/save_audition_rules.dart`)
   and get its actions: **Load**, **Add to Writer** when the save is eligible,
-  and **⋯** with Rename, Move to folder… and Delete. Tapping it again, or ✕,
-  stops the sound and deselects. **Load** restores the save and closes the
-  Library.
+  and **Organise…**, which opens Organise with that save ticked and in view.
+  Tapping it again, or ✕, stops the sound and deselects. **Load** restores the
+  save and closes the Library. Browsing itself edits nothing.
 - **Search** covers names, chords and notes: an exact name comes first, then
   the chord, partial names, chords on the same root, and last the shapes that
   contain every note asked for, shown as `contains C E`. Either accidental
@@ -340,8 +337,9 @@ pure functions in `lib/schema/rules/save_library_rules.dart`.
   suggestions from the current chord, notes and scale, and for a folder.
 - **Organise** (the folder button) selects several saves to move or delete,
   renames one, reorders by dragging the handle (or with the row's screen-reader
-  actions), and creates, renames, reorders and deletes folders. Writer section
-  folders are locked. Deleting always asks first and says when a folder also
+  actions), and creates folders. A folder's **•••** opens its sheet: **Rename…**,
+  **New folder inside…**, **Move up**, **Move down** and **Delete folder…**.
+  Writer section folders are locked. Deleting always asks first and says when a folder also
   holds saves of other instruments. Saves used in Writer cannot be deleted, and
   those in a section folder cannot be moved; the reason is shown in the sheet.
 
@@ -349,6 +347,10 @@ From 720 px (scaled with the text size) the Library has three panes: folders,
 saves, details with the actions. A folder chosen there stops applying when the
 Library becomes narrow, for example when the phone is turned upright. On short
 screens search and filters scroll with the saves. All targets are at least 44×44 px.
+
+**Pick mode** (`onPick`) is the same list without **Organise**, details or a save
+button: a tap hands the save to the host. The Piano Roll's **Add from Library**
+uses it.
 
 When Writer reconciliation preserves two different versions of a save, the
 recovered entry is labeled **Recovered · “original name”** and the original
@@ -363,10 +365,41 @@ after the Library closes.
 | `allowedInstruments` | `Set<String>?` | Allowlist of snapshot types; when combined with `instrumentFilter`, a save must satisfy both filters |
 | `captureSnapshot` | `InstrumentSnapshot Function()?` | Captures a snapshot from the current instrument state for saving |
 | `onLoad` | `void Function(InstrumentSnapshot)?` | Applies a loaded snapshot to the current instrument |
-| `onPick` | `void Function(SaveEntry)?` | Callback for picking a save entry (alternative to onLoad) |
+| `onPick` | `void Function(SaveEntry)?` | Pick mode: a tap hands over the save (alternative to `onLoad`) |
+| `accepts` | `bool Function(SaveEntry)?` | Leaves out the saves it refuses, on top of the filters above |
+| `title` / `emptyMessage` | `String` / `String?` | Name of the sheet, `Library` by default, and what an empty list says |
 | `onUseInWriter` / `canUseInWriter` | callbacks | Show **Add to Writer** for the saves that qualify; the host picks the destination |
 | `banner` | `Widget?` | Shown above the saves, e.g. **Update linked save** |
-| `rootFolderId` | `String?` | The project (or Dump) whose saves are listed; `null` = every folder |
+| `rootFolderId` | `String?` | The project (or Dump) whose saves are listed; `null` = every project, the open one first |
+
+### Projects: `ProjectPickerSheet` (`lib/ui/project_picker_sheet.dart`)
+`ProjectPickerSheet.show(context, allowDump:)` is the one place to open, create,
+import, rename, configure and delete projects. The Writer's title, the project
+chip of the other screens and every "a project is needed" message open it.
+
+- **New project** and **Import a song** are at the top. New project is one sheet
+  with the name and the first instrument, already chosen when Settings has a
+  default (`defaultNewProjectHarmonyInstrument`); the first choice becomes that
+  default. Neither needs an open project.
+- **The open project** comes first, checked, then the others in their order, each
+  with key, tempo and meter. A tap opens it, and the sheet closes.
+- **•••** beside a project has **Project settings…**, **Rename…** and
+  **Delete project…**. Delete counts what goes with it: the sections of its
+  Writer song, versions, saved ideas and the folders the user made.
+- **Dump** is last. `allowDump: false` hides it where a real project is needed.
+- **Import** opens the Writer once the project exists. Cancelling the file or its
+  preview, or a file that cannot be read, changes nothing.
+
+The project left behind always keeps its Writer draft. A song written with no
+project open belongs to no folder, so opening a project would replace it:
+`confirmLeavingSongWithoutProject`
+(`lib/features/songwriter/writer_project_gate.dart`) asks first, with **Keep in
+new project**, **Replace song** or **Cancel**. The picker and the import call it;
+any other code that calls `selectProject` on the user's behalf must too.
+
+`ProjectConfigSheet` (`lib/ui/project_config_sheet.dart`) is **Project
+settings**: name, key, tempo and time signature. Apply asks once, and only when
+the key changes; cancelling that question applies nothing.
 
 ### Instrument save panels
 Each instrument has a thin save panel widget that wraps `SaveBrowserPanel` with the appropriate filter and capture/load callbacks:
@@ -378,15 +411,17 @@ Each instrument has a thin save panel widget that wraps `SaveBrowserPanel` with 
 | `PianoRollSavePanel` | `lib/features/piano_roll/piano_roll_save_panel.dart` | `'piano_roll'` |
 | `SongwriterSavePanel` | `lib/features/songwriter/songwriter_save_panel.dart` | `'songwriter'` |
 
-The Writer panel separates whole-project **Writer versions** from individual
+The Writer panel separates whole-project **Versions** from individual
 **Section blocks**. A Writer-native block save can be browsed, renamed, or used
 in Writer, but is never loaded as a whole Writer version. Fretboard and Piano
 ideas in any folder of a project have an explicit **Add to Writer** action; Dump
-ideas stay in Dump. Opening a linked voicing for editing offers **Update linked
+ideas stay in Dump. A whole roll has it too when it has notes and ends within
+32 bars, in the Library of the Roll and among the **Section blocks**: it goes in
+as a melody of its own, a copy that keeps no link to the save. Opening a linked voicing for editing offers **Update linked
 save** only while that save still has a Writer link.
 
 ### `PianoRollSaveStackLoader` (`lib/features/piano_roll/piano_roll_save_stack_loader.dart`)
-A separate importer that lets the piano roll browse saved fretboard/piano snapshots and place their note stacks onto the timeline. Contrasts with `PianoRollSavePanel` which saves/loads the full piano roll session.
+**Add from Library** in the Piano Roll: the Library in pick mode over every project's chords, then a placement step that stacks the chosen one on the timeline. `PianoRollSavePanel` is the Library of whole rolls.
 
 ---
 
@@ -400,18 +435,24 @@ Stores app-wide preferences persisted to `SharedPreferences`:
 |---|---|---|
 | `suppressOutOfKeyAlert` | `false` | Suppress the out-of-key confirmation dialog |
 | `noteVolume` | `0.8` | Playback volume (0.0–1.0) |
-| `guitarTone` | `clean` | Device-local Clean or Distorted electric guitar, chosen in Fretboard's Sound menu; shared with Writer Harmony, Guitar Strum and legacy Melody guitar playback, but not explicit Melody lane sounds |
+| `guitarTone` | `clean` | Device-local Clean or Distorted electric guitar, chosen in Settings (**Default guitar sound**) or in Fretboard's Sound menu; followed by the Writer's guitar tracks without a sound of their own and by older Melody lanes without one, and the sound a new guitar track starts with |
 | `showNoteLabels` | `true` | Render note-name text on instrument canvases |
 | `noteSpelling` | `sharps` | Global musical-label spelling; **Prefer flat note names** selects `flats` |
-| `themeVariant` | `flowMint` | Device-local `flowMint` or `flowLime` palette |
+| `themeVariant` | `flowLime` | Device-local `flowLime` or `flowMint` palette; the app icon follows it on Android and iOS ([app_icon.md](app_icon.md)) |
 | `humSensitivity` | `balanced` | Hum-to-MIDI pitch sensitivity preset |
-| `metronomeEnabled` | `true` | Piano roll metronome toggle |
+| `metronomeEnabled` | `true` | Click on every beat in the Writer and the Piano Roll; one switch, shown in Settings, the Writer menu and Roll setup |
 
-Appearance and spelling are persisted in the existing settings JSON; missing or
-unknown theme values, including the retired `studio` and `studioMuzician`,
-select **Studio Flow · Mint**, and missing or unknown spelling values use
-Sharps. Settings → **Appearance** offers **Studio Flow · Mint** (default) and
-**Studio Flow · Lime**. The device-local theme applies
+Settings belong to the device. An editor that keeps its state in a container of
+its own must override `settingsProvider` with `SharedSettingsNotifier(app)`, as
+Writer's note editor does: a second `SettingsNotifier` starts from the defaults
+and its first change would store them over the user's preferences.
+
+Appearance and spelling are persisted in the existing settings JSON. Missing or
+unknown theme values select **Studio Flow · Lime**, the default; the retired
+`studio` and `studioMuzician` still select **Studio Flow · Mint**. Any change in
+Settings writes the whole JSON, so a device that ran an earlier version usually
+has `flowMint` stored and keeps it. Missing or unknown spelling values use
+Sharps. Settings → **Appearance** offers both themes. The device-local theme applies
 to Fretboard, Piano, Piano Roll, Writer, and shared panels. Theme selection is independent of project config
 and named Saves. Spelling is also a presentation preference: recognized chord
 summaries retain their quality and slash bass, while custom Save names, exact
@@ -451,14 +492,18 @@ App start
 
 Provider: `projectConfigSyncProvider` (mounted once in `main.dart`).
 
-Watches `selectedProjectProvider` and, when the active project changes (or is set on startup), pushes the project's `ProjectConfig` — key, tempo, time signature — into all four instrument stores:
+Watches `selectedProjectProvider` and, when the active project changes (or is set on startup), pushes the project's name and `ProjectConfig` — key, tempo, time signature — into all four instrument stores:
 
 | Instrument | Fields pushed |
 |---|---|
-| Fretboard | `setHighlightedNotes(scaleNotes)` |
-| Piano | `setHighlightedNotes(scaleNotes)` |
-| Piano Roll | `setTempo`, `setTimeSignature`, `setKey`, `setHighlightedNotes` |
-| Songwriter | `setTempo`, `setKey` |
+| Fretboard | `setHighlightedNotes(scaleNotes)` * |
+| Piano | `setHighlightedNotes(scaleNotes)` * |
+| Piano Roll | `setTempo`, `setTimeSignature`; `setKey`, `setHighlightedNotes` * |
+| Songwriter | `syncProjectConfig` (name, tempo, time signature, key) |
+
+\* Only when another project is selected or the key changes, so a new name, tempo or time signature leaves the scale highlight as the user set it.
+
+The project is the single source of these properties. The Writer's `setTempo`, `setMeter` and `setProjectName` update the Writer first and then the project folder, so the sync that follows finds nothing to change. When a Writer draft and its project disagree at startup, the project wins. The sync is never an undo step; only a changed time signature clears the Writer's undo history.
 
 `activeProjectKeyProvider` exposes the active project's key as a `({String root, String scaleName})?` record for use in instrument headers and other UI.
 
@@ -476,8 +521,8 @@ Watches `selectedProjectProvider` and, when the active project changes (or is se
 | `beatsPerBar` | `int` | 4 |
 | `beatUnit` | `int` | 4 |
 
-`ProjectConfigSheet` (project config editing UI) calls `applyProjectConfig()`
-which can retrofit eligible saves in the project's subtree. Named
+`ProjectConfigSheet` (**Project settings**) calls `applyProjectConfig()`, which
+retrofits eligible saves in the project's subtree. Named
 `SongwriterProjectSnapshot` versions are immutable and skipped. The active
 Writer session still follows the project config; loading a version whose tempo,
 meter, or key differs shows the difference before applying the current config.

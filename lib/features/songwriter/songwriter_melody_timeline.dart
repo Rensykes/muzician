@@ -564,7 +564,7 @@ class _TimelineState extends ConsumerState<SongwriterMelodyTimeline>
                             },
                             child: Semantics(
                               label:
-                                  'Resize melody, ${block.spanBars} bars${melodyBars != null && block.spanBars > melodyBars ? ', with a silent tail after $melodyBars bars' : ''}. Use Adjust placement for precise changes.',
+                                  'Resize melody, ${block.spanBars} bars${melodyBars != null && block.spanBars > melodyBars ? ', with a silent tail after $melodyBars bars' : ''}. Use Placement… for precise changes.',
                               child: SizedBox(
                                 width: 44,
                                 height: 46,

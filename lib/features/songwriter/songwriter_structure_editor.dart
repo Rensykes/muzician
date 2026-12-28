@@ -1,11 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../store/songwriter_store.dart';
 import 'songwriter_undo.dart';
 
-/// "Modifica struttura della canzone" — bulk reorder/remove of sections.
-/// Reuses the same store mutations as the inline section cards.
+/// **Reorder sections**: drag the song's sections into place, or delete them.
+/// Reuses the same store mutations as the section headings.
 class SongwriterStructureEditor extends ConsumerWidget {
   const SongwriterStructureEditor({super.key});
 
@@ -15,7 +16,7 @@ class SongwriterStructureEditor extends ConsumerWidget {
     final notifier = ref.read(songwriterProvider.notifier);
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Edit structure'),
+        title: const Text('Reorder sections'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
@@ -43,11 +44,13 @@ class SongwriterStructureEditor extends ConsumerWidget {
                           : s.label!,
                     ),
                     subtitle: Text(
-                      '${s.lengthBars} bars · ${s.repeat}× · ${s.lanes.length} lanes',
+                      '${s.lengthBars} bars · ×${s.repeat} · ${s.lanes.length} '
+                      '${s.lanes.length == 1 ? 'track' : 'tracks'}',
                     ),
                     trailing: IconButton(
                       key: Key('structureRemove_${s.id}'),
-                      icon: const Icon(Icons.close),
+                      tooltip: 'Delete section',
+                      icon: const Icon(Icons.delete_outline_rounded),
                       onPressed: () {
                         final all = ref.read(songwriterProvider).sections;
                         final index = all.indexWhere((x) => x.id == s.id);

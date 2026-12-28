@@ -10,6 +10,7 @@ import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/fretboard.dart';
+import '../models/guitar_sound.dart' show GuitarTone;
 import '../models/harmony_lane_instrument.dart';
 import '../models/piano.dart';
 import '../models/project_config.dart';
@@ -22,13 +23,16 @@ import '../schema/rules/piano_rules.dart' as piano_rules;
 import '../schema/rules/songwriter_bar_split_rules.dart';
 import '../schema/rules/songwriter_playback_rules.dart'
     show harmonyBlockMidiNotes, snapshotMidiNotes;
+import '../schema/rules/songwriter_rhythm_rules.dart' as rhythm_rules;
 import '../schema/rules/songwriter_rules.dart';
 import '../schema/rules/songwriter_melody_instrument_rules.dart';
+import '../schema/rules/songwriter_name_rules.dart';
 import '../schema/rules/songwriter_section_ops_rules.dart';
 import '../schema/rules/songwriter_section_split_rules.dart';
 import '../schema/rules/songwriter_segment_rules.dart';
 import '../schema/rules/songwriter_slice_rules.dart';
 import '../schema/rules/songwriter_third_above_rules.dart';
+import '../schema/rules/songwriter_track_rules.dart';
 import '../schema/rules/songwriter_voicing_rules.dart';
 import '../utils/note_utils.dart';
 import 'save_system_store.dart';
@@ -50,6 +54,10 @@ SongwriterProjectSnapshot _emptyProject() => const SongwriterProjectSnapshot(
   ),
   sections: [],
 );
+
+/// Bumped when Undo or Redo brings back content edited at another tempo: its
+/// stretched clips may have been rendered for that tempo and need a new render.
+final songwriterStretchRetimeProvider = StateProvider<int>((ref) => 0);
 
 class WriterReconciliationConflict {
   const WriterReconciliationConflict({
@@ -200,7 +208,7 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
       _hydrating = true;
       final session = ref.read(songwriterSessionsProvider.notifier).get(next);
       if (session != null) {
-        state = session;
+        state = _withTracks(session);
       } else {
         state = _defaultFor(next);
       }
@@ -223,7 +231,7 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
       return empty;
     }
     final session = ref.read(songwriterSessionsProvider.notifier).get(id);
-    final initial = session ?? _defaultFor(id);
+    final initial = session == null ? _defaultFor(id) : _withTracks(session);
     _trackedState = initial;
     return initial;
   }
@@ -239,6 +247,13 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
     super.state = value;
     _schedulePersist(value);
   }
+
+  /// [project] of the selected project with every lane on a track of the song.
+  SongwriterProjectSnapshot _withTracks(SongwriterProjectSnapshot project) =>
+      assignTrackIds(
+        project,
+        projectDefault: projectDefaultHarmonyInstrumentForSelectedProject,
+      );
 
   SongwriterProjectSnapshot _defaultFor(String projectId) {
     final folder = ref
@@ -337,7 +352,7 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
       (section) => section.id == sectionId,
     );
     if (sectionIndex < 0 || block.isSilent) {
-      return _harmonyMutationFailure('Choose a valid Harmony bar.');
+      return _harmonyMutationFailure('Choose a valid bar for the chord.');
     }
     final section = state.sections[sectionIndex];
     final existingLane = laneId == null
@@ -352,24 +367,27 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
               .firstOrNull;
     if (laneId != null && existingLane == null) {
       return _harmonyMutationFailure(
-        'That Harmony Lane is no longer available.',
+        'That chord track is no longer available.',
       );
     }
     if (block.startBar < 0 ||
         block.spanBars < 1 ||
         block.startBar >= section.lengthBars ||
         _blocksById(state).containsKey(block.id)) {
-      return _harmonyMutationFailure('Choose a valid Harmony bar.');
+      return _harmonyMutationFailure('Choose a valid bar for the chord.');
     }
     final instrument =
         existingLane?.harmonyInstrument ??
         projectDefaultHarmonyInstrumentForSelectedProject;
     final lane =
         existingLane ??
-        makeLane(
-          kind: SongLaneKind.harmony,
-          order: section.lanes.length,
-          harmonyInstrument: instrument,
+        _bornWithSound(
+          section,
+          makeLane(
+            kind: SongLaneKind.harmony,
+            order: section.lanes.length,
+            harmonyInstrument: instrument,
+          ),
         );
     if (blocksOverlap(lane.blocks, block)) {
       return _harmonyMutationFailure('That bar already contains a chord.');
@@ -481,14 +499,14 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
     if (existing is! HarmonyChordSnapshot) {
       return const HarmonyInstrumentEditResult(
         success: false,
-        errorMessage: 'This is not a compatible Harmony chord save.',
+        errorMessage: 'This save does not hold a chord for Writer.',
       );
     }
     if (snapshot is HarmonyChordSnapshot &&
         snapshot.harmonyInstrument != existing.harmonyInstrument) {
       return const HarmonyInstrumentEditResult(
         success: false,
-        errorMessage: 'The edited instrument does not match this Harmony save.',
+        errorMessage: 'The edited instrument does not match this save.',
       );
     }
     final native = snapshot is HarmonyChordSnapshot
@@ -563,7 +581,7 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
     final source = resolveSaveInProject(saveState, projectId, sourceSaveId);
     if (project?.kind != SaveFolderKind.project ||
         source?.snapshot is! HarmonyChordSnapshot) {
-      lastHarmonyMutationError = 'This is not a compatible Harmony chord save.';
+      lastHarmonyMutationError = 'This save does not hold a chord for Writer.';
       return null;
     }
     final saveId = ref
@@ -614,7 +632,7 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
             (lane!.harmonyInstrument ??
                 projectDefaultHarmonyInstrumentForSelectedProject)) {
       lastHarmonyMutationError =
-          'Choose a Harmony save made for this lane’s instrument.';
+          'Choose a chord saved for this track’s instrument.';
       return false;
     }
     final normalized = _validatedHarmonyInstrumentEdit(
@@ -662,11 +680,13 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
     };
     if (!matchesInstrument) {
       lastHarmonyMutationError =
-          'Choose ${canonical.harmonyInstrument.name} for this Harmony Lane.';
+          'This chord needs a '
+          '${canonical.harmonyInstrument == HarmonyLaneInstrument.piano ? 'piano' : 'guitar'} '
+          'track.';
       return null;
     }
     if (!hasHarmonyContent(canonical.writerBlock)) {
-      lastHarmonyMutationError = 'This Harmony save has invalid chord data.';
+      lastHarmonyMutationError = 'This save has invalid chord data.';
       return null;
     }
     if (!isWriterEligibleNativeSelection(native)) {
@@ -766,7 +786,7 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
   }
 
   Future<void> _commitWriterState(
-    SongwriterProjectSnapshot next, {
+    SongwriterProjectSnapshot edited, {
     Map<String, String> saveNames = const {},
     Map<String, SaveEntry> adoptSaves = const {},
     String? bindSaveId,
@@ -777,6 +797,7 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
   }) {
     if (ref.read(writerProjectWriteFenceProvider)) return Future<void>.value();
     lastHarmonyMutationError = null;
+    final next = _withTracks(edited);
     final projectId = ref.read(saveSystemProvider).selectedProjectId;
     final saveNotifier = ref.read(saveSystemProvider.notifier);
     final previous = _trackedState ?? state;
@@ -1545,7 +1566,7 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
         : null;
     if (composite != null && !_isPlayableHarmonyComposite(composite)) {
       lastHarmonyMutationError =
-          'This Harmony Save has an invalid native selection.';
+          'The notes in this save do not fit its instrument.';
       return null;
     }
     final oldNative = composite?.instrumentState;
@@ -1562,7 +1583,7 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
 
     if (writerBlock.chordRootPc == null && writerBlock.chordQuality == null) {
       lastHarmonyMutationError =
-          'Exact Harmony needs a valid native selection with the same notes.';
+          'Exact notes need a valid selection with the same notes.';
       return null;
     }
 
@@ -1723,7 +1744,7 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
   ) {
     final label = name.trim();
     if (snapshot == null || !isValidSaveName(label)) {
-      lastHarmonyMutationError = 'Enter a name for this exact Harmony.';
+      lastHarmonyMutationError = 'Enter a name for these notes.';
       return null;
     }
     if (!isWriterEligibleNativeSelection(snapshot)) {
@@ -1923,15 +1944,38 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
     }
     final previous = _history.takeUndo(state);
     if (previous == null) return false;
-    _history.restore(() => _commitWriterStateInBackground(previous));
+    _restoreFromHistory(previous);
     return true;
   }
 
   bool redo() {
     final next = _history.takeRedo(state);
     if (next == null) return false;
-    _history.restore(() => _commitWriterStateInBackground(next));
+    _restoreFromHistory(next);
     return true;
+  }
+
+  /// Brings back the content of [snapshot] under the current project name,
+  /// key, tempo and meter, which are not part of the history. Every retained
+  /// snapshot has the current meter, since changing it clears the history.
+  void _restoreFromHistory(SongwriterProjectSnapshot snapshot) {
+    final current = state;
+    final sameKey =
+        snapshot.config.keyRoot == current.config.keyRoot &&
+        snapshot.config.keyScaleName == current.config.keyScaleName;
+    final retimed = snapshot.config.tempo != current.config.tempo;
+    final restored = snapshot.copyWith(
+      name: current.name,
+      config: current.config,
+    );
+    _history.restore(
+      () => _commitWriterStateInBackground(
+        sameKey ? restored : _recomputeNumerals(restored, current.config),
+      ),
+    );
+    if (retimed) {
+      ref.read(songwriterStretchRetimeProvider.notifier).state++;
+    }
   }
 
   Future<void> newProject() async {
@@ -2082,12 +2126,15 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
             ? null
             : resolveSaveInProject(saveState, oldProjectId, boundSaveId);
         if (boundEntry?.snapshot case final SongwriterProjectSnapshot named?) {
-          final loadable = named.copyWith(config: state.config);
+          final loadable = named.copyWith(
+            name: outgoingProject!.name,
+            config: state.config,
+          );
           final forked = _forkChangedNamedVersion(oldProjectId, loadable);
           final prepared = _prepareWriterStructure(
             oldProjectId,
             state,
-            forked.project,
+            _withTracks(forked.project),
             adoptSaves: forked.saves,
           );
           if (prepared == null) {
@@ -2210,25 +2257,80 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
     }
   }
 
-  // ── config ──
+  // ── project properties ──
+  //
+  // Name, key, tempo and meter belong to the project folder. The Writer keeps
+  // a copy, and none of them is an undo step (see [_restoreFromHistory]).
+
+  /// The selected folder when it is a real project, not the Dump.
+  SaveFolder? _selectedProject() {
+    final folder = ref.read(selectedProjectProvider);
+    return folder?.kind == SaveFolderKind.project ? folder : null;
+  }
+
+  /// Applies [next], which differs from the current state only in project
+  /// properties and what follows from them, without an undo step.
+  void _setProjectProperties(SongwriterProjectSnapshot next) => unawaited(
+    _commitWriterStateWithoutHistory(next).catchError(_reportWriterSyncFailure),
+  );
+
+  /// Applies [edit] to the selected project's config, if one is selected. Call
+  /// it once the Writer holds the new value, so the project sync that follows
+  /// finds nothing to change. Saved ideas are not retimed.
+  void _editProjectConfig(ProjectConfig Function(ProjectConfig) edit) {
+    final project = _selectedProject();
+    if (project == null) return;
+    final current =
+        project.projectConfig ??
+        ProjectConfig(
+          defaultHarmonyInstrument:
+              projectDefaultHarmonyInstrumentForSelectedProject,
+        );
+    ref
+        .read(saveSystemProvider.notifier)
+        .updateProjectConfig(project.id, edit(current));
+  }
+
+  /// Sets the Writer's own key. A real project's key changes through
+  /// `requestProjectKeyChange`, which asks first, and reaches the Writer with
+  /// the project sync.
   void setKey(int? root, String? scaleName) {
     final cfg = (root == null)
         ? state.config.copyWith(clearKey: true)
         : state.config.copyWith(keyRoot: root, keyScaleName: scaleName);
-    runHistoryGroup(() {
-      _set(_recomputeNumerals(state.copyWith(config: cfg), cfg));
-    });
+    _setProjectProperties(_recomputeNumerals(state.copyWith(config: cfg), cfg));
   }
 
-  void setTempo(int tempo) =>
-      _set(state.copyWith(config: state.config.copyWith(tempo: tempo)));
-
-  void setMeter({required int beatsPerBar, required int beatUnit}) {
-    final next = state.config.copyWith(
-      beatsPerBar: beatsPerBar,
-      beatUnit: beatUnit,
+  /// Sets the tempo in the Writer and in the selected project.
+  void setTempo(int tempo) {
+    if (tempo == state.config.tempo) return;
+    _setProjectProperties(
+      state.copyWith(config: state.config.copyWith(tempo: tempo)),
     );
-    _set(_withSegmentsForMeter(state.copyWith(config: next), state.config));
+    if (state.config.tempo != tempo) return; // refused by the write fence
+    _editProjectConfig((config) => config.copyWith(tempo: tempo));
+  }
+
+  /// Sets the time signature in the Writer and in the selected project.
+  /// Sub-bar chords are refitted to the new bar, so the history, which holds
+  /// the old meter, is cleared.
+  void setMeter({required int beatsPerBar, required int beatUnit}) {
+    final current = state.config;
+    if (beatsPerBar == current.beatsPerBar && beatUnit == current.beatUnit) {
+      return;
+    }
+    final next = current.copyWith(beatsPerBar: beatsPerBar, beatUnit: beatUnit);
+    _setProjectProperties(
+      _withSegmentsForMeter(state.copyWith(config: next), current),
+    );
+    if (state.config.beatsPerBar != beatsPerBar ||
+        state.config.beatUnit != beatUnit) {
+      return; // refused by the write fence
+    }
+    _history.clear();
+    _editProjectConfig(
+      (config) => config.copyWith(beatsPerBar: beatsPerBar, beatUnit: beatUnit),
+    );
   }
 
   /// [project] with every block's sub-bar chords fitted to its config after
@@ -2282,10 +2384,11 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
     );
   }
 
-  /// Synchronizes the project-owned config fields without recording a user
-  /// edit. A changed master config invalidates snapshots from the old config;
-  /// an equal sync leaves the current history intact.
+  /// Synchronizes the project-owned properties without recording a user edit.
+  /// Undo survives a new name, tempo or key; a new meter clears it, because it
+  /// refits the parts of split bars. A null [name] keeps the Writer's own.
   void syncProjectConfig({
+    String? name,
     required int tempo,
     required int beatsPerBar,
     required int beatUnit,
@@ -2300,26 +2403,29 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
       keyRoot: keyRoot,
       keyScaleName: keyRoot == null ? null : keyScaleName,
     );
-    if (current.tempo == nextConfig.tempo &&
+    final sameMeter =
         current.beatsPerBar == nextConfig.beatsPerBar &&
-        current.beatUnit == nextConfig.beatUnit &&
+        current.beatUnit == nextConfig.beatUnit;
+    if (sameMeter &&
+        current.tempo == nextConfig.tempo &&
         current.keyRoot == nextConfig.keyRoot &&
         current.keyScaleName == nextConfig.keyScaleName) {
+      if (name != null && name != state.name) {
+        _setProjectProperties(state.copyWith(name: name));
+      }
       return;
     }
 
-    _history.clear();
-    _suppressHistory = true;
-    try {
-      _commitWriterStateInBackground(
-        _recomputeNumerals(
-          _withSegmentsForMeter(state.copyWith(config: nextConfig), current),
-          nextConfig,
+    if (!sameMeter) _history.clear();
+    _setProjectProperties(
+      _recomputeNumerals(
+        _withSegmentsForMeter(
+          state.copyWith(name: name, config: nextConfig),
+          current,
         ),
-      );
-    } finally {
-      _suppressHistory = false;
-    }
+        nextConfig,
+      ),
+    );
   }
 
   // ── sections ──
@@ -2328,11 +2434,47 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
       label: label,
       lengthBars: lengthBars,
       order: state.sections.length,
-      harmonyInstrument: projectDefaultHarmonyInstrumentForSelectedProject,
+      chords: _firstChordLane(),
       id: id,
     );
     _set(state.copyWith(sections: [...state.sections, section]));
   }
+
+  /// The chord track a section added at the end starts with: the first one of
+  /// the section before it, when it plays the project's default instrument.
+  SongLane _firstChordLane({String? id}) {
+    final instrument = projectDefaultHarmonyInstrumentForSelectedProject;
+    final laneId = id ?? generateId();
+    final last = state.sections.lastOrNull;
+    final chords = last == null ? null : primaryHarmonyLane(last);
+    if (chords != null && _instrumentForHarmonyLane(chords) == instrument) {
+      return trackContinuation(
+        last!,
+        chords,
+        id: laneId,
+        order: 0,
+      ).copyWith(harmonyInstrument: instrument);
+    }
+    return _bornWithSound(
+      SongSection(id: '', lengthBars: 1, order: state.sections.length),
+      makeLane(
+        kind: SongLaneKind.harmony,
+        order: 0,
+        harmonyInstrument: instrument,
+      ).copyWith(id: laneId),
+    );
+  }
+
+  /// [lane], a chord track about to join [section], with the sound it starts
+  /// with (see `bornWithGuitarTone`).
+  SongLane _bornWithSound(SongSection section, SongLane lane) =>
+      bornWithGuitarTone(
+        state,
+        section,
+        lane,
+        projectDefault: projectDefaultHarmonyInstrumentForSelectedProject,
+        preference: ref.read(settingsProvider).guitarTone,
+      );
 
   /// True when [next] is element-wise `identical` to [prev] (same order, same
   /// instances). Used to skip a `_set` when a map callback returned unchanged
@@ -2432,6 +2574,7 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
       sectionId: sectionId,
       fromBar: fromBar,
       toBarExclusive: toBarExclusive,
+      projectDefault: projectDefaultHarmonyInstrumentForSelectedProject,
     );
     if (lastBarMoveError != null) return false;
     final next = moveBarIntervalToNewSection(
@@ -2468,9 +2611,10 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
   /// Why the last [moveLaneToSection] refused, in user-facing words.
   String? lastLaneMoveError;
 
-  /// Moves a whole lane from one section to the end of another existing
-  /// section (see `moveLaneToExistingSection` for the exact semantics). One undo
-  /// step, like every other Writer edit.
+  /// Moves a whole track, a chord track with its rhythm and its voicings, from
+  /// one section to the end of another existing section (see
+  /// `moveLaneToExistingSection` for the exact semantics). One undo step, like
+  /// every other Writer edit.
   bool moveLaneToSection({
     required String sourceSectionId,
     required String laneId,
@@ -2481,6 +2625,7 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
       sourceSectionId: sourceSectionId,
       laneId: laneId,
       targetSectionId: targetSectionId,
+      projectDefault: projectDefaultHarmonyInstrumentForSelectedProject,
     );
     if (lastLaneMoveError != null) return false;
     final next = moveLaneToExistingSection(
@@ -2490,7 +2635,7 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
       targetSectionId: targetSectionId,
     );
     if (next == null) {
-      lastLaneMoveError = 'That lane cannot move to that section.';
+      lastLaneMoveError = 'That track cannot move to that section.';
       return false;
     }
     _set(next);
@@ -2503,7 +2648,11 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
   /// Merges a section with the one right after it (see
   /// `mergeSectionIntoNext` for the exact semantics). One undo step.
   bool mergeSectionWithNext(String sectionId) {
-    lastSectionMergeError = sectionMergeProblem(state, sectionId);
+    lastSectionMergeError = sectionMergeProblem(
+      state,
+      sectionId,
+      projectDefault: projectDefaultHarmonyInstrumentForSelectedProject,
+    );
     if (lastSectionMergeError != null) return false;
     final next = mergeSectionIntoNext(state, sectionId);
     if (next == null) {
@@ -2563,11 +2712,19 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
   }
 
   // ── lanes ──
+
+  /// Adds an empty lane at the end of [sectionId] and returns its id, or an
+  /// empty string for a rhythm no chord track is free for.
+  ///
+  /// The lane continues the song's track of the same kind, instrument and name
+  /// when the section does not have it yet. With [newTrack] it starts a track
+  /// of its own.
   String addLane({
     required String sectionId,
     required SongLaneKind kind,
     String? label,
     HarmonyLaneInstrument? harmonyInstrument,
+    bool newTrack = false,
   }) {
     if (kind != SongLaneKind.harmony && harmonyInstrument != null) {
       throw ArgumentError.value(
@@ -2576,9 +2733,10 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
         'Only Harmony lanes can select a Harmony instrument.',
       );
     }
-    if (kind == SongLaneKind.guitarStrum && !canAddGuitarStrumLane(sectionId)) {
-      return '';
-    }
+    final strumSource = kind == SongLaneKind.guitarStrum
+        ? _firstStrumSource(_freeGuitarStrumSources(sectionId))
+        : null;
+    if (kind == SongLaneKind.guitarStrum && strumSource == null) return '';
     final lane = makeLane(
       kind: kind,
       label: label,
@@ -2589,28 +2747,116 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
           : null,
     );
     _replaceSection(sectionId, (s) {
-      final positioned = lane.copyWith(
-        order: s.lanes.length,
-        melodySound: kind == SongLaneKind.melody ? MelodyLaneSound.piano : null,
+      final positioned = _bornWithSound(
+        s,
+        lane.copyWith(
+          order: s.lanes.length,
+          melodySound: kind == SongLaneKind.melody
+              ? MelodyLaneSound.piano
+              : null,
+          trackId: newTrack ? lane.id : null,
+        ),
       );
-      return s.copyWith(lanes: [...s.lanes, positioned]);
+      return s.copyWith(
+        lanes: [
+          ...s.lanes,
+          if (strumSource == null)
+            positioned
+          else
+            _playingChordsOf(positioned, strumSource),
+        ],
+      );
     });
     return lane.id;
   }
 
-  bool canAddGuitarStrumLane(String sectionId) {
+  /// Gives [sectionId] the song's track [trackId], which it does not have, with
+  /// the name, instrument, sound, level and pan of the nearest section that has
+  /// it. A chord track brings its rhythm, over the whole section. One undo
+  /// step; returns the id of the new lane, or null when nothing was added.
+  String? addSongTrack({required String sectionId, required String trackId}) {
+    final index = state.sections.indexWhere((s) => s.id == sectionId);
+    if (index < 0 || laneOfTrack(state.sections[index], trackId) != null) {
+      return null;
+    }
+    final track = songTracks(state.sections)
+        .where((track) => track.id == trackId)
+        .firstOrNull;
+    if (track == null) return null;
+    final from = track.nearestTo(index);
+    final laneId = generateId();
+    _replaceSection(sectionId, (section) {
+      final rhythm = trackRhythmPattern(from.section, from.lane);
+      return section.copyWith(
+        lanes: [
+          ...section.lanes,
+          trackContinuation(
+            from.section,
+            from.lane,
+            id: laneId,
+            order: section.lanes.length,
+          ),
+          if (rhythm != null)
+            SongLane(
+              id: generateId(),
+              kind: SongLaneKind.guitarStrum,
+              order: section.lanes.length + 1,
+              label: rhythm.lane.label,
+              volume: rhythm.lane.volume,
+              pan: rhythm.lane.pan,
+              rhythmReplacesHit: rhythm.lane.rhythmReplacesHit,
+              anchorLaneId: laneId,
+              blocks: [
+                makePatternBlock(
+                  patternId: rhythm.patternId,
+                  startBar: 0,
+                  spanBars: section.lengthBars,
+                ),
+              ],
+            ),
+        ],
+      );
+    });
+    return laneId;
+  }
+
+  bool canAddGuitarStrumLane(String sectionId) =>
+      _freeGuitarStrumSources(sectionId).isNotEmpty;
+
+  /// Harmony lanes of [sectionId] no Guitar Strum lane plays yet.
+  List<SongLane> _freeGuitarStrumSources(String sectionId) {
     final section = state.sections
         .where((candidate) => candidate.id == sectionId)
         .firstOrNull;
-    return section != null &&
-        availableGuitarStrumHarmonyLanes(
-          section,
-          projectDefault: projectDefaultHarmonyInstrumentForSelectedProject,
-        ).isNotEmpty;
+    if (section == null) return const [];
+    return availableGuitarStrumHarmonyLanes(section);
   }
 
-  /// Duplicates a Harmony lane and its chord placements. The copied blocks get
-  /// fresh placement IDs while retaining their canonical Save IDs.
+  bool _isPianoHarmony(SongLane lane) =>
+      effectiveHarmonyInstrument(
+        lane,
+        projectDefaultHarmonyInstrumentForSelectedProject,
+      ) ==
+      HarmonyLaneInstrument.piano;
+
+  /// Which of the [free] Harmony lanes a Guitar Strum lane made without a
+  /// choice plays: the first on Guitar, or the first of all.
+  SongLane? _firstStrumSource(List<SongLane> free) =>
+      free.where((lane) => !_isPianoHarmony(lane)).firstOrNull ??
+      free.firstOrNull;
+
+  /// [strum] assigned to [harmony]. A rhythm on Piano is silent until it says
+  /// how it plays, so one assigned there takes the place of the chord hit.
+  SongLane _playingChordsOf(SongLane strum, SongLane harmony) => strum.copyWith(
+    anchorLaneId: harmony.id,
+    rhythmReplacesHit:
+        strum.rhythmReplacesHit ?? (_isPianoHarmony(harmony) ? true : null),
+  );
+
+  /// Duplicates a chord track, as a new track of the song: its chord
+  /// placements, its sound, its rhythm and its voicings. The copied blocks get
+  /// fresh placement IDs while retaining their canonical Save IDs, and the
+  /// rhythm keeps playing the same patterns.
   Future<String?> duplicateHarmonyLane({
     required String sectionId,
     required String laneId,
@@ -2621,9 +2867,7 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
     final initialLane = initialSection?.lanes
         .where((lane) => lane.id == laneId && lane.kind == SongLaneKind.harmony)
         .firstOrNull;
-    if (initialLane == null || initialLane.harmonyInstrument == null) {
-      return null;
-    }
+    if (initialLane == null) return null;
     final projectId = ref.read(saveSystemProvider).selectedProjectId;
     if (projectId != null) {
       await _commitWriterStateWithoutHistory(state);
@@ -2639,47 +2883,58 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
     final source = section.lanes
         .where((lane) => lane.id == laneId && lane.kind == SongLaneKind.harmony)
         .firstOrNull;
-    if (source == null || source.harmonyInstrument == null) return null;
+    if (source == null) return null;
 
     final copiedBlocks = [
       for (final block in source.blocks) _copyHarmonyBlockForDuplicate(block),
     ];
-    final harmonyCount = section.lanes
-        .where((lane) => lane.kind == SongLaneKind.harmony)
-        .length;
+    final copyId = generateId();
     final copy = SongLane(
-      id: generateId(),
+      id: copyId,
+      trackId: copyId,
       kind: SongLaneKind.harmony,
-      label: harmonyLaneFallbackLabel(harmonyCount),
       order: section.lanes.length,
       repeat: source.repeat,
       blocks: copiedBlocks,
       volume: source.volume,
       pan: source.pan,
       muted: source.muted,
-      harmonyInstrument: source.harmonyInstrument,
+      harmonyInstrument: effectiveHarmonyInstrument(
+        source,
+        projectDefaultHarmonyInstrumentForSelectedProject,
+      ),
+      guitarTone: source.guitarTone,
     );
+    final parts = [
+      for (final lane in section.lanes)
+        if (trackAnchor(section, lane)?.id == source.id) lane,
+    ];
     final sections = [...state.sections];
-    sections[sectionIndex] = section.copyWith(lanes: [...section.lanes, copy]);
+    sections[sectionIndex] = section.copyWith(
+      lanes: [
+        ...section.lanes,
+        copy,
+        for (final (index, part) in parts.indexed)
+          part.copyWith(
+            id: generateId(),
+            order: copy.order + 1 + index,
+            anchorLaneId: copy.id,
+            blocks: [
+              for (final block in part.blocks) block.copyWith(id: generateId()),
+            ],
+          ),
+      ],
+    );
     await _commitWriterState(state.copyWith(sections: sections));
     return copy.id;
   }
 
-  SongBlock _copyHarmonyBlockForDuplicate(SongBlock source) => SongBlock(
+  SongBlock _copyHarmonyBlockForDuplicate(SongBlock source) => source.copyWith(
     id: generateId(),
-    startBar: source.startBar,
-    spanBars: source.spanBars,
-    saveId: source.saveId,
-    embedded: source.embedded,
-    chordSymbol: source.chordSymbol,
-    chordQuality: source.chordQuality,
-    chordRootPc: source.chordRootPc,
-    chordNotes: source.chordNotes,
-    romanNumeral: source.romanNumeral,
-    patternId: source.patternId,
-    audioClipId: source.audioClipId,
-    lyrics: source.lyrics,
-    isSilent: source.isSilent,
+    chordSegments: [
+      for (final segment in source.chordSegments)
+        segment.copyWith(id: generateId()),
+    ],
   );
 
   void _replaceLane(
@@ -2705,60 +2960,239 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
     (l) => l.copyWith(repeat: repeat < 1 ? 1 : repeat),
   );
 
-  /// Sets or clears a lane's display label. Empty / whitespace-only labels
-  /// clear to null so kind fallbacks ("Harmony", "Beat", …) apply again.
+  /// Gives a track its name in [sectionId], or in every section that has it
+  /// with [wholeSong]. An empty one takes the name away, and the automatic name
+  /// applies again. Lanes that already go by [label] stay as they are, with
+  /// whatever name an older version wrote. One undo step.
   void renameLane({
     required String sectionId,
     required String laneId,
     required String? label,
+    bool wholeSong = false,
   }) {
-    final trimmed = label?.trim();
-    _replaceLane(
+    final name = label?.trim() ?? '';
+    _changeTrack(
       sectionId,
       laneId,
-      (l) => trimmed == null || trimmed.isEmpty
-          ? l.copyWith(clearLabel: true)
-          : l.copyWith(label: trimmed),
+      (lane) => (givenLaneName(lane) ?? '') == name
+          ? lane
+          : name.isEmpty
+          ? lane.copyWith(clearLabel: true)
+          : lane.copyWith(label: name),
+      wholeSong: wholeSong,
     );
   }
 
+  /// Sets the level of a track, or of the rhythm of a chord track, in
+  /// [sectionId] or in every section that has it with [wholeSong], as
+  /// [setLanePan] and [setLaneMuted] do for theirs. One undo step.
   void setLaneVolume({
     required String sectionId,
     required String laneId,
     required double volume,
-  }) => _replaceLane(
-    sectionId,
-    laneId,
-    (l) => l.copyWith(volume: volume.clamp(0.0, 1.0)),
-  );
+    bool wholeSong = false,
+  }) {
+    final level = volume.clamp(0.0, 1.0);
+    _changeTrack(
+      sectionId,
+      laneId,
+      (l) => l.volume == level ? l : l.copyWith(volume: level),
+      wholeSong: wholeSong,
+    );
+  }
 
   void setLanePan({
     required String sectionId,
     required String laneId,
     required double pan,
-  }) => _replaceLane(
-    sectionId,
-    laneId,
-    (l) => l.copyWith(pan: pan.clamp(-1.0, 1.0)),
-  );
+    bool wholeSong = false,
+  }) {
+    final place = pan.clamp(-1.0, 1.0);
+    _changeTrack(
+      sectionId,
+      laneId,
+      (l) => l.pan == place ? l : l.copyWith(pan: place),
+      wholeSong: wholeSong,
+    );
+  }
 
   void setLaneMuted({
     required String sectionId,
     required String laneId,
     required bool muted,
-  }) => _replaceLane(sectionId, laneId, (l) => l.copyWith(muted: muted));
+    bool wholeSong = false,
+  }) => _changeTrack(
+    sectionId,
+    laneId,
+    (l) => l.muted == muted ? l : l.copyWith(muted: muted),
+    wholeSong: wholeSong,
+  );
 
+  /// Gives a Notes track its sound in [sectionId], or in every section that has
+  /// it with [wholeSong]. One undo step.
   void setMelodyLaneSound({
     required String sectionId,
     required String laneId,
     required MelodyLaneSound sound,
-  }) => _replaceLane(
+    bool wholeSong = false,
+  }) => _changeTrack(
     sectionId,
     laneId,
     (lane) => lane.kind != SongLaneKind.melody || lane.melodySound == sound
         ? lane
         : lane.copyWith(melodySound: sound),
+    wholeSong: wholeSong,
   );
+
+  /// Gives a Harmony lane on Guitar its own sound, which its rhythm and its
+  /// voicings share. Null makes it follow the app's guitar sound again. With
+  /// [wholeSong] it changes in every section that has the track on Guitar. One
+  /// undo step.
+  void setHarmonyLaneGuitarTone({
+    required String sectionId,
+    required String laneId,
+    required GuitarTone? tone,
+    bool wholeSong = false,
+  }) => _changeTrack(
+    sectionId,
+    laneId,
+    (lane) =>
+        lane.kind != SongLaneKind.harmony ||
+            lane.guitarTone == tone ||
+            (wholeSong && lane.id != laneId && _isPianoHarmony(lane))
+        ? lane
+        : lane.copyWith(guitarTone: tone, clearGuitarTone: tone == null),
+    wholeSong: wholeSong,
+  );
+
+  /// [change] made to a track where it is in [sectionId], or in every section
+  /// that has it with [wholeSong].
+  void _changeTrack(
+    String sectionId,
+    String laneId,
+    SongLane Function(SongLane) change, {
+    required bool wholeSong,
+  }) {
+    if (!wholeSong) return _replaceLane(sectionId, laneId, change);
+    final next = changeTrackLanes(
+      state,
+      sectionId: sectionId,
+      laneId: laneId,
+      change: change,
+    );
+    if (!identical(next, state)) _set(next);
+  }
+
+  // ── rhythm ──
+
+  /// Why the last rhythm change refused, in user-facing words.
+  String? lastRhythmError;
+
+  /// Gives a chord track the rhythm [pattern] in some bars of a section, in all
+  /// of it, or in every section that has the track with [wholeSong] (see
+  /// `assignRhythm` in songwriter_rhythm_rules.dart). One undo step.
+  bool assignRhythm({
+    required String sectionId,
+    required String harmonyLaneId,
+    required GuitarStrumPattern pattern,
+    int fromBar = 0,
+    int? toBarExclusive,
+    bool wholeSong = false,
+    bool? replacesHit,
+  }) {
+    lastRhythmError = rhythm_rules.rhythmChangeProblem(
+      state,
+      sectionId: sectionId,
+      harmonyLaneId: harmonyLaneId,
+      fromBar: fromBar,
+      toBarExclusive: toBarExclusive,
+    );
+    return _setRhythm(
+      rhythm_rules.assignRhythm(
+        state,
+        sectionId: sectionId,
+        harmonyLaneId: harmonyLaneId,
+        pattern: pattern,
+        projectDefault: projectDefaultHarmonyInstrumentForSelectedProject,
+        fromBar: fromBar,
+        toBarExclusive: toBarExclusive,
+        wholeSong: wholeSong,
+        replacesHit: replacesHit,
+      ),
+    );
+  }
+
+  /// Takes the rhythm off a chord track in some bars of a section, in all of
+  /// it, or in the [wholeSong]: its chords play once per bar there. The pattern
+  /// stays in the project. One undo step.
+  bool removeRhythm({
+    required String sectionId,
+    required String harmonyLaneId,
+    int fromBar = 0,
+    int? toBarExclusive,
+    bool wholeSong = false,
+  }) {
+    lastRhythmError = rhythm_rules.rhythmChangeProblem(
+      state,
+      sectionId: sectionId,
+      harmonyLaneId: harmonyLaneId,
+      fromBar: fromBar,
+      toBarExclusive: toBarExclusive,
+    );
+    return _setRhythm(
+      rhythm_rules.removeRhythm(
+        state,
+        sectionId: sectionId,
+        harmonyLaneId: harmonyLaneId,
+        fromBar: fromBar,
+        toBarExclusive: toBarExclusive,
+        wholeSong: wholeSong,
+      ),
+    );
+  }
+
+  /// Whether the strokes of a chord track's rhythm take the place of its
+  /// once-a-bar hit, in a section or in the [wholeSong]. One undo step.
+  bool setRhythmReplacesHit({
+    required String sectionId,
+    required String harmonyLaneId,
+    required bool replacesHit,
+    bool wholeSong = false,
+  }) => _setRhythm(
+    rhythm_rules.setRhythmReplacesHit(
+      state,
+      sectionId: sectionId,
+      harmonyLaneId: harmonyLaneId,
+      replacesHit: replacesHit,
+      wholeSong: wholeSong,
+    ),
+  );
+
+  /// Gives a chord track a copy of the pattern it plays, to edit without
+  /// changing the other places that use the original. Returns the copy's id,
+  /// or null when the track does not play [patternId] in that section, or
+  /// anywhere with [wholeSong]. One undo step.
+  String? copyRhythmPattern({
+    required String sectionId,
+    required String harmonyLaneId,
+    required String patternId,
+    bool wholeSong = false,
+  }) {
+    final copied = rhythm_rules.copyRhythmPattern(
+      state,
+      sectionId: sectionId,
+      harmonyLaneId: harmonyLaneId,
+      patternId: patternId,
+      wholeSong: wholeSong,
+    );
+    return _setRhythm(copied?.project) ? copied!.patternId : null;
+  }
+
+  bool _setRhythm(SongwriterProjectSnapshot? next) {
+    if (next == null) return false;
+    if (!identical(next, state)) _set(next);
+    return true;
+  }
 
   /// Selects the Harmony lane used by Save voicings or Guitar Strum.
   /// A null Save anchor follows the primary Harmony lane; a null Strum anchor
@@ -2776,14 +3210,17 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
         .firstOrNull;
     if (section == null || lane == null) return;
     if (lane.kind == SongLaneKind.guitarStrum && harmonyLaneId != null) {
-      final available = availableGuitarStrumHarmonyLanes(
+      final harmony = availableGuitarStrumHarmonyLanes(
         section,
-        projectDefault: projectDefaultHarmonyInstrumentForSelectedProject,
         excludingLaneId: lane.id,
+      ).where((candidate) => candidate.id == harmonyLaneId).firstOrNull;
+      if (harmony == null) return;
+      _replaceLane(
+        sectionId,
+        laneId,
+        (current) => _playingChordsOf(current, harmony),
       );
-      if (!available.any((candidate) => candidate.id == harmonyLaneId)) {
-        return;
-      }
+      return;
     }
     if (lane.kind == SongLaneKind.save &&
         !_saveLaneBlocksMatchAnchor(
@@ -2873,12 +3310,20 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
       (candidate) => candidate.id == laneId,
     );
     if (lane.harmonyInstrument == instrument) return true;
+    // The track gets its instrument now, and with it a sound to start with.
+    final changed = _bornWithSound(
+      section,
+      lane.copyWith(harmonyInstrument: instrument),
+    );
     _replaceSection(sectionId, (currentSection) {
       return currentSection.copyWith(
         lanes: [
           for (final current in currentSection.lanes)
             if (current.id == laneId)
-              current.copyWith(harmonyInstrument: instrument)
+              changed
+            else if (current.kind == SongLaneKind.guitarStrum &&
+                current.anchorLaneId == laneId)
+              _playingChordsOf(current, changed)
             else
               current,
         ],
@@ -3364,13 +3809,16 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
   /// Harmony content with [chordSymbol] as its label and no inferred chord
   /// identity. Reusing a root Save promotes its existing entry in place.
   /// Otherwise, [snapshot] creates a save-lane placement and chord fields
-  /// create a recognized harmony-lane placement. When [replaceBlockId] is
+  /// create a recognized harmony-lane placement, played with the native shape
+  /// [voicing] when given and with one Writer picks otherwise. When
+  /// [replaceBlockId] is
   /// set, the stored source block is replaced in place so repeated placements
   /// keep their source ID, start, span, and lane repeat pattern.
   bool insertInstrumentSelectionAtBar({
     required String? sectionId,
     required int startBar,
     InstrumentSnapshot? snapshot,
+    InstrumentSnapshot? voicing,
     bool asExactHarmony = false,
     String? chordSymbol,
     String? chordQuality,
@@ -3552,11 +4000,14 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
           )
           .toList()
           .firstOrNull;
-      destination ??= SongLane(
-        id: laneId ?? generateId(),
-        kind: SongLaneKind.harmony,
-        order: section.lanes.length,
-        harmonyInstrument: selectedInstrument,
+      destination ??= _bornWithSound(
+        section,
+        SongLane(
+          id: laneId ?? generateId(),
+          kind: SongLaneKind.harmony,
+          order: section.lanes.length,
+          harmonyInstrument: selectedInstrument,
+        ),
       );
       final laneHasSource = destination.blocks.any(
         (block) => block.id == replaceBlockId,
@@ -3616,6 +4067,9 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
                   exactContent.chordRootPc == null &&
                   exactContent.chordQuality == null,
               clearRomanNumeral: exactContent?.romanNumeral == null,
+              // The parts of a split or imported bar would keep playing the
+              // chord this one takes the place of.
+              clearChordSegments: true,
               isSilent: false,
             );
       if (source != null &&
@@ -3633,7 +4087,13 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
       if (writerBlock == null || !_hasChordContent(writerBlock)) return false;
       final composite = _buildHarmonyChordSnapshot(
         writerBlock,
-        existing: candidate.embedded ?? source?.embedded,
+        existing: voicing != null && exactComposite == null
+            ? HarmonyChordSnapshot(
+                harmonyInstrument: selectedInstrument!,
+                writerBlock: writerBlock,
+                instrumentState: voicing,
+              )
+            : candidate.embedded ?? source?.embedded,
         instrument: selectedInstrument!,
       );
       if (composite == null) return false;
@@ -3705,11 +4165,14 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
           )
           .firstOrNull;
       if (harmonyLane == null) {
-        harmonyLane = SongLane(
-          id: generateId(),
-          kind: SongLaneKind.harmony,
-          order: section.lanes.length,
-          harmonyInstrument: selectedNativeInstrument,
+        harmonyLane = _bornWithSound(
+          section,
+          SongLane(
+            id: generateId(),
+            kind: SongLaneKind.harmony,
+            order: section.lanes.length,
+            harmonyInstrument: selectedNativeInstrument,
+          ),
         );
         section = section.copyWith(lanes: [...section.lanes, harmonyLane]);
       }
@@ -3920,31 +4383,30 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
     String? additionalHarmonyLaneId,
   }) {
     final primaryInstrument = projectDefaultHarmonyInstrumentForSelectedProject;
-    final lanes = <SongLane>[
-      SongLane(
-        id: primaryLaneId ?? generateId(),
-        kind: SongLaneKind.harmony,
-        order: 0,
-        harmonyInstrument: primaryInstrument,
-      ),
-    ];
-    if (additionalHarmonyInstrument != null &&
-        additionalHarmonyInstrument != primaryInstrument) {
-      lanes.add(
-        SongLane(
-          id: additionalHarmonyLaneId ?? generateId(),
-          kind: SongLaneKind.harmony,
-          order: lanes.length,
-          harmonyInstrument: additionalHarmonyInstrument,
-        ),
-      );
-    }
-    return SongSection(
+    final section = SongSection(
       id: id,
       label: label,
       lengthBars: lengthBars,
       order: state.sections.length,
-      lanes: lanes,
+      lanes: [_firstChordLane(id: primaryLaneId)],
+    );
+    if (additionalHarmonyInstrument == null ||
+        additionalHarmonyInstrument == primaryInstrument) {
+      return section;
+    }
+    return section.copyWith(
+      lanes: [
+        ...section.lanes,
+        _bornWithSound(
+          section,
+          SongLane(
+            id: additionalHarmonyLaneId ?? generateId(),
+            kind: SongLaneKind.harmony,
+            order: section.lanes.length,
+            harmonyInstrument: additionalHarmonyInstrument,
+          ),
+        ),
+      ],
     );
   }
 
@@ -4316,8 +4778,10 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
           notes: List.unmodifiable(variation.notes),
           highlightedNotes: List.unmodifiable(variation.highlightedNotes),
         );
+    final copyId = generateId();
     final copy = lane.copyWith(
-      id: generateId(),
+      id: copyId,
+      trackId: copyId,
       order: section.lanes.length,
       label: pattern.name,
       repeat: 1,
@@ -4381,7 +4845,11 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
     SongwriterProjectSnapshot next,
   ) async {
     final saves = ref.read(saveSystemProvider.notifier);
-    final prepared = _prepareWriterStructure(projectId, state, next);
+    final prepared = _prepareWriterStructure(
+      projectId,
+      state,
+      _withTracks(next),
+    );
     if (prepared == null) {
       lastHarmonyMutationError ??=
           saves.lastMutationError ?? 'Could not prepare the variation.';
@@ -4792,9 +5260,11 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
     return false;
   }
 
-  String addGuitarStrumPattern({String name = 'Strum', int? lengthTicks}) {
+  /// Adds a rhythm no track plays yet, with a stroke on every beat, and returns
+  /// its id. Without a [name] it takes the next free `Rhythm 2`.
+  String addGuitarStrumPattern({String? name, int? lengthTicks}) {
     final pattern = makeGuitarStrumPattern(
-      name: name,
+      name: name ?? newRhythmName(state.guitarStrumPatterns),
       lengthTicks: lengthTicks ?? state.config.measureTicks,
       beatTicks: state.config.ticksPerBeat,
     );
@@ -5551,7 +6021,7 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
         if (section == null ||
             lane == null ||
             linkedHarmonyInstrument != result.snapshot!.harmonyInstrument) {
-          lastHarmonyMutationError = 'Every linked Harmony Lane and Save / Voicing anchor must use the save’s instrument.';
+          lastHarmonyMutationError = 'Every chord track and voicing that uses this save must play its instrument.';
           return false;
         }
       }
@@ -5611,7 +6081,9 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
 
   /// Inserts a new source block linked to an existing same-project Writer
   /// native save. If [laneId] is omitted, the first matching lane is used or a
-  /// matching lane is created as part of the same Writer transaction.
+  /// matching lane is created as part of the same Writer transaction. A Guitar
+  /// Strum lane is not created without a Harmony lane to play;
+  /// [lastHarmonyMutationError] then says what is missing.
   bool insertWriterBlockFromSave({
     required String saveId,
     required String? sectionId,
@@ -5687,32 +6159,30 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
           targetHarmonyInstrument == defaultInstrument && laneId != null
           ? laneId
           : generateId();
-      final lanes = <SongLane>[
-        SongLane(
-          id: primaryId,
-          kind: SongLaneKind.harmony,
-          order: 0,
-          harmonyInstrument: defaultInstrument,
-        ),
-      ];
-      if (targetHarmonyInstrument != null &&
-          targetHarmonyInstrument != defaultInstrument) {
-        lanes.add(
-          SongLane(
-            id: laneId ?? generateId(),
-            kind: SongLaneKind.harmony,
-            order: lanes.length,
-            harmonyInstrument: targetHarmonyInstrument,
-          ),
-        );
-      }
       section = SongSection(
         id: actualSectionId,
         label: stagedSectionLabel,
         lengthBars: stagedSectionLengthBars,
         order: state.sections.length,
-        lanes: lanes,
+        lanes: [_firstChordLane(id: primaryId)],
       );
+      if (targetHarmonyInstrument != null &&
+          targetHarmonyInstrument != defaultInstrument) {
+        section = section.copyWith(
+          lanes: [
+            ...section.lanes,
+            _bornWithSound(
+              section,
+              SongLane(
+                id: laneId ?? generateId(),
+                kind: SongLaneKind.harmony,
+                order: section.lanes.length,
+                harmonyInstrument: targetHarmonyInstrument,
+              ),
+            ),
+          ],
+        );
+      }
     }
     if (startBar >= section.lengthBars ||
         startBar + spanBars > section.lengthBars) {
@@ -5746,28 +6216,40 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
     }
     if (destination == null && laneId != null && sectionExists) return false;
     final targetLaneId = destination?.id ?? laneId ?? generateId();
-    if (laneKind == SongLaneKind.guitarStrum && anchorLaneId != null) {
+    var strumSourceId = anchorLaneId;
+    if (laneKind == SongLaneKind.guitarStrum &&
+        (anchorLaneId != null || destination == null)) {
       final available = availableGuitarStrumHarmonyLanes(
         section,
-        projectDefault: defaultInstrument,
         excludingLaneId: targetLaneId,
       );
-      if (!available.any((candidate) => candidate.id == anchorLaneId)) {
+      // A new lane takes a free source as in [addLane].
+      strumSourceId ??= _firstStrumSource(available)?.id;
+      if (strumSourceId == null) {
+        lastHarmonyMutationError =
+            'Add a chord track to this section first: a rhythm plays its '
+            'chords.';
+        return false;
+      }
+      if (!available.any((candidate) => candidate.id == strumSourceId)) {
         return false;
       }
     }
     final targetLane =
         destination ??
-        SongLane(
-          id: targetLaneId,
-          kind: laneKind,
-          order: section.lanes.length,
-          harmonyInstrument: laneKind == SongLaneKind.harmony
-              ? targetHarmonyInstrument ?? defaultInstrument
-              : null,
-          melodySound: laneKind == SongLaneKind.melody
-              ? MelodyLaneSound.piano
-              : null,
+        _bornWithSound(
+          section,
+          SongLane(
+            id: targetLaneId,
+            kind: laneKind,
+            order: section.lanes.length,
+            harmonyInstrument: laneKind == SongLaneKind.harmony
+                ? targetHarmonyInstrument ?? defaultInstrument
+                : null,
+            melodySound: laneKind == SongLaneKind.melody
+                ? MelodyLaneSound.piano
+                : null,
+          ),
         );
     final source = replaceBlockId == null
         ? null
@@ -5828,16 +6310,25 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
         : blocksOverlap(retainedBlocks, block)) {
       return false;
     }
-    final laneWithBlock = targetLane.copyWith(
+    final strumSource = laneKind != SongLaneKind.guitarStrum
+        ? null
+        : section.lanes
+              .where(
+                (lane) =>
+                    lane.kind == SongLaneKind.harmony &&
+                    lane.id == (strumSourceId ?? targetLane.anchorLaneId),
+              )
+              .firstOrNull;
+    final playingLane = strumSource == null
+        ? targetLane
+        : _playingChordsOf(targetLane, strumSource);
+    final laneWithBlock = playingLane.copyWith(
       blocks: source == null
           ? [...targetLane.blocks, block]
           : [
               for (final currentBlock in targetLane.blocks)
                 if (currentBlock.id == source.id) block else currentBlock,
             ],
-      anchorLaneId: laneKind == SongLaneKind.guitarStrum
-          ? anchorLaneId
-          : targetLane.anchorLaneId,
     );
     final laneIndex = section.lanes.indexWhere(
       (lane) => lane.id == laneWithBlock.id,
@@ -6328,13 +6819,17 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
   }
 
   /// Updates the project's display name and renames its linked top-level
-  /// folder if one with the old name exists. Whitespace-only names are ignored.
+  /// folder if one with the old name exists. Whitespace-only names are ignored,
+  /// and so are names the selected project's folder would refuse, so the two
+  /// never differ.
   void setProjectName(String name) {
     final trimmed = name.trim();
     if (trimmed.isEmpty) return;
     final old = state.name;
     if (trimmed == old) return;
-    _set(state.copyWith(name: trimmed));
+    if (_selectedProject() != null && !isValidFolderName(trimmed)) return;
+    _setProjectProperties(state.copyWith(name: trimmed));
+    if (state.name != trimmed) return;
     final sel = ref.read(saveSystemProvider).selectedProjectId;
     if (sel != null) {
       ref.read(saveSystemProvider.notifier).renameProject(sel, trimmed);
@@ -6491,7 +6986,10 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
     _history.clear();
     final projectId = ref.read(saveSystemProvider).selectedProjectId;
     final currentConfig = projectId == null ? project.config : state.config;
-    final loadable = project.copyWith(config: currentConfig);
+    final loadable = project.copyWith(
+      name: _selectedProject()?.name,
+      config: currentConfig,
+    );
     final loadedEntry = projectId == null || saveId == null
         ? null
         : resolveSaveInProject(ref.read(saveSystemProvider), projectId, saveId);
@@ -6639,7 +7137,9 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
   }
 
   /// Migrates every persisted Writer snapshot and binding baseline in one
-  /// shared journal transaction before the selected project becomes editable.
+  /// shared journal transaction before the selected project becomes editable:
+  /// legacy rhythms get their chord track, and every lane its track of the
+  /// song.
   Future<void> migratePersistedStrumAnchors() async {
     final saveNotifier = ref.read(saveSystemProvider.notifier);
     final saveState = ref.read(saveSystemProvider);
@@ -6657,23 +7157,28 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
     HarmonyLaneInstrument defaultFor(String? projectId) => projectId == null
         ? settingsDefault
         : defaultsByProject[projectId] ?? settingsDefault;
+    SongwriterProjectSnapshot migrate(
+      SongwriterProjectSnapshot project,
+      String? projectId,
+    ) {
+      final projectDefault = defaultFor(projectId);
+      return assignTrackIds(
+        migrateLegacyStrumAnchors(project, projectDefault: projectDefault),
+        projectDefault: projectDefault,
+      );
+    }
 
     final nextDrafts = {
       for (final entry in sessions.state.entries)
-        entry.key: migrateLegacyStrumAnchors(
-          entry.value,
-          projectDefault: defaultFor(entry.key),
-        ),
+        entry.key: migrate(entry.value, entry.key),
     };
     final nextSaves = [
       for (final save in saveState.saves)
         if (save.snapshot is SongwriterProjectSnapshot)
           save.copyWith(
-            snapshot: migrateLegacyStrumAnchors(
+            snapshot: migrate(
               save.snapshot as SongwriterProjectSnapshot,
-              projectDefault: defaultFor(
-                getProjectIdForFolder(saveState.folders, save.folderId),
-              ),
+              getProjectIdForFolder(saveState.folders, save.folderId),
             ),
           )
         else
@@ -6692,10 +7197,7 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
         final baseline = SongwriterProjectSnapshot.fromJson(
           jsonDecode(baselineJson) as Map<String, dynamic>,
         );
-        final migrated = migrateLegacyStrumAnchors(
-          baseline,
-          projectDefault: defaultFor(entry.key),
-        );
+        final migrated = migrate(baseline, entry.key);
         final migratedJson = jsonEncode(migrated.toJson());
         nextBindings[entry.key] = migratedJson == baselineJson
             ? binding

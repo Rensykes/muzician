@@ -26,7 +26,7 @@ List<AppNavDestination> _destinations(List<int> taps) => [
   ),
   AppNavDestination(
     tabIndex: 3,
-    icon: Icons.edit_outlined,
+    icon: Icons.article_outlined,
     label: 'Writer',
     onTap: () => taps.add(3),
   ),

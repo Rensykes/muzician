@@ -1,5 +1,4 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/project_config.dart';
@@ -14,6 +13,8 @@ import '../../ui/core/muzician_dialog.dart';
 import '../../ui/library_sheet.dart';
 import '../../ui/save_browser_panel.dart';
 import '../../utils/note_utils.dart';
+import '../piano_roll/piano_roll_writer_handoff.dart';
+import 'add_to_writer_sheet.dart';
 
 /// Writer's named Writer versions and reusable Section blocks.
 ///
@@ -21,8 +22,8 @@ import '../../utils/note_utils.dart';
 /// Section blocks are browsed independently so a Writer-native block can
 /// never be loaded as a project.
 class SongwriterSavePanel extends ConsumerStatefulWidget {
-  /// Optional host-owned handoff. When omitted, this panel offers a compact
-  /// section and bar picker and inserts the selected root Writer block.
+  /// Optional host-owned handoff. When omitted, this panel opens Add to Writer
+  /// for the selected block.
   final ValueChanged<SaveEntry>? onUseInWriter;
 
   /// Tab to show when the panel opens: 0 for Writer versions, 1 for Section blocks.
@@ -53,39 +54,49 @@ class _SongwriterSavePanelState extends ConsumerState<SongwriterSavePanel> {
       callback(entry);
       return;
     }
-    final snapshot = entry.snapshot;
-    if (snapshot is! WriterBlockSnapshot ||
-        snapshot.laneKind == SongLaneKind.harmony) {
-      return;
-    }
-
-    final sections = ref.read(songwriterProvider).sections;
-    if (sections.isEmpty) {
-      _showFeedback('Add a Writer section before using this block.');
-      return;
-    }
-    final destination = await _chooseDestination(
-      sections,
-      laneKind: snapshot.laneKind,
+    if (!_canUseInWriter(entry)) return;
+    final added = await showAddToWriterSheet(
+      context: context,
+      sources: [
+        switch (entry.snapshot) {
+          WriterBlockSnapshot(:final laneKind) => _blockSource(entry, laneKind),
+          _ => savedRollSource(ref, entry),
+        },
+      ],
     );
-    if (destination == null || !mounted) return;
+    if (added == null || !mounted) return;
+    _showFeedback(
+      'Added ${entry.name} · ${added.sectionName}, '
+      '${sourceBars(added.source, added.bar)}',
+    );
+  }
 
-    final inserted = ref
-        .read(songwriterProvider.notifier)
-        .insertWriterBlockFromSave(
-          saveId: entry.id,
-          sectionId: destination.sectionId,
-          laneKind: snapshot.laneKind,
-          startBar: destination.startBar,
-          laneId: destination.laneId,
-          anchorLaneId: destination.anchorLaneId,
-        );
-    if (!inserted) {
-      _showFeedback('That bar is occupied or this Writer save is unavailable.');
-      return;
-    }
-    HapticFeedback.mediumImpact();
-    _showFeedback('Added ${entry.name} to Writer.');
+  bool _canUseInWriter(SaveEntry entry) => switch (entry.snapshot) {
+    WriterBlockSnapshot(:final laneKind) => laneKind != SongLaneKind.harmony,
+    _ => isWriterRoll(entry),
+  };
+
+  WriterSource _blockSource(SaveEntry entry, SongLaneKind laneKind) {
+    final notifier = ref.read(songwriterProvider.notifier);
+    return WriterSource(
+      label: entry.name,
+      laneKind: laneKind,
+      add: (placement, _) =>
+          notifier.insertWriterBlockFromSave(
+            saveId: entry.id,
+            sectionId: placement.sectionId,
+            laneKind: laneKind,
+            startBar: placement.startBar,
+            laneId: placement.laneId,
+            anchorLaneId: placement.anchorLaneId,
+            expectedProjectId: placement.projectId,
+            createSectionIfMissing: placement.sectionId == null,
+            stagedSectionLengthBars: newWriterSectionBars,
+          )
+          ? null
+          : notifier.lastHarmonyMutationError ??
+                'That bar is taken or this save is no longer available.',
+    );
   }
 
   Future<bool> _loadWriterVersion(SaveEntry entry) async {
@@ -177,169 +188,6 @@ class _SongwriterSavePanelState extends ConsumerState<SongwriterSavePanel> {
     return mounted;
   }
 
-  Future<_WriterDestination?> _chooseDestination(
-    List<SongSection> sections, {
-    required SongLaneKind laneKind,
-  }) {
-    var sectionId = sections.first.id;
-    String? laneId = _matchingLanes(sections.first, laneKind).firstOrNull?.id;
-    String? startBarError;
-    var startBarText = '1';
-    return showStudioDialog<_WriterDestination>(
-      context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) {
-          final section = sections.firstWhere(
-            (item) => item.id == sectionId,
-            orElse: () => sections.first,
-          );
-          final matchingLanes = _matchingLanes(section, laneKind);
-          final selectedLane = matchingLanes
-              .where((lane) => lane.id == laneId)
-              .firstOrNull;
-          return MuzicianDialog(
-            title: 'Add to Writer',
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                DropdownButtonFormField<String>(
-                  key: const Key('writerSaveDestinationSection'),
-                  initialValue: section.id,
-                  decoration: const InputDecoration(labelText: 'Section'),
-                  items: [
-                    for (var i = 0; i < sections.length; i++)
-                      DropdownMenuItem(
-                        value: sections[i].id,
-                        child: Text(
-                          sections[i].label?.trim().isNotEmpty == true
-                              ? sections[i].label!.trim()
-                              : 'Section ${i + 1}',
-                        ),
-                      ),
-                  ],
-                  onChanged: (value) {
-                    if (value == null) return;
-                    final nextSection = sections.firstWhere(
-                      (item) => item.id == value,
-                    );
-                    setDialogState(() {
-                      sectionId = value;
-                      startBarError = null;
-                      laneId = _matchingLanes(
-                        nextSection,
-                        laneKind,
-                      ).firstOrNull?.id;
-                    });
-                  },
-                ),
-                const SizedBox(height: 10),
-                if (matchingLanes.isEmpty)
-                  InputDecorator(
-                    key: ValueKey('writerSaveDestinationLane_${section.id}'),
-                    decoration: const InputDecoration(labelText: 'Lane'),
-                    child: Text(
-                      'New ${_laneKindLabel(laneKind)} lane will be created',
-                    ),
-                  )
-                else
-                  DropdownButtonFormField<String>(
-                    key: ValueKey('writerSaveDestinationLane_${section.id}'),
-                    initialValue: selectedLane?.id ?? matchingLanes.first.id,
-                    isExpanded: true,
-                    decoration: const InputDecoration(labelText: 'Lane'),
-                    items: [
-                      for (var i = 0; i < matchingLanes.length; i++)
-                        DropdownMenuItem(
-                          value: matchingLanes[i].id,
-                          child: Text(
-                            _laneDisplayName(matchingLanes[i], i, laneKind),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                    ],
-                    onChanged: (value) {
-                      if (value != null) {
-                        setDialogState(() => laneId = value);
-                      }
-                    },
-                  ),
-                const SizedBox(height: 10),
-                TextFormField(
-                  key: const Key('writerSaveDestinationBar'),
-                  initialValue: startBarText,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                  decoration: InputDecoration(
-                    labelText: 'Start bar (1–${section.lengthBars})',
-                    errorText: startBarError,
-                  ),
-                  onChanged: (value) {
-                    startBarText = value;
-                    if (startBarError != null) {
-                      setDialogState(() => startBarError = null);
-                    }
-                  },
-                ),
-              ],
-            ),
-            actions: [
-              MuzicianDialogButton(
-                'Cancel',
-                onPressed: () => Navigator.pop(context),
-              ),
-              MuzicianDialogButton(
-                'Add block',
-                emphasis: MuzicianDialogEmphasis.primary,
-                buttonKey: const Key('confirmUseWriterSave'),
-                onPressed: () {
-                  final bar = int.tryParse(startBarText);
-                  if (bar == null || bar < 1 || bar > section.lengthBars) {
-                    setDialogState(
-                      () => startBarError =
-                          'Enter a bar from 1 to ${section.lengthBars}.',
-                    );
-                    return;
-                  }
-                  Navigator.pop(
-                    context,
-                    _WriterDestination(
-                      sectionId: section.id,
-                      startBar: bar - 1,
-                      laneId: selectedLane?.id,
-                      anchorLaneId: laneKind == SongLaneKind.guitarStrum
-                          ? selectedLane?.anchorLaneId
-                          : null,
-                    ),
-                  );
-                },
-              ),
-            ],
-          );
-        },
-      ),
-    );
-  }
-
-  List<SongLane> _matchingLanes(SongSection section, SongLaneKind laneKind) =>
-      section.lanes.where((lane) => lane.kind == laneKind).toList()
-        ..sort((a, b) => a.order.compareTo(b.order));
-
-  String _laneDisplayName(SongLane lane, int index, SongLaneKind laneKind) {
-    final label = lane.label?.trim();
-    if (label != null && label.isNotEmpty) return '$label (lane ${index + 1})';
-    return '${_laneKindLabel(laneKind)} lane ${index + 1}';
-  }
-
-  String _laneKindLabel(SongLaneKind laneKind) => switch (laneKind) {
-    SongLaneKind.harmony => 'Harmony',
-    SongLaneKind.save => 'Voicing',
-    SongLaneKind.drum => 'Drum',
-    SongLaneKind.audio => 'Audio',
-    SongLaneKind.melody => 'Melody',
-    SongLaneKind.guitarStrum => 'Guitar strum',
-  };
-
   void _showFeedback(String message) {
     ScaffoldMessenger.maybeOf(context)
       ?..hideCurrentSnackBar()
@@ -355,7 +203,7 @@ class _SongwriterSavePanelState extends ConsumerState<SongwriterSavePanel> {
     if (selected == null || selected.kind == SaveFolderKind.dump) {
       return const LibraryProjectRequired(
         title: 'Writer saves',
-        message: 'Songwriter needs a real project.\nDump is not allowed here.',
+        message: 'Versions are kept inside a project,\nnot in the Dump.',
         allowDump: false,
       );
     }
@@ -383,7 +231,7 @@ class _SongwriterSavePanelState extends ConsumerState<SongwriterSavePanel> {
             indicatorColor: StudioPalette.of(context).sky,
             dividerColor: StudioPalette.of(context).glassBorder,
             tabs: const [
-              Tab(text: 'Writer versions'),
+              Tab(text: 'Versions'),
               Tab(text: 'Section blocks'),
             ],
           ),
@@ -412,9 +260,7 @@ class _SongwriterSavePanelState extends ConsumerState<SongwriterSavePanel> {
                           entry.folderId,
                           selected.id,
                         ) &&
-                        entry.snapshot is WriterBlockSnapshot &&
-                        (entry.snapshot as WriterBlockSnapshot).laneKind !=
-                            SongLaneKind.harmony,
+                        _canUseInWriter(entry),
                   ),
                 ),
               ],
@@ -424,20 +270,6 @@ class _SongwriterSavePanelState extends ConsumerState<SongwriterSavePanel> {
       ),
     );
   }
-}
-
-class _WriterDestination {
-  final String sectionId;
-  final int startBar;
-  final String? laneId;
-  final String? anchorLaneId;
-
-  const _WriterDestination({
-    required this.sectionId,
-    required this.startBar,
-    this.laneId,
-    this.anchorLaneId,
-  });
 }
 
 @visibleForTesting

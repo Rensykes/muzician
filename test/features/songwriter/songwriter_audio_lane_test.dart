@@ -3,11 +3,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:muzician/models/arrangement_content.dart';
+import 'package:muzician/models/harmony_lane_instrument.dart';
 import 'package:muzician/models/project_config.dart';
 import 'package:muzician/models/songwriter.dart';
 import 'package:muzician/features/songwriter/songwriter_audio_lane_row.dart';
+import 'package:muzician/features/songwriter/songwriter_lane_header.dart';
+import 'package:muzician/features/songwriter/songwriter_track.dart';
 import 'package:muzician/store/save_system_store.dart';
 import 'package:muzician/store/songwriter_store.dart';
+
+import '../../support/writer_tracks.dart';
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues(<String, Object>{}));
@@ -132,11 +137,6 @@ void main() {
     );
     final blockId = lane.blocks.single.id;
     final saveId = lane.blocks.single.saveId!;
-    final saveName = container
-        .read(saveSystemProvider)
-        .saves
-        .singleWhere((save) => save.id == saveId)
-        .name;
 
     Future<void> pumpRow() async {
       await tester.pumpWidget(
@@ -144,20 +144,29 @@ void main() {
           container: container,
           child: MaterialApp(
             home: Scaffold(
-              body: SongwriterAudioLaneRow(
-                section: section,
-                lane: lane,
+              body: TrackFrame(
+                track: SongTrack(
+                  project: container.read(songwriterProvider),
+                  section: section,
+                  lane: lane,
+                  defaultInstrument: HarmonyLaneInstrument.fretboard,
+                ),
                 instanceIndex: 0,
-                clipsById: {
-                  for (final clip
-                      in container.read(songwriterProvider).audioClips)
-                    clip.id: clip,
-                },
-                assetsById: {
-                  for (final asset
-                      in container.read(songwriterProvider).audioAssets)
-                    asset.id: asset,
-                },
+                child: SongwriterAudioLaneRow(
+                  section: section,
+                  lane: lane,
+                  instanceIndex: 0,
+                  clipsById: {
+                    for (final clip
+                        in container.read(songwriterProvider).audioClips)
+                      clip.id: clip,
+                  },
+                  assetsById: {
+                    for (final asset
+                        in container.read(songwriterProvider).audioAssets)
+                      asset.id: asset,
+                  },
+                ),
               ),
             ),
           ),
@@ -168,18 +177,8 @@ void main() {
 
     await pumpRow();
     expect(find.text('Recording'), findsOneWidget);
-    expect(
-      find.byWidgetPredicate(
-        (widget) =>
-            widget is Semantics &&
-            widget.properties.label == 'Actions for $saveName',
-      ),
-      findsOneWidget,
-    );
-    await tester.tap(find.byKey(Key('writerBlockActions_$blockId')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(Key('writerRename_$blockId')));
-    await tester.pumpAndSettle();
+    await openBlockSheet(tester, lane.id, blockId);
+    await tapWriterKey(tester, 'writerRename_$blockId');
     await tester.enterText(
       find.byKey(const Key('writerBlockNameField')),
       'Intro',
@@ -197,10 +196,8 @@ void main() {
       'Intro',
     );
 
-    await tester.tap(find.byKey(Key('writerBlockActions_$blockId')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(Key('writerMakeUnique_$blockId')));
-    await tester.pumpAndSettle();
+    await openBlockSheet(tester, lane.id, blockId);
+    await tapWriterKey(tester, 'writerMakeUnique_$blockId');
     expect(find.byKey(const Key('writerBlockNameField')), findsOneWidget);
     await tester.enterText(
       find.byKey(const Key('writerBlockNameField')),
@@ -261,6 +258,12 @@ void main() {
     );
     final container = ProviderContainer();
     addTearDown(container.dispose);
+    final writer = container.read(songwriterProvider.notifier);
+    writer.state = writer.state.copyWith(
+      sections: const [section],
+      audioClips: const [clip],
+      audioAssets: const [asset],
+    );
 
     await tester.pumpWidget(
       UncontrolledProviderScope(
@@ -283,7 +286,7 @@ void main() {
         (widget) =>
             widget is Semantics &&
             widget.properties.label ==
-                'Audio block Recording, broken save reference',
+                'Audio block Recording, Its saved idea was deleted',
       ),
       findsOneWidget,
     );
@@ -291,7 +294,13 @@ void main() {
       find.byKey(const Key('writerBrokenReference_broken-audio')),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Broken Reference'), findsOneWidget);
-    expect(find.text('This block references a deleted save.'), findsOneWidget);
+    // It still plays and opens; only what needs the saved idea is off.
+    expect(find.textContaining('Its saved idea was deleted'), findsWidgets);
+    expect(
+      sheetActionEnabled(tester, 'editMelodyBlock_broken-audio_0'),
+      isTrue,
+    );
+    expect(sheetActionEnabled(tester, 'writerRename_broken-audio'), isFalse);
+    expect(sheetActionEnabled(tester, 'blockDelete_broken-audio'), isTrue);
   });
 }

@@ -26,6 +26,7 @@ import 'settings_store.dart';
 import 'songwriter_audio_audition_store.dart';
 import 'songwriter_audio_sink.dart';
 import 'songwriter_practice_store.dart';
+import 'songwriter_rhythm_preview_store.dart';
 import 'songwriter_store.dart';
 
 typedef SongwriterMetronomeSink = Future<void> Function({required bool accent});
@@ -64,14 +65,26 @@ final songwriterNoteSinkProvider = Provider<SongwriterNoteSink>((ref) {
   };
 });
 
-final songwriterGuitarNoteSinkProvider = Provider<SongwriterNoteSink>((ref) {
-  return (midiNotes, volume, pan, {duration}) {
+/// The guitar's [SongwriterNoteSink]. [guitarTone] is the track's own sound;
+/// null follows the shared guitar preference.
+typedef SongwriterGuitarNoteSink = void Function(
+  List<int> midiNotes,
+  double volume,
+  double pan, {
+  Duration? duration,
+  GuitarTone? guitarTone,
+});
+
+final songwriterGuitarNoteSinkProvider = Provider<SongwriterGuitarNoteSink>((
+  ref,
+) {
+  return (midiNotes, volume, pan, {duration, guitarTone}) {
     NotePlayer.instance.playSequencedChord(
       midiNotes,
       duration: duration ?? const Duration(milliseconds: 700),
       volume: 0.6 * volume,
       pan: pan,
-      guitarTone: ref.read(settingsProvider).guitarTone,
+      guitarTone: guitarTone ?? ref.read(settingsProvider).guitarTone,
     );
   };
 });
@@ -301,6 +314,9 @@ class SongwriterPlaybackNotifier extends Notifier<SongwriterPlaybackState> {
     int? ownedVersion;
     try {
       ref.read(songwriterAudioAuditionProvider.notifier).stop();
+      if (ref.exists(rhythmPreviewProvider)) {
+        ref.read(rhythmPreviewProvider.notifier).stop();
+      }
 
       final project = ref.read(songwriterProvider);
       final settings = ref.read(settingsProvider);
@@ -777,28 +793,34 @@ class SongwriterPlaybackNotifier extends Notifier<SongwriterPlaybackState> {
                   deadlineUs: scheduledDeadlineUs,
                   clock: dispatchClock,
                 );
-          // Chord mute is read live per tick: Harmony/Save stabs and Guitar
-          // Strum strokes are skipped while it is on and resume when turned
-          // off; sequenced melody notes, drums and clips below are unaffected.
+          // Chord mute is read live per tick: Harmony/Save stabs and the
+          // strokes of their rhythms, on guitar and piano, are skipped while
+          // it is on and resume when turned off; sequenced melody notes, drums
+          // and clips below are unaffected.
           final muteChordsNow = ref
               .read(songwriterPracticeProvider)
               .muteChordsActive;
           if (!muteChordsNow) {
             for (final group in event.noteGroups) {
-              final sink = group.isGuitar ? guitarNoteSink : noteSink;
               final gate = songwriterChordGate(liveTickDuration, measureTicks);
+              void invokeHit() => group.isGuitar
+                  ? guitarNoteSink(
+                      group.midiNotes,
+                      group.volume,
+                      group.pan,
+                      duration: gate,
+                      guitarTone: group.guitarTone,
+                    )
+                  : noteSink(
+                      group.midiNotes,
+                      group.volume,
+                      group.pan,
+                      duration: gate,
+                    );
               if (eventProfile == null) {
-                sink(group.midiNotes, group.volume, group.pan, duration: gate);
+                invokeHit();
               } else {
-                withPlaybackProfileEvent(
-                  eventProfile,
-                  () => sink(
-                    group.midiNotes,
-                    group.volume,
-                    group.pan,
-                    duration: gate,
-                  ),
-                );
+                withPlaybackProfileEvent(eventProfile, invokeHit);
               }
             }
           }
@@ -844,11 +866,19 @@ class SongwriterPlaybackNotifier extends Notifier<SongwriterPlaybackState> {
           }
           if (!muteChordsNow) {
             for (final group in event.strokeGroups) {
-              void invokeStroke() => strokeSink(
-                strings: strokeStrings(group, liveTickDuration),
-                volume: group.volume,
-                pan: group.pan,
-              );
+              void invokeStroke() => group.isGuitar
+                  ? strokeSink(
+                      strings: strokeStrings(group, liveTickDuration),
+                      volume: group.volume,
+                      pan: group.pan,
+                      guitarTone: group.guitarTone,
+                    )
+                  : noteSink(
+                      [for (final note in group.notes) note.midiNote],
+                      group.volume,
+                      group.pan,
+                      duration: strokeDuration(group, liveTickDuration),
+                    );
               if (eventProfile == null) {
                 invokeStroke();
               } else {

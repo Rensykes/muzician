@@ -2,6 +2,8 @@
 /// through real on-screen elements one step at a time.
 library;
 
+import 'dart:math' show min;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../theme/studio_theme.dart';
@@ -104,7 +106,8 @@ class _CoachTourState extends State<_CoachTour> {
   }
 
   Widget _buildCard(Size size, EdgeInsets safe, Rect spot, CoachStep step) {
-    const cardWidth = 300.0;
+    // The smallest phones have less than 300 between the margins.
+    final cardWidth = min(300.0, size.width - 24);
     // Conservative height estimate used only to pick a side and clamp; the
     // card itself is mainAxisSize.min.
     const estCardHeight = 210.0;

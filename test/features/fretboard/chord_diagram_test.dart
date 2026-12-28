@@ -7,6 +7,41 @@ import 'package:muzician/features/fretboard/chord_diagram.dart';
 import 'package:muzician/models/fretboard.dart';
 
 void main() {
+  testWidgets('a shape wider than four frets keeps every note on the grid', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Center(
+          child: ChordDiagram(
+            voicing: const ChordVoicing(
+              positions: [6, null, null, null, 1, null],
+              baseFret: 1,
+            ),
+            openNotes: const ['E', 'B', 'G', 'D', 'A', 'E'],
+            isSelected: false,
+            onPress: () {},
+          ),
+        ),
+      ),
+    );
+    final painter = tester
+        .widget<CustomPaint>(
+          find.descendant(
+            of: find.byType(ChordDiagram),
+            matching: find.byType(CustomPaint),
+          ),
+        )
+        .painter!;
+    final fretHeight = (98 - 22 - 6) / 6;
+    expect(
+      (Canvas canvas) => painter.paint(canvas, const Size(80, 98)),
+      paints
+        ..circle(x: 68, y: 22 + 5.5 * fretHeight)
+        ..circle(y: 22 + .5 * fretHeight),
+    );
+  });
+
   for (final baseFret in [1, 12]) {
     for (final selected in [false, true]) {
       testWidgets('centers strings at fret $baseFret with selected=$selected', (

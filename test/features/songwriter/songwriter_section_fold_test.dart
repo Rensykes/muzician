@@ -6,6 +6,8 @@ import 'package:muzician/features/songwriter/songwriter_screen.dart';
 import 'package:muzician/store/songwriter_store.dart';
 import 'package:muzician/store/songwriter_view_store.dart';
 
+import '../../support/writer_actions.dart';
+
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
@@ -129,12 +131,18 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const Key('writerCollapseAllSections')));
-    await tester.pumpAndSettle();
+    await openWriterMenu(tester);
+    expect(find.text('Collapse all sections'), findsOneWidget);
+    await closeSheet(tester);
+    await tapWriterMenu(tester, 'collapse_sections');
     expect(container.read(writerCollapsedSectionsProvider), hasLength(2));
 
-    await tester.tap(find.byKey(const Key('writerExpandAllSections')));
-    await tester.pumpAndSettle();
+    // One entry, which now does the opposite.
+    await openWriterMenu(tester);
+    expect(find.text('Collapse all sections'), findsNothing);
+    expect(find.text('Expand all sections'), findsOneWidget);
+    await closeSheet(tester);
+    await tapWriterMenu(tester, 'collapse_sections');
     expect(container.read(writerCollapsedSectionsProvider), isEmpty);
   });
 }

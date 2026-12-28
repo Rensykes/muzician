@@ -383,6 +383,8 @@ void main() {
       final sectionId = container.read(songwriterProvider).sections.single.id;
       await tester.tap(find.byKey(Key('writerHandoffBar_${sectionId}_0')));
       await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('confirmWriterImportName')));
+      await tester.pumpAndSettle();
       final block = container
           .read(songwriterProvider)
           .sections
@@ -477,6 +479,8 @@ void main() {
       await tester.pumpAndSettle();
       final sectionId = container.read(songwriterProvider).sections.single.id;
       await tester.tap(find.byKey(Key('writerHandoffBar_${sectionId}_0')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('confirmWriterImportName')));
       await tester.pumpAndSettle();
 
       final block = container

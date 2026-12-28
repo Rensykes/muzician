@@ -140,7 +140,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('barActionCreateStandaloneSave')));
       await tester.pumpAndSettle();
-      expect(find.text('Create standalone Save'), findsOneWidget);
+      expect(find.text('Save a copy to Library'), findsOneWidget);
       await tester.enterText(
         find.byKey(const Key('writerBlockNameField')),
         'Verse tag copy',
@@ -220,7 +220,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('VERSE'), findsOneWidget);
+      expect(find.text('Verse'), findsOneWidget);
       expect(tester.takeException(), isNull);
     }
     await tester.binding.setSurfaceSize(null);

@@ -18,36 +18,6 @@ import 'package:flutter/services.dart';
 
 import '../theme/studio_theme.dart';
 
-// ── Scaffold ────────────────────────────────────────────────────────────────
-
-class MockupScaffold extends StatelessWidget {
-  final Widget child;
-  final String activeNavLabel;
-  const MockupScaffold({
-    super.key,
-    required this.child,
-    required this.activeNavLabel,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: StudioPalette.of(context).scaffoldBg,
-      body: Container(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: StudioPalette.of(context).gradientColors,
-          ),
-        ),
-        child: SafeArea(bottom: false, child: child),
-      ),
-      bottomNavigationBar: MockBottomNav(activeLabel: activeNavLabel),
-    );
-  }
-}
-
 // ── Compact app bar ─────────────────────────────────────────────────────────
 
 class CompactAppBar extends StatelessWidget {
@@ -113,11 +83,15 @@ class WorkspaceHeader extends StatelessWidget {
     this.chipLabel,
     this.actions = const [],
     this.onClose,
+    this.primaryAction,
   });
   final String title;
   final String? chipLabel;
   final List<Widget> actions;
   final VoidCallback? onClose;
+
+  /// What the screen's work leads to, beside the title.
+  final Widget? primaryAction;
 
   @override
   Widget build(BuildContext context) {
@@ -158,6 +132,7 @@ class WorkspaceHeader extends StatelessWidget {
                   ),
                 ),
               ),
+              ?primaryAction,
             ],
           ),
         ],
@@ -755,87 +730,81 @@ class _PickerSheet<T extends Object> extends StatelessWidget {
               top: BorderSide(color: StudioPalette.of(context).glassBorder),
             ),
           ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const SizedBox(height: 12),
-              Center(
-                child: Container(
-                  width: 36,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: StudioPalette.of(context).textMuted,
-                    borderRadius: BorderRadius.circular(2),
+          child: Material(
+            // The close button's ink paints above the sheet's colour.
+            type: MaterialType.transparency,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const SizedBox(height: 12),
+                Center(
+                  child: Container(
+                    width: 36,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: StudioPalette.of(context).textMuted,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
                   ),
                 ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-                child: Text(
-                  title,
-                  style: TextStyle(
-                    color: StudioPalette.of(context).textPrimary,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-              Flexible(
-                child: SingleChildScrollView(
-                  padding: EdgeInsets.fromLTRB(
-                    16,
-                    4,
-                    16,
-                    16 + MediaQuery.of(context).padding.bottom,
-                  ),
-                  child: Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: options.map((o) {
-                      final selected = o == current;
-                      return GestureDetector(
-                        onTap: () {
-                          HapticFeedback.selectionClick();
-                          Navigator.of(context).pop(o);
-                        },
-                        child: Container(
-                          constraints: const BoxConstraints(
-                            minWidth: 56,
-                            minHeight: 44,
-                          ),
-                          padding: const EdgeInsets.symmetric(horizontal: 14),
-                          decoration: BoxDecoration(
-                            color: selected
-                                ? Colors.white.withValues(alpha: 0.10)
-                                : (StudioPalette.of(context).isStudio
-                                      ? StudioPalette.of(context).glassBg
-                                      : Colors.white.withValues(alpha: 0.04)),
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(
+                _SheetTitle(title),
+                Flexible(
+                  child: SingleChildScrollView(
+                    padding: EdgeInsets.fromLTRB(
+                      16,
+                      4,
+                      16,
+                      16 + MediaQuery.of(context).padding.bottom,
+                    ),
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: options.map((o) {
+                        final selected = o == current;
+                        return GestureDetector(
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            Navigator.of(context).pop(o);
+                          },
+                          child: Container(
+                            constraints: const BoxConstraints(
+                              minWidth: 56,
+                              minHeight: 44,
+                            ),
+                            padding: const EdgeInsets.symmetric(horizontal: 14),
+                            decoration: BoxDecoration(
                               color: selected
-                                  ? Colors.white.withValues(alpha: 0.30)
-                                  : StudioPalette.of(context).glassBorder,
+                                  ? Colors.white.withValues(alpha: 0.10)
+                                  : (StudioPalette.of(context).isStudio
+                                        ? StudioPalette.of(context).glassBg
+                                        : Colors.white.withValues(alpha: 0.04)),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: selected
+                                    ? Colors.white.withValues(alpha: 0.30)
+                                    : StudioPalette.of(context).glassBorder,
+                              ),
+                            ),
+                            alignment: Alignment.center,
+                            child: Text(
+                              '$o',
+                              style: TextStyle(
+                                color: StudioPalette.of(context).textPrimary,
+                                fontSize: 14,
+                                fontWeight: selected
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
+                              ),
                             ),
                           ),
-                          alignment: Alignment.center,
-                          child: Text(
-                            '$o',
-                            style: TextStyle(
-                              color: StudioPalette.of(context).textPrimary,
-                              fontSize: 14,
-                              fontWeight: selected
-                                  ? FontWeight.w700
-                                  : FontWeight.w500,
-                            ),
-                          ),
-                        ),
-                      );
-                    }).toList(),
+                        );
+                      }).toList(),
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -954,6 +923,41 @@ class ClearAllButton extends StatelessWidget {
 
 // ── Widget sheet (host for production widgets in V2 bottom sheets) ─────────
 
+/// Title and close button at the top of a sheet.
+class _SheetTitle extends StatelessWidget {
+  const _SheetTitle(this.title);
+  final String title;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+    child: Row(
+      children: [
+        Expanded(
+          child: Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: StudioPalette.of(context).textPrimary,
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+        Semantics(
+          label: 'Close',
+          button: true,
+          child: IconBtn(
+            icon: Icons.close_rounded,
+            onTap: () => Navigator.of(context).maybePop(),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
 class _WidgetSheet extends StatelessWidget {
   final String title;
   final Widget child;
@@ -999,33 +1003,7 @@ class _WidgetSheet extends StatelessWidget {
                     ),
                   ),
                 ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: StudioPalette.of(context).textPrimary,
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                      Semantics(
-                        label: 'Close',
-                        button: true,
-                        child: IconBtn(
-                          icon: Icons.close_rounded,
-                          onTap: () => Navigator.of(context).maybePop(),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+                _SheetTitle(title),
                 if (scrollBody)
                   Flexible(
                     child: SingleChildScrollView(
@@ -1048,87 +1026,6 @@ class _WidgetSheet extends StatelessWidget {
             ),
           ),
         ),
-      ),
-    );
-  }
-}
-
-// ── Mock bottom nav ─────────────────────────────────────────────────────────
-
-class MockBottomNav extends StatelessWidget {
-  final String activeLabel;
-  const MockBottomNav({super.key, required this.activeLabel});
-
-  @override
-  Widget build(BuildContext context) {
-    final pad = MediaQuery.of(context).padding.bottom;
-    return Container(
-      height: 56 + pad,
-      padding: EdgeInsets.only(bottom: pad),
-      decoration: BoxDecoration(
-        color: StudioPalette.of(context).surface.withValues(alpha: 0.92),
-        border: Border(
-          top: BorderSide(color: StudioPalette.of(context).glassBorder),
-        ),
-      ),
-      child: Row(
-        children: [
-          _NavItem(
-            icon: Icons.music_note_rounded,
-            label: 'Fretboard',
-            selected: activeLabel == 'Fretboard',
-          ),
-          _NavItem(
-            icon: Icons.piano_rounded,
-            label: 'Piano',
-            selected: activeLabel == 'Piano',
-          ),
-          _NavItem(
-            icon: Icons.grid_on_rounded,
-            label: 'Roll',
-            selected: activeLabel == 'Roll',
-          ),
-          _NavItem(
-            icon: Icons.settings_rounded,
-            label: 'Settings',
-            selected: activeLabel == 'Settings',
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _NavItem extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final bool selected;
-  const _NavItem({
-    required this.icon,
-    required this.label,
-    this.selected = false,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final color = selected
-        ? StudioPalette.of(context).sky
-        : StudioPalette.of(context).textMuted;
-    return Expanded(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(icon, color: color, size: 22),
-          const SizedBox(height: 2),
-          Text(
-            label,
-            style: TextStyle(
-              color: color,
-              fontSize: 10.5,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ],
       ),
     );
   }

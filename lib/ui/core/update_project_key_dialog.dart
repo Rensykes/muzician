@@ -2,7 +2,9 @@
 library;
 
 import 'package:material_ui/material_ui.dart';
+
 import '../../theme/studio_theme.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/project_config.dart';
@@ -47,12 +49,12 @@ Future<bool> requestProjectKeyChange(
   ).length;
   final confirmed = await UpdateProjectKeyDialog.ask(
     context,
-    currentLabel: _keyLabel(
+    currentLabel: projectKeyLabel(
       currentConfig.keyRootPc,
       currentConfig.keyScaleName,
       spelling,
     ),
-    newLabel: _keyLabel(keyRootPc, keyScaleName, spelling),
+    newLabel: projectKeyLabel(keyRootPc, keyScaleName, spelling),
     affectedSaves: affectedSaves,
   );
   if (!context.mounted || !confirmed) return false;
@@ -87,7 +89,8 @@ Future<bool> requestProjectKeyChange(
       );
 }
 
-String? _keyLabel(int? rootPc, String? scaleName, NoteSpelling spelling) {
+/// A project's key in words, or null when it has none.
+String? projectKeyLabel(int? rootPc, String? scaleName, NoteSpelling spelling) {
   if (rootPc == null || scaleName == null || rootPc < 0 || rootPc >= 12) {
     return null;
   }

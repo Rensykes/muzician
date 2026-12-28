@@ -6,7 +6,7 @@ import '../../schema/rules/save_system_rules.dart' show isValidSaveName;
 import '../../theme/studio_theme.dart';
 import '../../ui/core/muzician_dialog.dart';
 
-enum HarmonySharedSaveEditChoice { updateAllPlacements, createStandaloneSave }
+enum HarmonySharedSaveEditChoice { updateAllPlacements, saveCopy }
 
 Future<HarmonySharedSaveEditChoice?> showHarmonySharedSaveEditChoice(
   BuildContext context, {
@@ -17,9 +17,9 @@ Future<HarmonySharedSaveEditChoice?> showHarmonySharedSaveEditChoice(
   builder: (dialogContext) => MuzicianDialog(
     title: 'This chord is used in multiple places',
     content: Text(
-      '“$saveName” is linked to $placementCount Harmony blocks. '
-      'Update all placements, or create a standalone Save and leave the '
-      'existing blocks unchanged.',
+      '“$saveName” plays in $placementCount places of the song. '
+      'Update all placements, or save a copy to the Library and leave them '
+      'unchanged.',
     ),
     actions: [
       MuzicianDialogButton(
@@ -27,44 +27,42 @@ Future<HarmonySharedSaveEditChoice?> showHarmonySharedSaveEditChoice(
         onPressed: () => Navigator.of(dialogContext).pop(),
       ),
       MuzicianDialogButton(
-        'Create standalone Save',
+        'Save a copy to Library…',
         buttonKey: const Key('createStandaloneHarmonySave'),
-        onPressed: () => Navigator.of(
-          dialogContext,
-        ).pop(HarmonySharedSaveEditChoice.createStandaloneSave),
+        onPressed: () =>
+            Navigator.of(dialogContext)
+                .pop(HarmonySharedSaveEditChoice.saveCopy),
       ),
       MuzicianDialogButton(
         'Update all placements',
         buttonKey: const Key('updateAllHarmonyPlacements'),
         emphasis: MuzicianDialogEmphasis.primary,
-        onPressed: () => Navigator.of(
-          dialogContext,
-        ).pop(HarmonySharedSaveEditChoice.updateAllPlacements),
+        onPressed: () =>
+            Navigator.of(dialogContext)
+                .pop(HarmonySharedSaveEditChoice.updateAllPlacements),
       ),
     ],
   ),
 );
 
-Future<String?> showStandaloneHarmonySaveNameDialog(
+Future<String?> showHarmonySaveCopyDialog(
   BuildContext context, {
   required String initialName,
 }) => showStudioDialog<String>(
   context: context,
-  builder: (_) => _StandaloneHarmonySaveNameDialog(initialName: initialName),
+  builder: (_) => _HarmonySaveCopyDialog(initialName: initialName),
 );
 
-class _StandaloneHarmonySaveNameDialog extends StatefulWidget {
-  const _StandaloneHarmonySaveNameDialog({required this.initialName});
+class _HarmonySaveCopyDialog extends StatefulWidget {
+  const _HarmonySaveCopyDialog({required this.initialName});
 
   final String initialName;
 
   @override
-  State<_StandaloneHarmonySaveNameDialog> createState() =>
-      _StandaloneHarmonySaveNameDialogState();
+  State<_HarmonySaveCopyDialog> createState() => _HarmonySaveCopyDialogState();
 }
 
-class _StandaloneHarmonySaveNameDialogState
-    extends State<_StandaloneHarmonySaveNameDialog> {
+class _HarmonySaveCopyDialogState extends State<_HarmonySaveCopyDialog> {
   late final TextEditingController _controller;
   late bool _isValid;
 
@@ -83,7 +81,7 @@ class _StandaloneHarmonySaveNameDialogState
 
   @override
   Widget build(BuildContext context) => MuzicianDialog(
-    title: 'Create standalone Save',
+    title: 'Save a copy to Library',
     content: TextField(
       key: const Key('standaloneHarmonySaveNameField'),
       controller: _controller,
@@ -102,7 +100,7 @@ class _StandaloneHarmonySaveNameDialogState
         onPressed: () => Navigator.of(context).pop(),
       ),
       MuzicianDialogButton(
-        'Create Save',
+        'Save copy',
         buttonKey: const Key('confirmStandaloneHarmonySave'),
         emphasis: MuzicianDialogEmphasis.primary,
         onPressed: _isValid

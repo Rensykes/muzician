@@ -906,7 +906,7 @@ class AppSettings {
   final HarmonyLaneInstrument? defaultNewProjectHarmonyInstrument;
 
   const AppSettings({
-    this.themeVariant = AppThemeVariant.flowMint,
+    this.themeVariant = AppThemeVariant.flowLime,
     this.suppressOutOfKeyAlert = false,
     this.noteVolume = 0.8,
     this.guitarTone = GuitarTone.clean,
@@ -1004,12 +1004,16 @@ class AppSettings {
   );
 }
 
-/// Unknown names, and the retired `studio` and `studioMuzician`, become Mint.
+/// The retired `studio` and `studioMuzician` stay Mint: those people never chose
+/// Lime. A missing or unknown name takes the default, Lime.
 AppThemeVariant _appThemeVariantFromName(Object? raw) {
+  if (raw == 'studio' || raw == 'studioMuzician') {
+    return AppThemeVariant.flowMint;
+  }
   for (final variant in AppThemeVariant.values) {
     if (variant.name == raw) return variant;
   }
-  return AppThemeVariant.flowMint;
+  return AppThemeVariant.flowLime;
 }
 
 SongLaneKind? _writerLaneKindFromName(String? raw) {

@@ -7,12 +7,17 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:muzician/features/fretboard/chord_diagram.dart';
 import 'package:muzician/features/piano/piano_chord_diagram.dart';
 import 'package:muzician/features/songwriter/songwriter_screen_sheet.dart';
+import 'package:muzician/models/fretboard.dart';
 import 'package:muzician/models/harmony_lane_instrument.dart';
+import 'package:muzician/models/save_system.dart';
 import 'package:muzician/models/songwriter.dart';
 import 'package:muzician/store/settings_store.dart';
 import 'package:muzician/store/songwriter_playback_store.dart';
 import 'package:muzician/store/songwriter_practice_store.dart';
 import 'package:muzician/store/songwriter_store.dart';
+import 'package:muzician/utils/note_utils.dart' show chromaticNotes;
+
+import '../../support/studio_host.dart';
 
 /// Lets a test put the transport anywhere without running the clock.
 class _FakeTransport extends SongwriterPlaybackNotifier {
@@ -83,6 +88,7 @@ Future<(ProviderContainer, _FakeTransport)> _pump(
   HarmonyLaneInstrument instrument = HarmonyLaneInstrument.piano,
   Size size = const Size(390, 844),
   bool tutorialSeen = true,
+  bool studio = false,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -109,7 +115,9 @@ Future<(ProviderContainer, _FakeTransport)> _pump(
   await tester.pumpWidget(
     UncontrolledProviderScope(
       container: container,
-      child: const MaterialApp(home: Scaffold(body: SongwriterScreenSheet())),
+      child: studio
+          ? const StudioHost(child: SongwriterScreenSheet())
+          : const MaterialApp(home: Scaffold(body: SongwriterScreenSheet())),
     ),
   );
   await tester.pump(const Duration(milliseconds: 600));
@@ -120,10 +128,199 @@ Future<(ProviderContainer, _FakeTransport)> _pump(
 String _text(WidgetTester tester, String key) =>
     tester.widget<Text>(find.byKey(Key(key))).data!;
 
+/// A C on six strings at the 8th fret, high string first: never the first
+/// shape Writer would pick.
+const _barreC = [8, 8, 9, 10, 10, 8];
+
+FretboardSnapshot _shape(List<int> frets) => FretboardSnapshot(
+  tuning: TuningName.standard,
+  numFrets: 15,
+  capo: 0,
+  selectedCells: [
+    for (final (string, fret) in frets.indexed)
+      FretCoordinate(
+        stringIndex: string,
+        fret: fret,
+        noteName:
+            chromaticNotes[(const [64, 59, 55, 50, 45, 40][string] + fret) %
+                12],
+      ),
+  ],
+  selectedNotes: const ['C', 'E', 'G'],
+  viewMode: FretboardViewMode.exact,
+  inputMode: FretboardInputMode.chord,
+);
+
+const _plainC = SongBlock(
+  id: 'c',
+  startBar: 0,
+  spanBars: 1,
+  chordSymbol: 'C',
+  chordQuality: '',
+  chordRootPc: 0,
+  chordNotes: ['C', 'E', 'G'],
+);
+
+SongBlock _shapedC(List<int> frets) => _plainC.copyWith(
+  embedded: HarmonyChordSnapshot(
+    harmonyInstrument: HarmonyLaneInstrument.fretboard,
+    writerBlock: const WriterBlockSnapshot(
+      laneKind: SongLaneKind.harmony,
+      chordSymbol: 'C',
+      chordQuality: '',
+      chordRootPc: 0,
+      chordNotes: ['C', 'E', 'G'],
+    ),
+    instrumentState: _shape(frets),
+  ),
+);
+
+/// Two bars of [chord] on a guitar track, with [voicings] attached to it.
+SongwriterProjectSnapshot _guitarSong(
+  SongBlock chord, {
+  List<SongBlock> voicings = const [],
+  int repeat = 1,
+}) => SongwriterProjectSnapshot(
+  config: const SongwriterConfig(tempo: 100, beatsPerBar: 4, beatUnit: 4),
+  sections: [
+    SongSection(
+      id: 's',
+      label: 'Verse',
+      lengthBars: 2,
+      order: 0,
+      lanes: [
+        SongLane(
+          id: 'h',
+          kind: SongLaneKind.harmony,
+          order: 0,
+          repeat: repeat,
+          harmonyInstrument: HarmonyLaneInstrument.fretboard,
+          blocks: [chord],
+        ),
+        SongLane(
+          id: 'v',
+          kind: SongLaneKind.save,
+          order: 1,
+          anchorLaneId: 'h',
+          blocks: voicings,
+        ),
+      ],
+    ),
+  ],
+);
+
+/// The frets of every diagram play along shows, Now first.
+List<List<int?>> _frets(WidgetTester tester) => [
+  for (final diagram in tester.widgetList<ChordDiagram>(
+    find.byType(ChordDiagram),
+  ))
+    diagram.voicing.positions,
+];
+
+Future<ProviderContainer> _openWith(
+  WidgetTester tester,
+  SongwriterProjectSnapshot song,
+) async {
+  final (container, _) = await _pump(tester, size: const Size(1200, 900));
+  await container.read(songwriterProvider.notifier).loadProject(song);
+  await tester.pump();
+  await tester.tap(find.byKey(const Key('songwriterPlayAlong')));
+  await tester.pump(const Duration(milliseconds: 400));
+  return container;
+}
+
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  testWidgets('on a phone the Writer menu opens play along straight into '
+  testWidgets('Now shows the shape saved in the bar', (tester) async {
+    await _openWith(tester, _guitarSong(_shapedC(_barreC)));
+    expect(_frets(tester).first, _barreC);
+  });
+
+  testWidgets('a voicing chosen for the chord is the shape shown, also when '
+      'the chord repeats', (tester) async {
+    await _openWith(
+      tester,
+      _guitarSong(
+        _plainC,
+        repeat: 2,
+        voicings: [
+          SongBlock(
+            id: 'v1',
+            startBar: 0,
+            spanBars: 1,
+            embedded: _shape(_barreC),
+          ),
+        ],
+      ),
+    );
+    expect(_frets(tester), [_barreC, _barreC]);
+  });
+
+  testWidgets('a voicing of other notes is not drawn as the chord', (
+    tester,
+  ) async {
+    await _openWith(
+      tester,
+      _guitarSong(
+        _shapedC(_barreC),
+        voicings: [
+          SongBlock(
+            id: 'v1',
+            startBar: 0,
+            spanBars: 1,
+            embedded: _shape(const [10, 10, 11, 12, 12, 10]),
+          ),
+        ],
+      ),
+    );
+    expect(_frets(tester).first, _barreC);
+  });
+
+  testWidgets('splitting the bar keeps its shape until a part changes', (
+    tester,
+  ) async {
+    final container = await _openWith(tester, _guitarSong(_shapedC(_barreC)));
+    final writer = container.read(songwriterProvider.notifier);
+    expect(
+      writer.splitHarmonyBar(
+        sectionId: 's',
+        laneId: 'h',
+        blockId: 'c',
+        beats: const [2, 2],
+      ),
+      isTrue,
+    );
+    await tester.pump();
+    expect(_frets(tester).first, _barreC);
+
+    final parts = container
+        .read(songwriterProvider)
+        .sections
+        .single
+        .lanes
+        .first
+        .blocks
+        .single
+        .chordSegments;
+    writer.updateHarmonySegment(
+      sectionId: 's',
+      laneId: 'h',
+      blockId: 'c',
+      segmentId: parts.last.id,
+      content: _plainC.copyWith(
+        chordSymbol: 'G',
+        chordRootPc: 7,
+        chordNotes: const ['G', 'B', 'D'],
+      ),
+    );
+    await tester.pump();
+    expect(_frets(tester), hasLength(2));
+    expect(_frets(tester).first, _barreC);
+    expect(_frets(tester).last, isNot(_barreC));
+  });
+
+  testWidgets('on a phone the header opens play along straight into '
       'full screen', (tester) async {
     final (container, transport) = await _pump(tester);
     final orientationCalls = <MethodCall>[];
@@ -141,16 +338,8 @@ void main() {
       ),
     );
     expect(find.byKey(const Key('playAlongPanel')), findsNothing);
-    // A narrow header has no room for the button: play along is in the menu.
-    expect(find.byKey(const Key('songwriterPlayAlong')), findsNothing);
 
-    await tester.tap(find.byKey(const Key('writerMenuButton')).first);
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(
-      find.byKey(const Key('writerMenuTile_play_along')),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('writerMenuTile_play_along')));
+    await tester.tap(find.byKey(const Key('songwriterPlayAlong')));
     await tester.pumpAndSettle();
 
     // The full-screen route must not force rotation of a phone on a stand.
@@ -211,18 +400,12 @@ void main() {
     final (container, _) = await _pump(tester, tutorialSeen: false);
     expect(container.read(settingsProvider).playAlongTutorialSeen, isFalse);
 
-    Future<void> openViaMenu() async {
-      await tester.tap(find.byKey(const Key('writerMenuButton')).first);
-      await tester.pumpAndSettle();
-      await tester.ensureVisible(
-        find.byKey(const Key('writerMenuTile_play_along')),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('writerMenuTile_play_along')));
+    Future<void> open() async {
+      await tester.tap(find.byKey(const Key('songwriterPlayAlong')));
       await tester.pumpAndSettle();
     }
 
-    await openViaMenu();
+    await open();
     expect(find.byKey(const Key('playAlongFullScreenView')), findsOneWidget);
     expect(find.text('Practice controls'), findsOneWidget);
     expect(container.read(settingsProvider).playAlongTutorialSeen, isTrue);
@@ -238,7 +421,7 @@ void main() {
     expect(container.read(songwriterPracticeProvider).open, isFalse);
 
     // Second opening: full screen again, but no automatic tour.
-    await openViaMenu();
+    await open();
     expect(find.byKey(const Key('playAlongFullScreenView')), findsOneWidget);
     expect(find.text('Practice controls'), findsNothing);
     expect(tester.takeException(), isNull);
@@ -591,7 +774,8 @@ void main() {
     await tester.pumpAndSettle();
 
     // The primary lane first: its chord on the Fretboard.
-    expect(_text(tester, 'playAlongLaneLabel'), 'Harmony · Fretboard');
+    expect(_text(tester, 'playAlongLaneLabel'), 'Guitar chords');
+    expect(find.text('Chords · Clean'), findsOneWidget);
     expect(_text(tester, 'playAlongCurrent'), 'C');
     expect(find.byType(ChordDiagram), findsOneWidget);
 
@@ -607,9 +791,137 @@ void main() {
       SongLaneKind.harmony,
     );
     expect(container.read(songwriterPracticeProvider).followedLaneIndex, 1);
-    expect(_text(tester, 'playAlongLaneLabel'), 'Keys · Piano');
+    expect(_text(tester, 'playAlongLaneLabel'), 'Keys');
+    expect(find.text('Chords · Piano'), findsOneWidget);
     expect(_text(tester, 'playAlongCurrent'), 'Am');
     expect(find.byType(PianoChordDiagram), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the strokes of the bar follow the playhead, and nothing else '
+      'is drawn again', (tester) async {
+    final (container, transport) = await _pump(
+      tester,
+      instrument: HarmonyLaneInstrument.fretboard,
+      size: const Size(1024, 768),
+      studio: true,
+    );
+    final project = container.read(songwriterProvider);
+    await container
+        .read(songwriterProvider.notifier)
+        .loadProject(
+          project.copyWith(
+            guitarStrumPatterns: const [
+              GuitarStrumPattern(
+                id: 'p',
+                name: 'P',
+                lengthTicks: 16,
+                events: [
+                  GuitarStrumEvent(
+                    tick: 0,
+                    direction: GuitarStrumDirection.down,
+                  ),
+                  GuitarStrumEvent(tick: 2, direction: GuitarStrumDirection.up),
+                ],
+              ),
+            ],
+            sections: [
+              project.sections.first.copyWith(
+                lanes: [
+                  ...project.sections.first.lanes,
+                  const SongLane(
+                    id: 'r',
+                    kind: SongLaneKind.guitarStrum,
+                    order: 1,
+                    anchorLaneId: 'verse-h',
+                    rhythmReplacesHit: true,
+                    blocks: [
+                      SongBlock(
+                        id: 'rb',
+                        startBar: 0,
+                        spanBars: 1,
+                        patternId: 'p',
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              ...project.sections.skip(1),
+            ],
+          ),
+        );
+    container.read(songwriterPracticeProvider.notifier).setOpen(true);
+    await tester.pumpAndSettle();
+
+    final strip = find.byKey(const Key('playAlongStrokes'));
+    double size(IconData icon) => tester
+        .widget<Icon>(find.descendant(of: strip, matching: find.byIcon(icon)))
+        .size!;
+    const down = Icons.arrow_downward_rounded;
+    const up = Icons.arrow_upward_rounded;
+    // In sight, not under the edge of the panel.
+    final panel = find.byKey(const Key('playAlongPanel'));
+    expect(
+      tester.getRect(strip).bottom,
+      lessThanOrEqualTo(
+        tester
+            .getRect(
+              find
+                  .ancestor(of: panel, matching: find.byType(ConstrainedBox))
+                  .first,
+            )
+            .bottom,
+      ),
+    );
+    // Parked: the strokes are there, and none sounds.
+    expect(size(down), size(up));
+
+    void at(int tick) => transport.put(
+      SongwriterPlaybackState(
+        status: SongwriterPlaybackStatus.playing,
+        currentTick: tick,
+      ),
+    );
+    at(0);
+    await tester.pumpAndSettle();
+    expect(size(down), greaterThan(size(up)));
+    // A widget that is not built again is the same object.
+    final chord = tester.widget(find.byKey(const Key('playAlongCurrent')));
+    final beats = tester.widget(find.byKey(const Key('playAlongBeats')));
+    at(2);
+    await tester.pumpAndSettle();
+    expect(size(up), greaterThan(size(down)));
+    expect(
+      tester.widget(find.byKey(const Key('playAlongCurrent'))),
+      same(chord),
+    );
+    expect(tester.widget(find.byKey(const Key('playAlongBeats'))), same(beats));
+
+    // The chorus has no rhythm: the strip keeps its place and says so.
+    at(16);
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(of: strip, matching: find.byIcon(down)),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: strip, matching: find.text('Once per bar')),
+      findsOneWidget,
+    );
+    transport.put(const SongwriterPlaybackState());
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('without a rhythm there are no strokes to show', (tester) async {
+    final (container, _) = await _pump(
+      tester,
+      size: const Size(1024, 768),
+      studio: true,
+    );
+    container.read(songwriterPracticeProvider.notifier).setOpen(true);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('playAlongCurrent')), findsOneWidget);
+    expect(find.byKey(const Key('playAlongStrokes')), findsNothing);
   });
 }

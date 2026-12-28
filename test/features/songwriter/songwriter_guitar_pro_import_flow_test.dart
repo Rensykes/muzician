@@ -26,6 +26,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../support/guitar_pro_binary_fixtures.dart';
 import '../../support/guitar_pro_fixtures.dart';
+import '../../support/writer_actions.dart';
 
 class _MemoryStorage implements WriterSaveSyncStorage {
   final values = <String, String>{};
@@ -161,9 +162,7 @@ void main() {
   }
 
   Future<void> tapImportAndWaitFor(WidgetTester tester, Finder finder) async {
-    await tester.tap(find.byKey(const Key('writerMenuButton')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('writerMenuTile_import')));
+    startWriterImport(tester);
     for (var attempt = 0; attempt < 30; attempt++) {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 50)),
@@ -193,9 +192,9 @@ void main() {
       .map((t) => t.data)
       .join('\n');
 
-  for (final cancelAtPrompt in [false, true]) {
+  for (final cancelAtGate in [false, true]) {
     testWidgets(
-      'cancelling at ${cancelAtPrompt ? 'draft confirmation' : 'preview'} '
+      'cancelling at ${cancelAtGate ? 'the song without a project' : 'preview'} '
       'keeps the draft, tuning and practice choices',
       (tester) async {
         final container = await pumpWriter(
@@ -205,6 +204,7 @@ void main() {
         final saves = container.read(saveSystemProvider.notifier);
         final id = saves.createProject('Draft', const ProjectConfig())!;
         saves.selectProject(id);
+        if (cancelAtGate) await saves.deleteProject(id);
         container
             .read(songwriterProvider.notifier)
             .addSection(label: 'My verse', lengthBars: 4);
@@ -214,28 +214,18 @@ void main() {
         final draft = container.read(songwriterProvider).toJson();
         final practice = container.read(songwriterPracticeProvider);
         await tapImportAndWaitFor(tester, preview);
-        expect(find.text('Changes in this Writer session'), findsNothing);
         await tapVisible(tester, find.text('Voice'));
-        if (cancelAtPrompt) {
+        if (cancelAtGate) {
           await tapVisible(tester, createPractice);
-          expect(
-            find.byKey(const Key('writerProjectDispositionKeep')),
-            findsOneWidget,
-          );
-          expect(
-            find.byKey(const Key('writerProjectDispositionDiscard')),
-            findsOneWidget,
-          );
-          await tapVisible(
-            tester,
-            find.byKey(const Key('writerProjectDispositionCancel')),
-          );
-        } else {
-          await tapVisible(tester, find.text('Cancel'));
+          expect(find.text('This song has no project yet'), findsOneWidget);
         }
+        await tapVisible(tester, find.text('Cancel'));
         expect(preview, findsNothing);
         expect(container.read(saveSystemProvider).folders, before.folders);
-        expect(container.read(saveSystemProvider).selectedProjectId, id);
+        expect(
+          container.read(saveSystemProvider).selectedProjectId,
+          cancelAtGate ? isNull : id,
+        );
         expect(container.read(songwriterProvider).toJson(), draft);
         expect(
           container.read(fretboardProvider).currentTuning,
@@ -261,7 +251,7 @@ void main() {
         container.read(writerSaveSyncStorageProvider) as _MemoryStorage;
     storage.refuseJournal = true;
     await tapVisible(tester, createPractice);
-    expect(find.text('Could not create Writer project'), findsOneWidget);
+    expect(find.text('Could not create the project'), findsOneWidget);
     expect(container.read(saveSystemProvider).folders, before.folders);
     expect(container.read(songwriterProvider).sections, isEmpty);
     expect(container.read(songwriterPracticeProvider), same(practice));

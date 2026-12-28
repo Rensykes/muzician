@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:muzician/features/songwriter/songwriter_screen_sheet.dart';
-import 'package:muzician/features/songwriter/songwriter_lane_delete_control.dart';
 import 'package:muzician/models/harmony_lane_instrument.dart';
 import 'package:muzician/models/piano.dart';
 import 'package:muzician/models/project_config.dart';
@@ -13,6 +12,9 @@ import 'package:muzician/models/songwriter.dart';
 import 'package:muzician/schema/rules/songwriter_rules.dart';
 import 'package:muzician/store/save_system_store.dart';
 import 'package:muzician/store/songwriter_store.dart';
+
+import '../../support/writer_tracks.dart';
+import '../../support/writer_actions.dart';
 
 void main() {
   setUp(() {
@@ -61,8 +63,9 @@ void main() {
     // 4 empty bar placeholders per harmony lane.
     expect(find.text('·'), findsNWidgets(8));
     // Lane labels shown when the section has more than one harmony lane.
-    expect(find.text('Harmony'), findsWidgets);
-    expect(find.text('Harmony 2'), findsOneWidget);
+    expect(find.text('Guitar chords'), findsOneWidget);
+    // A name an earlier version wrote by itself.
+    expect(find.text('Guitar chords 2'), findsOneWidget);
     expect(
       container.read(songwriterProvider).sections.single.lanes,
       hasLength(2),
@@ -275,7 +278,10 @@ void main() {
         find.byKey(Key('unresolvedSaveLane_${saveLaneId}_0')),
         findsOneWidget,
       );
-      expect(find.text('No compatible Harmony lane'), findsOneWidget);
+      expect(
+        find.text('No chord track on the same instrument'),
+        findsOneWidget,
+      );
       expect(
         find.byKey(Key('saveCell_${saveBlocks.first.id}_0')),
         findsNothing,
@@ -309,16 +315,16 @@ void main() {
             .blocks,
         hasLength(1),
       );
-      expect(find.text('No compatible Harmony lane'), findsOneWidget);
+      expect(
+        find.text('No chord track on the same instrument'),
+        findsOneWidget,
+      );
 
       await tester.tap(
         find.byKey(Key('removeUnresolvedSaveLane_${saveLaneId}_0')),
       );
       await tester.pumpAndSettle();
-      await tester.tap(
-        find.byKey(Key('confirmRemoveUnresolvedSaveLane_$saveLaneId')),
-      );
-      await tester.pumpAndSettle();
+      expect(find.text('Track deleted'), findsOneWidget);
       expect(
         container
             .read(songwriterProvider)
@@ -337,10 +343,21 @@ void main() {
             .any((lane) => lane.id == primaryHarmonyLane.id),
         isTrue,
       );
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+      expect(
+        container
+            .read(songwriterProvider)
+            .sections
+            .single
+            .lanes
+            .any((lane) => lane.id == saveLaneId),
+        isTrue,
+      );
     },
   );
 
-  testWidgets('section menu adds a numbered harmony lane', (tester) async {
+  testWidgets('Add track makes a numbered chord track', (tester) async {
     final container = await pumpSheet(
       tester,
       seed: (n) {
@@ -349,13 +366,7 @@ void main() {
     );
     final sectionId = container.read(songwriterProvider).sections.single.id;
 
-    await tester.tap(find.byKey(Key('sheetSectionMenu_$sectionId')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('addHarmonyLaneSheetAction')));
-    await tester.pumpAndSettle();
-    expect(find.text('Choose a Harmony instrument'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('harmonyInstrumentOption_piano')));
-    await tester.pumpAndSettle();
+    await addTrack(tester, sectionId, 'addHarmonyLaneSheetAction_piano');
 
     final lanes = container
         .read(songwriterProvider)
@@ -365,39 +376,37 @@ void main() {
         .where((l) => l.kind == SongLaneKind.harmony)
         .toList();
     expect(lanes, hasLength(2));
-    expect(lanes.last.label, 'Harmony 2');
+    expect(lanes.last.label, isNull);
+    expect(find.text('Piano chords'), findsOneWidget);
     expect(lanes.last.harmonyInstrument, HarmonyLaneInstrument.piano);
     expect(find.text('Piano'), findsOneWidget);
   });
 
-  testWidgets(
-    'canceling secondary lane instrument selection is mutation-free',
-    (tester) async {
-      final container = await pumpSheet(
-        tester,
-        seed: (n) => n.addSection(label: 'Verse', lengthBars: 4),
-      );
-      final sectionId = container.read(songwriterProvider).sections.single.id;
-      final initialLanes = container
-          .read(songwriterProvider)
-          .sections
-          .single
-          .lanes;
+  testWidgets('closing Add track without a choice is mutation-free', (
+    tester,
+  ) async {
+    final container = await pumpSheet(
+      tester,
+      seed: (n) => n.addSection(label: 'Verse', lengthBars: 4),
+    );
+    final sectionId = container.read(songwriterProvider).sections.single.id;
+    final initialLanes = container
+        .read(songwriterProvider)
+        .sections
+        .single
+        .lanes;
 
-      await tester.tap(find.byKey(Key('sheetSectionMenu_$sectionId')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('addHarmonyLaneSheetAction')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('harmonyInstrumentCancel')));
-      await tester.pumpAndSettle();
+    await tester.tap(find.byKey(Key('addTrack_$sectionId')));
+    await tester.pumpAndSettle();
+    expect(find.text('Add track to Verse'), findsOneWidget);
+    await closeSheet(tester);
 
-      expect(
-        container.read(songwriterProvider).sections.single.lanes,
-        same(initialLanes),
-      );
-      expect(find.text('Choose a Harmony instrument'), findsNothing);
-    },
-  );
+    expect(
+      container.read(songwriterProvider).sections.single.lanes,
+      same(initialLanes),
+    );
+    expect(find.text('Add track to Verse'), findsNothing);
+  });
 
   testWidgets('Harmony lane header exposes its project-default instrument', (
     tester,
@@ -433,7 +442,14 @@ void main() {
         .single;
     expect(lane.harmonyInstrument, HarmonyLaneInstrument.piano);
     expect(find.text('Piano'), findsOneWidget);
-    expect(find.byKey(Key('harmonyLaneInstrument_${lane.id}')), findsOneWidget);
+    await openTrackSheet(tester, lane.id);
+    expect(
+      find.descendant(
+        of: find.byKey(Key('changeHarmonyLaneInstrument_${lane.id}')),
+        matching: find.text('Piano'),
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets('empty Harmony lane can change instrument without changing ID', (
@@ -445,13 +461,8 @@ void main() {
     );
     final section = container.read(songwriterProvider).sections.single;
     final lane = section.lanes.single;
-    expect(
-      find.byKey(Key('changeHarmonyLaneInstrument_${lane.id}')),
-      findsOneWidget,
-    );
-
-    await tester.tap(find.byKey(Key('changeHarmonyLaneInstrument_${lane.id}')));
-    await tester.pumpAndSettle();
+    await openTrackSheet(tester, lane.id);
+    await tapWriterKey(tester, 'changeHarmonyLaneInstrument_${lane.id}');
     await tester.tap(find.byKey(const Key('harmonyInstrumentOption_piano')));
     await tester.pumpAndSettle();
 
@@ -465,63 +476,59 @@ void main() {
     expect(changedLane.harmonyInstrument, HarmonyLaneInstrument.piano);
   });
 
-  testWidgets('stale guitar strum anchor shows unresolved instead of primary', (
-    tester,
-  ) async {
-    final container = await pumpSheet(
-      tester,
-      seed: (n) {
-        n.addSection(label: 'Verse', lengthBars: 2);
-        final sectionId = n.state.sections.single.id;
-        final strumId = n.addLane(
-          sectionId: sectionId,
-          kind: SongLaneKind.guitarStrum,
-        );
-        final section = n.state.sections.single;
-        // A normal lane deletion clears its anchor. Seed the dangling ID
-        // directly to model a stale reference loaded from persisted data.
-        n.state = n.state.copyWith(
-          sections: [
-            section.copyWith(
-              lanes: [
-                for (final lane in section.lanes)
-                  if (lane.id == strumId)
-                    lane.copyWith(anchorLaneId: 'deleted-harmony')
-                  else
-                    lane,
-              ],
-            ),
-          ],
-        );
-      },
-    );
+  testWidgets(
+    'a rhythm whose chord track is gone keeps a row and its stored source',
+    (tester) async {
+      final container = await pumpSheet(
+        tester,
+        seed: (n) {
+          n.addSection(label: 'Verse', lengthBars: 2);
+          final sectionId = n.state.sections.single.id;
+          final strumId = n.addLane(
+            sectionId: sectionId,
+            kind: SongLaneKind.guitarStrum,
+          );
+          final section = n.state.sections.single;
+          // A normal lane deletion clears its anchor. Seed the dangling ID
+          // directly to model a stale reference loaded from persisted data.
+          n.state = n.state.copyWith(
+            sections: [
+              section.copyWith(
+                lanes: [
+                  for (final lane in section.lanes)
+                    if (lane.id == strumId)
+                      lane.copyWith(anchorLaneId: 'deleted-harmony')
+                    else
+                      lane,
+                ],
+              ),
+            ],
+          );
+        },
+      );
 
-    final strumLane = container
-        .read(songwriterProvider)
-        .sections
-        .single
-        .lanes
-        .singleWhere((lane) => lane.kind == SongLaneKind.guitarStrum);
-    final dropdown = tester.widget<DropdownButton<String>>(
-      find.byKey(Key('strumAnchor_${strumLane.id}_0')),
-    );
-    expect(dropdown.value, isNull);
-    expect((dropdown.hint as Text).data, 'Unresolved');
-    expect(find.text('Unresolved'), findsOneWidget);
-    expect(find.text('Unassigned'), findsNothing);
-    expect(dropdown.items!.map((item) => item.value), contains(''));
-    expect(strumLane.anchorLaneId, 'deleted-harmony');
-    expect(
-      container
+      final strumLane = container
           .read(songwriterProvider)
           .sections
           .single
           .lanes
-          .singleWhere((lane) => lane.id == strumLane.id)
-          .anchorLaneId,
-      strumLane.anchorLaneId,
-    );
-  });
+          .singleWhere((lane) => lane.kind == SongLaneKind.guitarStrum);
+      expect(find.text('Silent: no chord track'), findsOneWidget);
+      await openTrackSheet(tester, strumLane.id);
+      expect(sheetActionEnabled(tester, 'strumAnchor_${strumLane.id}'), isTrue);
+      expect(strumLane.anchorLaneId, 'deleted-harmony');
+      expect(
+        container
+            .read(songwriterProvider)
+            .sections
+            .single
+            .lanes
+            .singleWhere((lane) => lane.id == strumLane.id)
+            .anchorLaneId,
+        strumLane.anchorLaneId,
+      );
+    },
+  );
 
   testWidgets(
     'duplicate Harmony action copies placements with shared Save IDs',
@@ -559,10 +566,8 @@ void main() {
         ),
       );
       await tester.pump(const Duration(milliseconds: 600));
-      await tester.tap(
-        find.byKey(Key('duplicateHarmonyLane_${sourceLane.id}')),
-      );
-      await tester.pumpAndSettle();
+      await openTrackSheet(tester, sourceLane.id);
+      await tapWriterKey(tester, 'duplicateHarmonyLane_${sourceLane.id}');
 
       final lanes = container
           .read(songwriterProvider)
@@ -647,9 +652,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 600));
       await tester.tap(find.text('C'));
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('barActionReplaceChord')), findsOneWidget);
-      await tester.tap(find.byKey(const Key('barActionReplaceChord')));
-      await tester.pumpAndSettle();
+      await tapWriterKey(tester, 'barActionChangeChord');
+      await tapWriterKey(tester, 'fromLibraryButton');
 
       final saves = container.read(saveSystemProvider).saves;
       final replacementId = saves.singleWhere((save) => save.name == 'G').id;
@@ -680,8 +684,8 @@ void main() {
 
       await tester.tap(find.text('C'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('barActionReplaceChord')));
-      await tester.pumpAndSettle();
+      await tapWriterKey(tester, 'barActionChangeChord');
+      await tapWriterKey(tester, 'fromLibraryButton');
       await tester.tap(find.byKey(Key('harmonyLibrarySave_$replacementId')));
       await tester.pumpAndSettle();
 
@@ -701,8 +705,8 @@ void main() {
 
       await tester.tap(find.text('·').first);
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('barActionAddLibrary')));
-      await tester.pumpAndSettle();
+      await tapWriterKey(tester, 'barActionAddChord');
+      await tapWriterKey(tester, 'fromLibraryButton');
       await tester.tap(find.byKey(Key('harmonyLibrarySave_$replacementId')));
       await tester.pumpAndSettle();
 
@@ -798,13 +802,11 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('barActionChangeChord')), findsOneWidget);
-    expect(find.byKey(const Key('barActionReplaceChord')), findsOneWidget);
-    expect(find.text('Voicings & library'), findsNothing);
     expect(find.byKey(const Key('barActionVoicings')), findsNothing);
     expect(find.text('Edit in Piano'), findsOneWidget);
 
-    await tester.tap(find.byKey(const Key('barActionReplaceChord')));
-    await tester.pumpAndSettle();
+    await tapWriterKey(tester, 'barActionChangeChord');
+    await tapWriterKey(tester, 'fromLibraryButton');
     expect(
       find.byKey(Key('harmonyLibrarySave_$replacementId')),
       findsOneWidget,
@@ -831,8 +833,8 @@ void main() {
 
     await tester.tap(find.text('·').first);
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('barActionAddLibrary')));
-    await tester.pumpAndSettle();
+    await tapWriterKey(tester, 'barActionAddChord');
+    await tapWriterKey(tester, 'fromLibraryButton');
     expect(find.byKey(Key('harmonyLibrarySave_$sourceId')), findsOneWidget);
     expect(
       find.byKey(Key('harmonyLibrarySave_$replacementId')),
@@ -870,9 +872,7 @@ void main() {
     SongLaneKind.guitarStrum,
     SongLaneKind.melody,
   ]) {
-    testWidgets('$kind lane deletion confirms, cancels and undoes', (
-      tester,
-    ) async {
+    testWidgets('$kind track deletion is immediate and undoes', (tester) async {
       late String laneId;
       final container = await pumpSheet(
         tester,
@@ -887,42 +887,29 @@ void main() {
         },
       );
       final writer = container.read(songwriterProvider.notifier);
-      final control = find.byKey(Key('deleteWriterLane_${laneId}_0'));
-      expect(control, findsOneWidget);
-      await tester.ensureVisible(control);
-      await tester.tap(control);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Cancel'));
-      await tester.pumpAndSettle();
-      expect(
-        writer.state.sections.single.lanes.any((l) => l.id == laneId),
-        isTrue,
-      );
-
-      await tester.tap(control);
-      await tester.pumpAndSettle();
-      await tester.tapAt(const Offset(4, 4));
-      await tester.pumpAndSettle();
-      expect(
-        writer.state.sections.single.lanes.any((l) => l.id == laneId),
-        isTrue,
-      );
-
-      await tester.tap(control);
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('confirmDeleteWriterLane')));
-      await tester.pumpAndSettle();
+      final before = writer.state;
+      if (kind == SongLaneKind.guitarStrum) {
+        // Part of its chord track: it is removed from there.
+        final chordsId = writer.state.sections.single.lanes.first.id;
+        await openTrackSheet(tester, chordsId);
+        await tapWriterKey(tester, 'trackRhythm_$chordsId');
+        await tapWriterKey(tester, 'rhythmChoice_once');
+        await dismissSheet(tester);
+      } else {
+        await openTrackSheet(tester, laneId);
+        await dismissSheet(tester);
+        expect(writer.state, same(before));
+        await openTrackSheet(tester, laneId);
+        await tapWriterKey(tester, 'deleteWriterLane_${laneId}_0');
+      }
       expect(
         writer.state.sections.single.lanes.any((l) => l.id == laneId),
         isFalse,
       );
       expect(writer.state.sections.single.lanes, hasLength(1));
-      expect(writer.undo(), isTrue);
+      await tester.tap(find.byKey(const Key('writerUndoButton')));
       await tester.pumpAndSettle();
-      expect(
-        writer.state.sections.single.lanes.any((l) => l.id == laneId),
-        isTrue,
-      );
+      expect(writer.state.sections, before.sections);
     });
   }
 
@@ -952,15 +939,9 @@ void main() {
         );
       },
     );
-    final first = find.byKey(Key('deleteWriterLane_${laneId}_0'));
-    final second = find.byKey(Key('deleteWriterLane_${laneId}_1'));
-    expect(first, findsOneWidget);
-    expect(second, findsOneWidget);
-    await tester.ensureVisible(second);
-    await tester.tap(second);
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('confirmDeleteWriterLane')));
-    await tester.pumpAndSettle();
+    expect(find.byKey(Key('trackActions_${laneId}_0')), findsOneWidget);
+    await openTrackSheet(tester, laneId, instance: 1);
+    await tapWriterKey(tester, 'deleteWriterLane_${laneId}_1');
     final writer = container.read(songwriterProvider.notifier);
     expect(
       writer.state.sections.single.lanes.any((lane) => lane.id == laneId),
@@ -981,7 +962,7 @@ void main() {
       tester,
     ) async {
       final ids = <String>[];
-      await pumpSheet(
+      final container = await pumpSheet(
         tester,
         size: size,
         seed: (writer) {
@@ -1003,68 +984,34 @@ void main() {
           }
         },
       );
+      final chords = container
+          .read(songwriterProvider)
+          .sections
+          .single
+          .lanes
+          .first
+          .id;
       for (final id in ids) {
-        final control = find.byKey(Key('deleteWriterLane_${id}_0'));
-        await tester.ensureVisible(control);
-        await tester.pumpAndSettle();
-        expect(control, findsOneWidget);
+        final rhythm = id == ids[2];
+        final track = rhythm ? chords : id;
+        await openTrackSheet(tester, track);
         expect(tester.takeException(), isNull);
+        if (rhythm) {
+          await tapWriterKey(tester, 'trackRhythm_$track');
+          expect(tester.takeException(), isNull);
+          await tapWriterKey(tester, 'rhythmChoice_once');
+          await dismissSheet(tester);
+        } else {
+          await tapWriterKey(tester, 'deleteWriterLane_${id}_0');
+        }
+        expect(tester.takeException(), isNull);
+        // The Undo message covers the foot of the next sheet.
+        await tester.pump(const Duration(seconds: 5));
       }
-      expect(find.byKey(Key('strumAnchor_${ids[2]}_0')), findsOneWidget);
     });
   }
 
-  testWidgets('lane deletion remains valid if its row is disposed', (
-    tester,
-  ) async {
-    final container = ProviderContainer();
-    addTearDown(container.dispose);
-    final writer = container.read(songwriterProvider.notifier);
-    writer.addSection(label: 'Verse', lengthBars: 1);
-    final sectionId = writer.state.sections.single.id;
-    final laneId = writer.addLane(
-      sectionId: sectionId,
-      kind: SongLaneKind.drum,
-    );
-    final section = writer.state.sections.single;
-    final lane = section.lanes.singleWhere((lane) => lane.id == laneId);
-    final visible = ValueNotifier(true);
-    addTearDown(visible.dispose);
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: MaterialApp(
-          home: Scaffold(
-            body: ValueListenableBuilder<bool>(
-              valueListenable: visible,
-              builder: (_, isVisible, _) => isVisible
-                  ? SongwriterLaneDeleteControl(
-                      section: section,
-                      lane: lane,
-                      instanceIndex: 0,
-                    )
-                  : const SizedBox.shrink(),
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.tap(find.byKey(Key('deleteWriterLane_${laneId}_0')));
-    await tester.pumpAndSettle();
-    visible.value = false;
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('confirmDeleteWriterLane')));
-    await tester.pumpAndSettle();
-    expect(tester.takeException(), isNull);
-    expect(
-      writer.state.sections.single.lanes.any((lane) => lane.id == laneId),
-      isFalse,
-    );
-  });
-
-  testWidgets('long lane names keep the deletion dialog usable', (
-    tester,
-  ) async {
+  testWidgets('long track names keep the track sheet usable', (tester) async {
     late String laneId;
     await pumpSheet(
       tester,
@@ -1078,18 +1025,14 @@ void main() {
         );
       },
     );
-    final control = find.byKey(Key('deleteWriterLane_${laneId}_0'));
-    await tester.ensureVisible(control);
-    await tester.tap(control);
-    await tester.pumpAndSettle();
+    await openTrackSheet(tester, laneId);
     expect(tester.takeException(), isNull);
-    expect(find.byKey(const Key('confirmDeleteWriterLane')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('confirmDeleteWriterLane')));
-    await tester.pumpAndSettle();
+    await tapWriterKey(tester, 'deleteWriterLane_${laneId}_0');
     expect(tester.takeException(), isNull);
+    await tester.pump(const Duration(seconds: 5));
   });
 
-  testWidgets('secondary lane header deletes the lane after confirm', (
+  testWidgets('deleting a second chord track takes its voicings', (
     tester,
   ) async {
     final container = await pumpSheet(
@@ -1121,16 +1064,8 @@ void main() {
         )
         .id;
 
-    await tester.tap(find.byKey(Key('deleteHarmonyLane_$laneId')));
-    await tester.pumpAndSettle();
-    expect(
-      find.text(
-        'The chords in this lane and any Save / Voicing lanes anchored to it are removed.',
-      ),
-      findsOneWidget,
-    );
-    await tester.tap(find.byKey(const Key('confirmDeleteHarmonyLane')));
-    await tester.pumpAndSettle();
+    await openTrackSheet(tester, laneId);
+    await tapWriterKey(tester, 'deleteHarmonyLane_$laneId');
 
     expect(
       container.read(songwriterProvider).sections.single.lanes,
@@ -1145,11 +1080,10 @@ void main() {
           .where((lane) => lane.kind == SongLaneKind.save),
       isEmpty,
     );
+    await tester.pump(const Duration(seconds: 5));
   });
 
-  testWidgets('primary harmony lane header has no delete action', (
-    tester,
-  ) async {
+  testWidgets('the first chord track cannot be deleted', (tester) async {
     final container = await pumpSheet(
       tester,
       seed: (n) {
@@ -1166,17 +1100,22 @@ void main() {
         .where((l) => l.kind == SongLaneKind.harmony)
         .toList();
 
-    expect(
-      find.byKey(Key('deleteHarmonyLane_${lanes.first.id}')),
-      findsNothing,
-    );
-    expect(
-      find.byKey(Key('deleteHarmonyLane_${lanes.last.id}')),
-      findsOneWidget,
-    );
+    for (final (lane, deletable) in [
+      (lanes.first, false),
+      (lanes.last, true),
+    ]) {
+      await openTrackSheet(tester, lane.id);
+      expect(
+        sheetActionEnabled(tester, 'deleteHarmonyLane_${lane.id}'),
+        deletable,
+      );
+      await dismissSheet(tester);
+    }
   });
 
-  testWidgets('harmony lane header label renames the lane', (tester) async {
+  testWidgets('a chord track is renamed from its sheet, which its name opens', (
+    tester,
+  ) async {
     final container = await pumpSheet(
       tester,
       seed: (n) {
@@ -1193,8 +1132,8 @@ void main() {
         .last
         .id;
 
-    await tester.tap(find.byKey(Key('renameHarmonyLane_$laneId')));
-    await tester.pumpAndSettle();
+    await tapWriterKey(tester, 'trackName_${laneId}_0');
+    await tapWriterKey(tester, 'renameHarmonyLane_$laneId');
     await tester.enterText(find.byKey(const Key('laneRenameField')), 'Double');
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
@@ -1256,7 +1195,7 @@ void main() {
     expect(find.byKey(const Key('barActionLyrics')), findsNothing);
   });
 
-  testWidgets('secondary empty bar offers library saves too', (tester) async {
+  testWidgets('secondary empty bar offers a chord', (tester) async {
     await pumpSheet(
       tester,
       seed: (n) {
@@ -1270,7 +1209,6 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('barActionAddChord')), findsOneWidget);
-    expect(find.byKey(const Key('barActionAddLibrary')), findsOneWidget);
   });
 
   testWidgets('secondary add-chord sheet offers library saves too', (
@@ -1387,13 +1325,11 @@ void main() {
     await tester.tap(find.text('G'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Voicings & library'), findsOneWidget);
-
     await tester.tap(find.byKey(const Key('barActionVoicings')));
     await tester.pumpAndSettle();
 
     expect(find.text('Voicings'), findsOneWidget);
-    expect(find.text('Harmony'), findsWidgets);
+    expect(find.text('Thirds'), findsOneWidget);
     expect(find.text('Library'), findsOneWidget);
     // Lyrics stay primary-only, so the edit label omits them here.
     expect(find.text('Edit chord'), findsOneWidget);

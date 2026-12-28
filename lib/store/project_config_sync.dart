@@ -1,4 +1,4 @@
-/// Watches the active project's [ProjectConfig] and pushes its key /
+/// Watches the active project's name and [ProjectConfig] and pushes its key /
 /// tempo / time-signature into every instrument's live store.
 ///
 /// Single source of truth for project-driven config: when the user picks a
@@ -42,6 +42,7 @@ final activeProjectKeyProvider = Provider<({String root, String scaleName})?>((
 final projectConfigSyncProvider = Provider<void>((ref) {
   var revision = 0;
   var disposed = false;
+  SaveFolder? applied;
   ref.onDispose(() => disposed = true);
   ref.listen<SaveFolder?>(selectedProjectProvider, (prev, next) {
     // Defer state mutations so they don't happen during this provider's
@@ -51,12 +52,15 @@ final projectConfigSyncProvider = Provider<void>((ref) {
       if (disposed || scheduledRevision != revision) return;
       final current = ref.read(selectedProjectProvider);
       if (!_sameSelection(current, next)) return;
-      _apply(ref, next);
+      _apply(ref, next, keyUnchanged: _sameKeyContext(applied, next));
+      applied = next;
     });
   }, fireImmediately: true);
 });
 
-void _apply(Ref ref, SaveFolder? folder) {
+/// Pushes [folder]'s properties. With [keyUnchanged] the scale highlights are
+/// left as the user set them: a new tempo, meter or name does not concern them.
+void _apply(Ref ref, SaveFolder? folder, {required bool keyUnchanged}) {
   if (folder == null || folder.kind != SaveFolderKind.project) {
     _clearProjectKeyContext(ref);
     return;
@@ -78,28 +82,33 @@ void _apply(Ref ref, SaveFolder? folder) {
       ? (root: chromaticNotes[rootPc], scaleName: scaleName)
       : null;
 
-  // Fretboard + Piano live highlight
-  ref.read(fretboardProvider.notifier).setHighlightedNotes(scaleNotes);
-  ref.read(pianoProvider.notifier).setHighlightedNotes(scaleNotes);
-  ref.read(activeScaleProvider.notifier).state = activeScale;
-  ref.read(pendingScaleProvider.notifier).state = null;
-  ref.read(pianoActiveScaleProvider.notifier).state = activeScale;
-  ref.read(pianoPendingScaleProvider.notifier).state = null;
-
-  // Piano Roll: config + highlight
+  // Piano Roll: config
   final roll = ref.read(pianoRollProvider.notifier);
   roll.setTempo(cfg.tempo);
   roll.setTimeSignature(
     TimeSignature(beatsPerMeasure: cfg.beatsPerBar, beatUnit: cfg.beatUnit),
   );
-  roll.setKey(keyString);
-  roll.setHighlightedNotes(scaleNotes);
-  ref.read(pianoRollActiveScaleProvider.notifier).state = activeScale;
-  ref.read(pianoRollPendingScaleProvider.notifier).state = null;
+
+  if (!keyUnchanged) {
+    // Fretboard + Piano live highlight
+    ref.read(fretboardProvider.notifier).setHighlightedNotes(scaleNotes);
+    ref.read(pianoProvider.notifier).setHighlightedNotes(scaleNotes);
+    ref.read(activeScaleProvider.notifier).state = activeScale;
+    ref.read(pendingScaleProvider.notifier).state = null;
+    ref.read(pianoActiveScaleProvider.notifier).state = activeScale;
+    ref.read(pianoPendingScaleProvider.notifier).state = null;
+
+    // Piano Roll: key + highlight
+    roll.setKey(keyString);
+    roll.setHighlightedNotes(scaleNotes);
+    ref.read(pianoRollActiveScaleProvider.notifier).state = activeScale;
+    ref.read(pianoRollPendingScaleProvider.notifier).state = null;
+  }
 
   // Songwriter
   final writer = ref.read(songwriterProvider.notifier);
   writer.syncProjectConfig(
+    name: folder.name,
     tempo: cfg.tempo,
     beatsPerBar: cfg.beatsPerBar,
     beatUnit: cfg.beatUnit,
@@ -133,6 +142,13 @@ void _clearProjectKeyContext(Ref ref) {
         keyScaleName: null,
       );
 }
+
+/// Whether [next] is the project last applied, with the same key.
+bool _sameKeyContext(SaveFolder? applied, SaveFolder? next) =>
+    applied != null &&
+    applied.id == next?.id &&
+    applied.projectConfig?.keyRootPc == next?.projectConfig?.keyRootPc &&
+    applied.projectConfig?.keyScaleName == next?.projectConfig?.keyScaleName;
 
 bool _sameSelection(SaveFolder? current, SaveFolder? expected) {
   if (current?.id != expected?.id || current?.kind != expected?.kind) {

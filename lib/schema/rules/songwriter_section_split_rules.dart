@@ -14,10 +14,15 @@
 /// re-based to bar 0, crossing blocks are split at the interval boundaries,
 /// and blocks after the interval shift left in the source. Harmony blocks
 /// keep their chord
-/// (sub-bar [ChordSegment]s are partitioned at the cut); melody, drum and
-/// guitar-strum blocks that are cut get a sliced copy of their pattern
-/// (notes and steps clipped at the cut, as an import cut does), so shared
-/// patterns and the placements still referencing them are untouched. Audio
+/// (sub-bar [ChordSegment]s are partitioned at the cut). A melody block that
+/// is cut gets a sliced copy of its pattern (notes clipped at the cut, as an
+/// import cut does), and so does a drum block where it plays less than a whole
+/// pass; shared patterns and the placements still referencing them are
+/// untouched. Drums and rhythms repeat their pattern over the block, so each
+/// piece goes on from the bar the pattern had reached: on the pattern itself
+/// when that is its first bar, and otherwise on a copy until the pass ends. A
+/// rhythm's copy is turned, not sliced: it keeps its length and its strokes,
+/// so a bar of rest stays silent instead of getting the chord's hit back. Audio
 /// blocks cannot be cut without losing clip audio, so an interval that
 /// crosses one is refused instead. Lanes that tile a repeating pattern
 /// (`repeat != 1`) are refused for the same reason: their stored blocks
@@ -25,11 +30,19 @@
 /// content to move. The new section plays once (`repeat` 1); the source
 /// keeps its repeat count and its per-verse lyrics, and the moved blocks
 /// keep their own lyrics.
+///
+/// Every cloned lane stays the track it was cut from (see
+/// `songwriter_track_rules.dart`), so the tracks the new section lacks can be
+/// told from those it has.
 library;
 
 import '../../models/arrangement_content.dart';
+import '../../models/harmony_lane_instrument.dart';
 import '../../models/songwriter.dart';
 import 'save_system_rules.dart' show generateId;
+import 'songwriter_name_rules.dart' show laneDisplayName;
+import 'songwriter_pattern_turn_rules.dart';
+import 'songwriter_track_rules.dart';
 
 /// Why bars `[fromBar, toBarExclusive)` cannot move out of [sectionId], as a
 /// user-facing sentence, or null when the move is allowed.
@@ -38,6 +51,7 @@ String? barIntervalMoveProblem(
   required String sectionId,
   required int fromBar,
   required int toBarExclusive,
+  HarmonyLaneInstrument projectDefault = HarmonyLaneInstrument.fretboard,
 }) {
   final section = project.sections
       .where((candidate) => candidate.id == sectionId)
@@ -53,8 +67,15 @@ String? barIntervalMoveProblem(
   }
   for (final lane in section.lanes) {
     if (lane.repeat != 1) {
-      return 'This interval cannot move while a lane repeats its pattern '
-          '(${lane.label ?? lane.kind.name}).';
+      final name = laneDisplayName(
+        project,
+        section,
+        lane,
+        projectDefault: projectDefault,
+      );
+      return '"$name" repeats its pattern '
+          '${lane.repeat} times, so its bars cannot be cut. '
+          'Set its repeat to 1 first.';
     }
     if (lane.kind != SongLaneKind.audio) continue;
     for (final block in lane.blocks) {
@@ -139,21 +160,19 @@ SongwriterProjectSnapshot? moveBarIntervalToNewSection(
     return sliced.id;
   }
 
-  String? slicedDrumPatternId(String patternId, int fromTick, int toTick) {
-    final pattern = project.drumPatterns
-        .where((candidate) => candidate.id == patternId)
-        .firstOrNull;
-    if (pattern == null) return null;
+  /// The hits [pattern] plays, repeating, in `[fromTick, toTick)` of a block.
+  String slicedDrumPatternId(DrumPattern pattern, int fromTick, int toTick) {
     final sliced = pattern.copyWith(
       id: id(),
       lengthTicks: toTick - fromTick,
       lanes: [
         for (final lane in pattern.lanes)
           lane.copyWith(
-            activeTicks: [
-              for (final tick in lane.activeTicks)
-                if (tick >= fromTick && tick < toTick) tick - fromTick,
-            ]..sort(),
+            activeTicks: {
+              for (final hit in lane.activeTicks)
+                for (var tick = hit; tick < toTick; tick += pattern.lengthTicks)
+                  if (tick >= fromTick) tick - fromTick,
+            }.toList()..sort(),
           ),
       ],
     );
@@ -161,22 +180,72 @@ SongwriterProjectSnapshot? moveBarIntervalToNewSection(
     return sliced.id;
   }
 
-  String? slicedStrumPatternId(String patternId, int fromTick, int toTick) {
-    final pattern = project.guitarStrumPatterns
-        .where((candidate) => candidate.id == patternId)
-        .firstOrNull;
-    if (pattern == null) return null;
-    final sliced = pattern.copyWith(
-      id: id(),
-      lengthTicks: toTick - fromTick,
-      events: [
-        for (final event in pattern.events)
-          if (event.tick >= fromTick && event.tick < toTick)
-            event.copyWith(tick: event.tick - fromTick),
-      ],
+  String turnedStrumPatternId(GuitarStrumPattern pattern, int offset) {
+    final turned = turnedStrumPattern(
+      pattern,
+      offset,
+      measureTicks: measureTicks,
     );
-    newStrumPatterns.add(sliced);
-    return sliced.id;
+    for (final known in project.guitarStrumPatterns.followedBy(
+      newStrumPatterns,
+    )) {
+      if (sameStrumPattern(known, turned)) return known.id;
+    }
+    newStrumPatterns.add(turned.copyWith(id: id()));
+    return newStrumPatterns.last.id;
+  }
+
+  /// Bars `[start, end)` of [block], a drum or rhythm block that is cut, as the
+  /// blocks that play them, still in the bars of the section. Null when its
+  /// pattern is not in the project.
+  List<SongBlock>? repeatingPieces(
+    SongLane lane,
+    SongBlock block,
+    int start,
+    int end,
+  ) {
+    final drums = lane.kind == SongLaneKind.drum
+        ? project.drumPatterns
+              .where((pattern) => pattern.id == block.patternId)
+              .firstOrNull
+        : null;
+    final strum = lane.kind == SongLaneKind.guitarStrum
+        ? project.guitarStrumPatterns
+              .where((pattern) => pattern.id == block.patternId)
+              .firstOrNull
+        : null;
+    final lengthTicks = drums?.lengthTicks ?? strum?.lengthTicks ?? 0;
+    if (lengthTicks <= 0) return null;
+
+    SongBlock placed(PatternPart part) {
+      final piece = block.copyWith(
+        id: part.startBar == block.startBar ? block.id : id(),
+        startBar: part.startBar,
+        spanBars: part.endBar - part.startBar,
+      );
+      final ticks = piece.spanBars * measureTicks;
+      if (part.offset == 0 && (drums == null || ticks >= lengthTicks)) {
+        return piece;
+      }
+      final fromTick = (part.startBar - block.startBar) * measureTicks;
+      return blockWithOwnPattern(
+        piece,
+        drums != null
+            ? slicedDrumPatternId(drums, fromTick, fromTick + ticks)
+            : turnedStrumPatternId(strum!, part.offset),
+      );
+    }
+
+    return [
+      for (final part in patternPartsFrom(
+        start,
+        blockStartBar: block.startBar,
+        endBar: end,
+        lengthTicks: lengthTicks,
+        measureTicks: measureTicks,
+      ))
+        placed(part),
+    ];
   }
 
   List<ChordSegment> slicedSegments(
@@ -245,29 +314,37 @@ SongwriterProjectSnapshot? moveBarIntervalToNewSection(
         final piece = pieces[pieceIndex];
         final isWholeBlock =
             piece.start == block.startBar && piece.end == block.endBar;
+        int shifted(int bar) => piece.moved
+            ? bar - fromBar
+            : (bar >= toBarExclusive ? bar - movedBars : bar);
+        final target = piece.moved ? movedBlocks : sourceBlocks;
+        if (!isWholeBlock) {
+          final pieceBlocks = repeatingPieces(
+            lane,
+            block,
+            piece.start,
+            piece.end,
+          );
+          if (pieceBlocks != null) {
+            target.addAll([
+              for (final part in pieceBlocks)
+                part.copyWith(startBar: shifted(part.startBar)),
+            ]);
+            continue;
+          }
+        }
         final relativeFrom = (piece.start - block.startBar) * measureTicks;
         final relativeTo = (piece.end - block.startBar) * measureTicks;
         var patternId = block.patternId;
         var clearSaveId = false;
-        if (!isWholeBlock && block.patternId != null) {
-          final slicedId = switch (lane.kind) {
-            SongLaneKind.melody => slicedMelodyPatternId(
-              block.patternId!,
-              relativeFrom,
-              relativeTo,
-            ),
-            SongLaneKind.drum => slicedDrumPatternId(
-              block.patternId!,
-              relativeFrom,
-              relativeTo,
-            ),
-            SongLaneKind.guitarStrum => slicedStrumPatternId(
-              block.patternId!,
-              relativeFrom,
-              relativeTo,
-            ),
-            _ => null,
-          };
+        if (!isWholeBlock &&
+            block.patternId != null &&
+            lane.kind == SongLaneKind.melody) {
+          final slicedId = slicedMelodyPatternId(
+            block.patternId!,
+            relativeFrom,
+            relativeTo,
+          );
           if (slicedId != null) {
             patternId = slicedId;
             // A sliced pattern is this placement's own content now; keeping
@@ -277,11 +354,7 @@ SongwriterProjectSnapshot? moveBarIntervalToNewSection(
         }
         final placed = block.copyWith(
           id: piece.start == block.startBar ? block.id : id(),
-          startBar: piece.moved
-              ? piece.start - fromBar
-              : (piece.start >= toBarExclusive
-                    ? piece.start - movedBars
-                    : piece.start),
+          startBar: shifted(piece.start),
           spanBars: piece.end - piece.start,
           patternId: patternId,
           clearSaveId: clearSaveId,
@@ -294,7 +367,7 @@ SongwriterProjectSnapshot? moveBarIntervalToNewSection(
                   pieceIndex == 0,
                 ),
         );
-        (piece.moved ? movedBlocks : sourceBlocks).add(placed);
+        target.add(placed);
       }
     }
     sourceBlocks.sort((a, b) => a.startBar.compareTo(b.startBar));
@@ -352,6 +425,9 @@ SongwriterProjectSnapshot? moveBarIntervalToNewSection(
           repeat: 1,
           anchorLaneId: remappedAnchor(section.lanes[i].anchorLaneId),
           clearAnchorLaneId: section.lanes[i].anchorLaneId == null,
+          trackId: trackAnchor(section, section.lanes[i]) == null
+              ? laneTrackId(section, section.lanes[i])
+              : null,
         ),
   ];
 

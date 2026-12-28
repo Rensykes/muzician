@@ -15,6 +15,7 @@ import '../../models/fretboard.dart';
 import '../../models/songwriter.dart';
 import 'fretboard_rules.dart' show tunings;
 import 'songwriter_melody_instrument_rules.dart';
+import 'songwriter_play_along_rules.dart' show playAlongLane;
 import 'songwriter_rules.dart';
 
 /// One melody note of the followed lane, in global expanded ticks.
@@ -92,22 +93,9 @@ class FittedFretboardNote {
   int get octaveShift => displayedMidiNote - midiNote;
 }
 
-/// The lane of [kind] at [laneIndex] among the kind's lanes in [section],
-/// or the first of the kind when the index is out of range; null when the
-/// section has no lane of that kind.
-SongLane? _laneOfKind(SongSection section, SongLaneKind kind, int laneIndex) {
-  final lanes = [
-    for (final lane in section.lanes)
-      if (lane.kind == kind) lane,
-  ];
-  if (lanes.isEmpty) return null;
-  return laneIndex >= 0 && laneIndex < lanes.length
-      ? lanes[laneIndex]
-      : lanes.first;
-}
-
-/// Every note the melody lane at [laneIndex] (among the section's Melody
-/// lanes) sounds, in global expanded ticks.
+/// Every note the followed Melody lane sounds, in global expanded ticks: the
+/// track [trackId], or each section's lane at [laneIndex] (see
+/// [playAlongLane]).
 ///
 /// Sections expand by repeat and lane blocks tile by lane repeat, as
 /// playback does. Each block is a one-pass window over its pattern:
@@ -122,6 +110,7 @@ SongLane? _laneOfKind(SongSection section, SongLaneKind kind, int laneIndex) {
 List<PlayAlongNote> playAlongMelodyNotes(
   SongwriterProjectSnapshot project, {
   int laneIndex = 0,
+  String? trackId,
 }) {
   final measureTicks = project.config.measureTicks;
   final byId = {for (final s in project.sections) s.id: s};
@@ -130,7 +119,12 @@ List<PlayAlongNote> playAlongMelodyNotes(
   for (final pass in expandSections(project.sections)) {
     final section = byId[pass.sectionId];
     if (section == null) continue;
-    final lane = _laneOfKind(section, SongLaneKind.melody, laneIndex);
+    final lane = playAlongLane(
+      section,
+      SongLaneKind.melody,
+      laneIndex,
+      trackId: trackId,
+    );
     if (lane == null) continue;
     for (final block in tileLaneBlocks(
       lane,
@@ -173,8 +167,8 @@ List<PlayAlongNote> playAlongMelodyNotes(
   return out;
 }
 
-/// Every hit the drum lane at [laneIndex] (among the section's Drum lanes)
-/// sounds, in global expanded ticks.
+/// Every hit the followed Drum lane sounds, in global expanded ticks: the track
+/// [trackId], or each section's lane at [laneIndex] (see [playAlongLane]).
 ///
 /// As [playAlongMelodyNotes] for section/lane repeats, except that each
 /// block tiles its drum pattern across the clipped block span, repeating
@@ -184,6 +178,7 @@ List<PlayAlongNote> playAlongMelodyNotes(
 List<PlayAlongDrumHit> playAlongDrumHits(
   SongwriterProjectSnapshot project, {
   int laneIndex = 0,
+  String? trackId,
 }) {
   final measureTicks = project.config.measureTicks;
   final byId = {for (final s in project.sections) s.id: s};
@@ -193,7 +188,12 @@ List<PlayAlongDrumHit> playAlongDrumHits(
   for (final pass in expandSections(project.sections)) {
     final section = byId[pass.sectionId];
     if (section == null) continue;
-    final lane = _laneOfKind(section, SongLaneKind.drum, laneIndex);
+    final lane = playAlongLane(
+      section,
+      SongLaneKind.drum,
+      laneIndex,
+      trackId: trackId,
+    );
     if (lane == null) continue;
     for (final block in tileLaneBlocks(
       lane,

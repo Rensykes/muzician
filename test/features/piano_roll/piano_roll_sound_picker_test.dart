@@ -46,7 +46,7 @@ ProviderContainer _buildContainer() => ProviderContainer(
 );
 
 // Mirrors the Studio harness used by piano_roll_studio_test.dart: the Roll
-// Settings tooltip (and therefore the sound picker) only renders in the
+// setup tooltip (and therefore the sound picker) only renders in the
 // Studio header layout, so the screen must be hosted under a Studio theme.
 Widget _host(
   ProviderContainer container, {
@@ -72,7 +72,7 @@ Widget _host(
 
 void main() {
   testWidgets(
-    'Roll Settings lists every sound and selecting one updates the roll',
+    'Roll setup lists every sound and selecting one updates the roll',
     (tester) async {
       final container = _buildContainer();
       addTearDown(container.dispose);
@@ -80,7 +80,7 @@ void main() {
       await tester.pumpWidget(_host(container));
       await tester.pump();
 
-      await tester.tap(find.byTooltip('Roll Settings').first);
+      await tester.tap(find.byTooltip('Roll setup').first);
       await tester.pumpAndSettle();
 
       for (final sound in PianoRollSound.values) {
@@ -96,7 +96,7 @@ void main() {
   );
 
   testWidgets(
-    'Roll Settings sound picker fits compact and wide viewports at 2x text scale',
+    'Roll setup sound picker fits compact and wide viewports at 2x text scale',
     (tester) async {
       for (final viewport in const [Size(390, 844), Size(1280, 800)]) {
         final container = _buildContainer();
@@ -118,14 +118,14 @@ void main() {
         );
         await tester.pump();
 
-        await tester.tap(find.byTooltip('Roll Settings').first);
+        await tester.tap(find.byTooltip('Roll setup').first);
         await tester.pumpAndSettle();
 
         expect(
           tester.takeException(),
           isNull,
           reason:
-              'Roll Settings sound picker should not overflow at '
+              'Roll setup sound picker should not overflow at '
               '${viewport.width}×${viewport.height} / 2x text scale',
         );
 
@@ -140,7 +140,7 @@ void main() {
     },
   );
 
-  testWidgets('Roll Settings hides the Sound section when showSound is false', (
+  testWidgets('Roll setup hides the Sound section when showSound is false', (
     tester,
   ) async {
     final container = _buildContainer();
@@ -149,14 +149,14 @@ void main() {
     await tester.pumpWidget(_host(container, showSound: false));
     await tester.pump();
 
-    await tester.tap(find.byTooltip('Roll Settings').first);
+    await tester.tap(find.byTooltip('Roll setup').first);
     await tester.pumpAndSettle();
 
     expect(find.text('Sound'), findsNothing);
     for (final sound in PianoRollSound.values) {
       expect(find.text(sound.label), findsNothing);
     }
-    // The rest of Roll Settings (metronome) still renders.
+    // The rest of Roll setup (metronome) still renders.
     expect(find.text('Metronome'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

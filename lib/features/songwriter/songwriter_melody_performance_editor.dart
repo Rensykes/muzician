@@ -402,7 +402,7 @@ class _InstrumentTargetPicker extends StatelessWidget {
       Expanded(
         child: _TargetButton(
           label: 'Piano',
-          icon: Icons.piano,
+          icon: Icons.piano_outlined,
           selected: selected == HarmonyLaneInstrument.piano,
           enabled: pianoEnabled,
           onPressed: () => onSelected(HarmonyLaneInstrument.piano),
@@ -412,7 +412,7 @@ class _InstrumentTargetPicker extends StatelessWidget {
       Expanded(
         child: _TargetButton(
           label: 'Fretboard',
-          icon: Icons.music_note,
+          icon: Icons.grid_on_rounded,
           selected: selected == HarmonyLaneInstrument.fretboard,
           enabled: fretboardEnabled,
           onPressed: () => onSelected(HarmonyLaneInstrument.fretboard),

@@ -168,7 +168,8 @@ class _NavItem extends StatelessWidget {
             0 => Icons.grid_on_rounded,
             1 => Icons.piano_outlined,
             2 => Icons.view_timeline_outlined,
-            4 => Icons.tune_rounded,
+            3 => Icons.article_outlined,
+            4 => Icons.settings_outlined,
             _ => destination.icon,
           }
         : destination.icon;

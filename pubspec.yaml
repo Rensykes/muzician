@@ -36,35 +36,38 @@ dev_dependencies:
   flutter_launcher_icons: ^0.14.3
   flutter_native_splash: ^2.4.5
 
+# Icons and splash come from assets/branding/: run scripts/generate_app_icons.sh
+# after changing a picture or a colour here. It draws the Android icons and the
+# Mint alternate icon itself, so Android stays off in flutter_launcher_icons.
 flutter_launcher_icons:
-  android: "launcher_icon"
+  android: false
   ios: true
-  image_path: "assets/images/icon.png"
-  min_sdk_android: 21
+  image_path: "assets/branding/icon-lime.jpg"
   web:
     generate: true
-    image_path: "assets/images/icon.png"
-    background_color: "#0A0A1E"
-    theme_color: "#0A0A1E"
+    image_path: "assets/branding/icon-lime.jpg"
+    background_color: "#111112"
+    theme_color: "#111112"
   windows:
     generate: true
-    image_path: "assets/images/icon.png"
+    image_path: "assets/branding/icon-lime.jpg"
     icon_size: 48
   macos:
     generate: true
-    image_path: "assets/images/icon.png"
-  linux:
-    generate: true
-    image_path: "assets/images/icon.png"
+    image_path: "assets/branding/icon-lime.jpg"
 
 flutter_native_splash:
-  color: "#060615"
-  image: assets/images/splash-icon.png
+  color: "#111112"
+  image: assets/branding/splash-lime.png
   android: true
   ios: true
   web: true
-  color_dark: "#060615"
-  image_dark: assets/images/splash-icon.png
+  color_dark: "#111112"
+  image_dark: assets/branding/splash-lime.png
+  android_12:
+    # No image: Android shows the launcher icon itself.
+    color: "#111112"
+    color_dark: "#111112"
   android_gravity: center
   ios_content_mode: center
   web_image_mode: center

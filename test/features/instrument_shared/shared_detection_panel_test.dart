@@ -7,6 +7,7 @@ import 'package:muzician/store/fretboard_store.dart';
 import 'package:muzician/store/piano_store.dart';
 import 'package:muzician/store/settings_store.dart';
 import 'package:muzician/utils/note_utils.dart';
+
 import '../../support/test_settings_notifier.dart';
 
 void main() {
@@ -99,7 +100,7 @@ void main() {
           home: Scaffold(
             body: SharedDetectionPanel(
               binding: fretboardBinding,
-              onHandoffCompleted: () {},
+              showAddToWriter: true,
             ),
           ),
         ),
@@ -136,7 +137,7 @@ void main() {
           home: Scaffold(
             body: SharedDetectionPanel(
               binding: fretboardBinding,
-              onHandoffCompleted: () {},
+              showAddToWriter: true,
             ),
           ),
         ),
@@ -174,7 +175,7 @@ void main() {
           home: Scaffold(
             body: SharedDetectionPanel(
               binding: fretboardBinding,
-              onHandoffCompleted: () {},
+              showAddToWriter: true,
             ),
           ),
         ),

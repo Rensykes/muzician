@@ -14,7 +14,7 @@ void main() {
         keyScaleName: 'major',
       )!;
 
-  testWidgets('sheet has Voicings + Harmony tabs', (tester) async {
+  testWidgets('sheet has Voicings + Thirds tabs', (tester) async {
     final voicings = suggestVoicings(chordRootPc: 0, quality: '');
 
     await tester.pumpWidget(MaterialApp(
@@ -44,10 +44,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Voicings'), findsOneWidget);
-    expect(find.text('Harmony'), findsOneWidget);
+    expect(find.text('Thirds'), findsOneWidget);
   });
 
-  testWidgets('switching to Harmony tab shows the third-above card '
+  testWidgets('switching to the Thirds tab shows the third-above card '
       'and tapping it fires onAcceptThirdAbove', (tester) async {
     ThirdAboveSuggestion? picked;
     final voicings = suggestVoicings(chordRootPc: 0, quality: '');
@@ -78,7 +78,7 @@ void main() {
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Harmony'));
+    await tester.tap(find.text('Thirds'));
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('thirdAboveCard')), findsOneWidget);
@@ -89,7 +89,7 @@ void main() {
     expect(picked!.targetPcs, [4, 7, 11]);
   });
 
-  testWidgets('Harmony tab shows "Set a key" message when thirdAbove is null',
+  testWidgets('the Thirds tab shows "Set a key" message when thirdAbove is null',
       (tester) async {
     final voicings = suggestVoicings(chordRootPc: 0, quality: '');
 
@@ -119,7 +119,7 @@ void main() {
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Harmony'));
+    await tester.tap(find.text('Thirds'));
     await tester.pumpAndSettle();
 
     expect(find.textContaining('Set a key'), findsOneWidget);

@@ -3,6 +3,7 @@
 /// chord, without leaving the Writer.
 library;
 
+import 'package:flutter/foundation.dart' show listEquals, setEquals;
 import 'package:material_ui/material_ui.dart';
 
 import '../../models/fretboard.dart';
@@ -67,8 +68,8 @@ class ChordPreviewChord {
 }
 
 /// The chord a whole Writer bar plays, for the preview on [instrument]. Its
-/// Harmony save's native shape is the bar's shape when the save is for that
-/// instrument; [onEdit] opens it there.
+/// Harmony save's native shape (the block's own copy when the save is gone) is
+/// the bar's shape when it is for that instrument; [onEdit] opens it there.
 ChordPreviewChord previewChordForBlock({
   required SongBlock block,
   required SaveSystemState saveState,
@@ -77,7 +78,7 @@ ChordPreviewChord previewChordForBlock({
   ValueChanged<SaveEntry>? onEdit,
 }) {
   final entry = writerSaveEntryForBlock(saveState, block);
-  final save = entry?.snapshot;
+  final save = entry?.snapshot ?? block.embedded;
   final label = displayChordSymbol(
     block.chordSymbol,
     block.chordRootPc,
@@ -87,17 +88,17 @@ ChordPreviewChord previewChordForBlock({
   final root = _rootName(block.chordRootPc);
   if (save is HarmonyChordSnapshot && save.harmonyInstrument == instrument) {
     return ChordPreviewChord(
-      label: label ?? entry!.name,
+      label: label ?? entry?.name ?? 'Chord',
       numeral: block.romanNumeral,
       root: root,
       quality: block.chordQuality,
       native: save.instrumentState,
       barMidis: snapshotMidiNotes(save.instrumentState),
-      onOpen: onEdit == null ? null : () => onEdit(entry!),
+      onOpen: entry == null || onEdit == null ? null : () => onEdit(entry),
     );
   }
   return ChordPreviewChord(
-    label: label ?? 'Harmony',
+    label: label ?? 'Chord',
     numeral: block.romanNumeral,
     root: root,
     quality: block.chordQuality,
@@ -107,6 +108,7 @@ ChordPreviewChord previewChordForBlock({
 
 /// One sub-bar chord of an imported bar, for the preview on [instrument]: its
 /// library shape for that instrument when there is one, which [onShow] opens.
+/// A part of a split bar that still plays the bar's chord has the bar's shape.
 ChordPreviewChord previewChordForSegment({
   required SongBlock block,
   required ChordSegment segment,
@@ -121,7 +123,8 @@ ChordPreviewChord previewChordForSegment({
     segment,
   ).where((save) => save.instrument == instrument).firstOrNull;
   final native =
-      (save?.entry.snapshot as HarmonyChordSnapshot?)?.instrumentState;
+      (save?.entry.snapshot as HarmonyChordSnapshot?)?.instrumentState ??
+      _barShapeOfSegment(block, segment, saveState, instrument);
   return ChordPreviewChord(
     // Imported names stay literal, as the bar cell shows them; chords split
     // in the Writer follow the Sharps/Flats preference.
@@ -152,6 +155,52 @@ ChordPreviewChord previewChordForSegment({
         : snapshotMidiNotes(native),
     onOpen: save == null || onShow == null ? null : () => onShow(save.entry),
   );
+}
+
+/// The native shape of [block]'s own chord when [segment] sounds exactly its
+/// pitches, as the parts of a split bar do until they are changed.
+InstrumentSnapshot? _barShapeOfSegment(
+  SongBlock block,
+  ChordSegment segment,
+  SaveSystemState saveState,
+  HarmonyLaneInstrument instrument,
+) {
+  final save =
+      writerSaveEntryForBlock(saveState, block)?.snapshot ?? block.embedded;
+  if (save is! HarmonyChordSnapshot || save.harmonyInstrument != instrument) {
+    return null;
+  }
+  final midis = snapshotMidiNotes(save.instrumentState);
+  return midis.isNotEmpty && listEquals(midis, [...segment.midiNotes]..sort())
+      ? save.instrumentState
+      : null;
+}
+
+/// The shape on [instrument] of the first of [voicings] that plays the notes
+/// of [chord], or null. A voicing left on a bar whose chord has changed since,
+/// or one that adds other notes (a third above), is not the chord's shape.
+InstrumentSnapshot? attachedVoicingShape({
+  required ChordPreviewChord chord,
+  required List<SongBlock> voicings,
+  required SaveSystemState saveState,
+  required HarmonyLaneInstrument instrument,
+}) {
+  final pitchClasses = {for (final midi in chord.barMidis) midi % 12};
+  for (final voicing in voicings) {
+    final snapshot =
+        writerSaveEntryForBlock(saveState, voicing)?.snapshot ??
+        voicing.embedded;
+    final native = snapshot is HarmonyChordSnapshot
+        ? snapshot.instrumentState
+        : snapshot;
+    if (native == null || native.instrument != instrument.name) continue;
+    if (setEquals(pitchClasses, {
+      for (final midi in snapshotMidiNotes(native)) midi % 12,
+    })) {
+      return native;
+    }
+  }
+  return null;
 }
 
 String? _rootName(int? pc) => pc == null ? null : chromaticNotes[pc % 12];
@@ -212,18 +261,21 @@ String? displayChordSymbol(
 typedef ChordPreviewView = ({Widget diagram, String caption, String? notes});
 
 /// The bar's own shape of [chord] on [instrument] (or its first alternative),
-/// as play-along draws it; null when there is nothing to draw.
+/// as play-along draws it; null when there is nothing to draw. [voicing], a
+/// shape attached to the bar, is drawn in place of the bar's own.
 ChordPreviewView? chordPreviewBarView({
   required ChordPreviewChord chord,
+  InstrumentSnapshot? voicing,
   required HarmonyLaneInstrument instrument,
   required NoteSpelling spelling,
   required TuningName tuning,
   required int capo,
   required int numFrets,
 }) {
+  final native = voicing ?? chord.native;
   if (instrument == HarmonyLaneInstrument.piano) {
     final shapes = pianoPreviewShapes(
-      barMidis: chord.barMidis,
+      barMidis: voicing == null ? chord.barMidis : snapshotMidiNotes(voicing),
       root: chord.root,
       quality: chord.quality,
     );
@@ -232,9 +284,7 @@ ChordPreviewView? chordPreviewBarView({
         : chordPreviewPianoView(chord, shapes.first, spelling);
   }
   final shapes = fretboardPreviewShapes(
-    native: chord.native is FretboardSnapshot
-        ? chord.native as FretboardSnapshot
-        : null,
+    native: native is FretboardSnapshot ? native : null,
     root: chord.root,
     quality: chord.quality,
     tuning: tuning,

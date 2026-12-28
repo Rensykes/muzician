@@ -24,6 +24,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import '../../models/fretboard.dart';
+import '../../models/guitar_sound.dart' show GuitarTone;
 import '../../models/harmony_lane_instrument.dart';
 import '../../models/piano.dart';
 import '../../models/save_system.dart';
@@ -94,10 +95,12 @@ class MuzicianExchangeImport {
 }
 
 /// Decodes [raw], refuses a wrong `format` or `version`, validates the rest
-/// against [schema] and maps the document onto a Writer project.
+/// against [schema] and maps the document onto a Writer project, whose chord
+/// track starts with [guitarTone].
 MuzicianExchangeImport importMuzicianExchange(
   String raw, {
   required Map<String, dynamic> schema,
+  GuitarTone? guitarTone,
 }) {
   final Object? decoded;
   try {
@@ -136,14 +139,15 @@ MuzicianExchangeImport importMuzicianExchange(
     );
   }
 
-  return buildMuzicianExchangeImport(decoded);
+  return buildMuzicianExchangeImport(decoded, guitarTone: guitarTone);
 }
 
 /// Maps an already validated document onto a Writer project and its library
 /// chords.
 MuzicianExchangeImport buildMuzicianExchangeImport(
-  Map<String, dynamic> document,
-) {
+  Map<String, dynamic> document, {
+  GuitarTone? guitarTone,
+}) {
   final config = _config(document);
   final instrument = document['instrument'] as Map<String, dynamic>;
   final tuningMidi = [
@@ -157,8 +161,12 @@ MuzicianExchangeImport buildMuzicianExchangeImport(
   final sections = <SongSection>[];
   final rawSections = (document['sections'] as List)
       .cast<Map<String, dynamic>>();
+  // The file has one line of chords through all its sections.
+  final trackId = generateId();
   for (var i = 0; i < rawSections.length; i++) {
-    sections.add(_section(rawSections[i], i, config, library));
+    sections.add(
+      _section(rawSections[i], i, config, library, trackId, guitarTone),
+    );
   }
 
   final notices = <String>[];
@@ -169,7 +177,7 @@ MuzicianExchangeImport buildMuzicianExchangeImport(
     ].join(' ');
     notices.add(
       'The tuning $names has no Fretboard preset, so the chords were added '
-      'to the Harmony library for Piano only.',
+      'to the Library for Piano only.',
     );
   } else if (library.unplayableOnFretboard.isNotEmpty) {
     notices.add(
@@ -250,6 +258,8 @@ SongSection _section(
   int order,
   SongwriterConfig config,
   _LibraryBuilder library,
+  String trackId,
+  GuitarTone? guitarTone,
 ) {
   final chords = (json['chords'] as List).cast<Map<String, dynamic>>().toList()
     ..sort((a, b) => (a['startBeat'] as num).compareTo(b['startBeat'] as num));
@@ -269,11 +279,13 @@ SongSection _section(
     math.max((json['bars'] as num).ceil(), (lastEndBeats / beatsPerBar).ceil()),
   );
   final lane = SongLane(
-    id: generateId(),
+    id: order == 0 ? trackId : generateId(),
     kind: SongLaneKind.harmony,
     order: 0,
     harmonyInstrument: HarmonyLaneInstrument.fretboard,
+    guitarTone: guitarTone,
     blocks: _blocks(chords, config, lengthBars, library),
+    trackId: trackId,
   );
   return SongSection(
     id: generateId(),

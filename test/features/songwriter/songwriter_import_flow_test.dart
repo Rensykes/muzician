@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -12,6 +13,9 @@ import 'package:muzician/schema/rules/muzician_exchange_import_rules.dart';
 import 'package:muzician/store/save_system_store.dart';
 import 'package:muzician/store/songwriter_store.dart';
 import 'package:muzician/store/writer_save_sync_store.dart';
+
+import '../../support/studio_host.dart';
+import '../../support/writer_actions.dart';
 
 class _MemoryStorage implements WriterSaveSyncStorage {
   final values = <String, String>{};
@@ -49,9 +53,8 @@ class _FacgcePicker extends FilePicker {
     bool lockParentWindow = false,
     bool readSequential = false,
   }) async {
-    final bytes = File(
-      'test/fixtures/muzician_exchange_facgce.json',
-    ).readAsBytesSync();
+    final bytes = File('test/fixtures/muzician_exchange_facgce.json')
+        .readAsBytesSync();
     return FilePickerResult([
       PlatformFile(
         name: 'facgce.muzician.json',
@@ -63,7 +66,11 @@ class _FacgcePicker extends FilePicker {
 }
 
 void main() {
-  setUp(() => SharedPreferences.setMockInitialValues({}));
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    // The schema cached by one test never arrives in the next one's zone.
+    rootBundle.clear();
+  });
 
   testWidgets('Import creates the song project without one selected', (
     tester,
@@ -88,9 +95,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 600));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const Key('writerMenuButton')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('writerMenuTile_import')));
+    await tester.tap(find.byKey(const Key('writerEmptyImport')));
     // The picker, the bundled schema and the save transaction are real I/O.
     for (var attempt = 0; attempt < 20; attempt++) {
       await tester.runAsync(
@@ -104,7 +109,7 @@ void main() {
     expect(
       find.textContaining(
         'Imported “FACGCE riff – sviluppo in quattro sezioni”. '
-        '12 Fretboard and 12 Piano shapes added to the Harmony library',
+        '12 Guitar and 12 Piano shapes added to the Library',
       ),
       findsOneWidget,
     );
@@ -124,6 +129,64 @@ void main() {
       hasLength(1),
     );
     expect(container.read(songwriterProvider).sections, hasLength(4));
+    await tester.pump(const Duration(seconds: 10));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('Import keeps a song without a project in one of its own', (
+    tester,
+  ) async {
+    FilePicker.platform = _FacgcePicker();
+    final container = ProviderContainer(
+      overrides: [
+        writerSaveSyncStorageProvider.overrideWithValue(_MemoryStorage()),
+      ],
+    );
+    addTearDown(container.dispose);
+    useWindow(tester, const Size(390, 844));
+    await pumpStudio(tester, container, child: const SongwriterScreenSheet());
+    container
+        .read(songwriterProvider.notifier)
+        .addSection(label: 'My verse', lengthBars: 4);
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pumpAndSettle();
+    expect(container.read(selectedProjectProvider), isNull);
+
+    Future<void> waitFor(bool Function() ready) async {
+      for (var attempt = 0; attempt < 40 && !ready(); attempt++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 25)),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(ready(), isTrue);
+    }
+
+    startWriterImport(tester);
+    final keep = find.byKey(const Key('writerGateKeepSong'));
+    await waitFor(() => keep.evaluate().isNotEmpty);
+    await tester.pumpAndSettle();
+    await tester.tap(keep);
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('writerGateProjectName')),
+      'My song',
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('writerGateCreate')));
+    await waitFor(
+      () => find.textContaining('Imported “').evaluate().isNotEmpty,
+    );
+
+    expect(container.read(songwriterProvider).sections, hasLength(4));
+    final kept = container
+        .read(projectsListProvider)
+        .singleWhere((project) => project.name == 'My song');
+    container.read(saveSystemProvider.notifier).selectProject(kept.id);
+    expect(
+      container.read(songwriterProvider).sections.single.label,
+      'My verse',
+    );
     await tester.pump(const Duration(seconds: 10));
     await tester.pumpAndSettle();
   });

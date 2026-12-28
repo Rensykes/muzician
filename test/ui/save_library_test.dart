@@ -261,6 +261,103 @@ void main() {
     expect(fixture.namesIn(fixture.ideasId), isEmpty);
   });
 
+  testWidgets('browsing edits nothing: Organise… opens on the save it was '
+      'tapped for', (tester) async {
+    for (final size in const [Size(390, 844), Size(1180, 820)]) {
+      final fixture = _Fixture();
+      for (var i = 0; i < 30; i++) {
+        fixture.saves.saveSnapshot(
+          'Take $i',
+          fixture.projectId,
+          _shape(_openC),
+        );
+      }
+      final last = fixture.state.saves.last;
+      await fixture.pump(tester, fixture.panel(), size: size);
+      await tester.enterText(find.byKey(const Key('librarySearch')), last.name);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(SaveRow));
+      await tester.pumpAndSettle();
+      for (final edit in ['Rename', 'Delete', 'Move']) {
+        expect(find.textContaining(edit), findsNothing, reason: '$size');
+      }
+
+      await _tapKey(tester, 'libraryOrganiseSave');
+      expect(find.textContaining('1 selected'), findsOneWidget);
+      final row = find
+          .byKey(Key('libraryRow-${fixture.projectId}-${last.id}'))
+          .hitTestable();
+      expect(row, findsOneWidget, reason: 'scrolled to, $size');
+      await _tapKey(tester, 'libraryOrganise-Rename');
+      await tester.enterText(
+        find.byKey(const Key('libraryNameField')),
+        'Keeper',
+      );
+      await tester.pump();
+      await _tapKey(tester, 'libraryNameConfirm');
+      expect(fixture.save(last.id).name, 'Keeper');
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      fixture.container.dispose();
+    }
+  });
+
+  testWidgets('a folder has its actions in a sheet with its name', (
+    tester,
+  ) async {
+    final fixture = _Fixture();
+    addTearDown(fixture.container.dispose);
+    final riffs = fixture.saves.createSaveFolder('Riffs', fixture.projectId)!;
+    fixture.saves.saveSnapshot('Riff', riffs, _shape(_openC));
+    await fixture.pump(tester, fixture.panel());
+    await _tapKey(tester, 'libraryOrganise');
+
+    List<String> folders() => [
+      for (final folder
+          in fixture.state.folders
+              .where((f) => f.parentId == fixture.projectId)
+              .toList()
+            ..sort((a, b) => a.order.compareTo(b.order)))
+        folder.name,
+    ];
+    Future<void> act(String id, String label) async {
+      final menu = find.byKey(Key('libraryFolderMenu-$id'));
+      await tester.ensureVisible(menu);
+      await tester.pumpAndSettle();
+      await tester.tap(menu);
+      await tester.pumpAndSettle();
+      final entry = find.text(label);
+      await tester.ensureVisible(entry);
+      await tester.pumpAndSettle();
+      await tester.tap(entry);
+      await tester.pumpAndSettle();
+    }
+
+    expect(folders(), ['Ideas', 'Riffs']);
+    expect(find.byTooltip('Actions for Ideas'), findsOneWidget);
+    await tester.tap(find.byKey(Key('libraryFolderMenu-${fixture.ideasId}')));
+    await tester.pumpAndSettle();
+    expect(find.text('Already the first folder'), findsOneWidget);
+    await tester.tap(find.text('Move down'));
+    await tester.pumpAndSettle();
+    expect(folders(), ['Riffs', 'Ideas']);
+    await act(fixture.ideasId, 'Move up');
+    expect(folders(), ['Ideas', 'Riffs']);
+
+    await act(riffs, 'Rename…');
+    await tester.enterText(find.byKey(const Key('libraryNameField')), 'Licks');
+    await tester.pump();
+    await _tapKey(tester, 'libraryNameConfirm');
+    expect(folders(), ['Ideas', 'Licks']);
+
+    await act(riffs, 'Delete folder…');
+    expect(find.text('Delete “Licks” and the 1 save in it?'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(folders(), ['Ideas', 'Licks']);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('a wide Library shows folders, saves and details side by side', (
     tester,
   ) async {

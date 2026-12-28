@@ -958,7 +958,7 @@ void main() {
     );
     expect(
       writer.lastHarmonyMutationError,
-      contains('Choose a Harmony save made for this lane’s instrument.'),
+      contains('Choose a chord saved for this track’s instrument.'),
     );
 
     expect(

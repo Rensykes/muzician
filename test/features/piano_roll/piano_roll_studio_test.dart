@@ -16,6 +16,8 @@ import 'package:muzician/store/piano_roll_store.dart';
 import 'package:muzician/theme/studio_theme.dart';
 import 'package:muzician/ui/transport_strip.dart' as transport;
 
+import '../../support/studio_host.dart';
+
 const _toolLabels = {
   PianoRollTool.draw: 'Draw',
   PianoRollTool.select: 'Select',
@@ -108,6 +110,36 @@ Future<void> _tab(WidgetTester tester, int tab) async {
 }
 
 void main() {
+  testWidgets('the time signature is whole on a phone, column or not', (
+    tester,
+  ) async {
+    await tester.runAsync(loadAppFont);
+    useWindow(tester, const Size(390, 844));
+    final theme = ValueNotifier(AppThemeVariant.flowMint);
+    addTearDown(theme.dispose);
+    final container = _container();
+    addTearDown(container.dispose);
+    await tester.pumpWidget(_host(container, theme));
+    await tester.pumpAndSettle();
+
+    for (final column in [0, null]) {
+      container.read(pianoRollProvider.notifier).selectColumn(column);
+      await tester.pumpAndSettle();
+      final readouts = find.ancestor(
+        of: find.text('SIG'),
+        matching: find.byType(SingleChildScrollView),
+      );
+      expect(
+        tester.getRect(find.text('4/4')).right,
+        lessThanOrEqualTo(tester.getRect(readouts.first).right),
+        reason: 'column $column',
+      );
+    }
+  });
+
+  // The title row and the grid below it depend on real letter widths.
+  setUpAll(loadAppFont);
+
   for (final size in const [
     Size(390, 844),
     Size(844, 390),
@@ -181,6 +213,42 @@ void main() {
         },
       );
     }
+  }
+
+  for (final (size, scale, words) in const [
+    (Size(390, 700), 1.0, true),
+    (Size(390, 700), 1.3, true),
+    (Size(390, 700), 1.5, false),
+    (Size(320, 700), 1.0, true),
+    (Size(320, 700), 1.5, false),
+  ]) {
+    testWidgets('Add to Writer takes no row from the grid, $size at $scale', (
+      tester,
+    ) async {
+      useWindow(tester, size);
+      final container = _container();
+      addTearDown(container.dispose);
+      Future<double> grid({required bool offered}) async {
+        await pumpStudio(
+          tester,
+          container,
+          scale: scale,
+          child: PianoRollScreenV2(showSavePanels: offered),
+        );
+        await tester.pumpAndSettle();
+        return tester.getSize(find.byType(PianoRollGrid)).height;
+      }
+
+      final add = find.byKey(const Key('addRollToWriter'));
+      final before = await grid(offered: false);
+      // The Writer's own note editor is one of the places without it.
+      expect(add, findsNothing);
+      expect(before - await grid(offered: true), lessThanOrEqualTo(12));
+      expect(tester.getSize(add).shortestSide, greaterThanOrEqualTo(44));
+      expect(find.text('Add to Writer'), words ? findsOneWidget : findsNothing);
+      expect(find.bySemanticsLabel(RegExp('Add to Writer')), findsWidgets);
+      expect(tester.takeException(), isNull);
+    });
   }
 
   for (final size in const [Size(390, 700), Size(1024, 768), Size(834, 1210)]) {
@@ -323,7 +391,13 @@ void main() {
     addTearDown(container.dispose);
     addTearDown(theme.dispose);
     await tester.pumpWidget(_host(container, theme));
-    for (final label in ['Quick', 'Scale', 'Hum recorder', 'Save', 'Import']) {
+    for (final label in [
+      'Quick',
+      'Scale',
+      'Hum recorder',
+      'Library',
+      'Add from Library',
+    ]) {
       final target = find.byTooltip(label);
       expect(target.hitTestable(), findsOneWidget);
       expect(tester.getRect(target).right, lessThanOrEqualTo(390));
@@ -512,8 +586,8 @@ void main() {
       await tester.pumpWidget(_host(container, theme));
       for (final (label, panelType) in <(String, Type)>[
         ('Scale', SharedScalePicker),
-        ('Save', PianoRollSavePanel),
-        ('Import', PianoRollSaveStackLoader),
+        ('Library', PianoRollSavePanel),
+        ('Add from Library', PianoRollSaveStackLoader),
         ('Hum recorder', PianoRollHumRecorderPanel),
       ]) {
         final action = find.byTooltip(label);
@@ -622,8 +696,8 @@ void main() {
     await tester.pumpWidget(_host(container, theme, embedded: true));
     expect(find.byKey(const ValueKey('studio-piano-roll')), findsOneWidget);
     expect(find.text('Scale'), findsNothing);
-    expect(find.text('Save'), findsNothing);
-    expect(find.text('Import'), findsNothing);
+    expect(find.byTooltip('Library'), findsNothing);
+    expect(find.byTooltip('Add from Library'), findsNothing);
     expect(find.byTooltip('Hum recorder'), findsOneWidget);
     await tester.pumpWidget(
       _host(container, theme, legacy: true, embedded: true),

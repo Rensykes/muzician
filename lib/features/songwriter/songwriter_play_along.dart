@@ -3,7 +3,7 @@
 /// under the Writer header and a full-screen view on demand share one body.
 library;
 
-import 'dart:async' show unawaited;
+import 'dart:async' show Completer, unawaited;
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
@@ -15,6 +15,8 @@ import '../../models/harmony_lane_instrument.dart';
 import '../../models/songwriter.dart';
 import '../../schema/rules/songwriter_play_along_notes_rules.dart';
 import '../../schema/rules/songwriter_play_along_rules.dart';
+import '../../schema/rules/songwriter_rhythm_rules.dart' show ringingStroke;
+import '../../schema/rules/songwriter_track_rules.dart' show laneTrackId;
 import '../../schema/rules/songwriter_rules.dart'
     show
         ExpandedSection,
@@ -41,40 +43,17 @@ import 'songwriter_coach_steps.dart';
 import 'songwriter_chord_preview.dart';
 import 'songwriter_flow_preview.dart' show paintFlowBarLines;
 import 'songwriter_split_bar.dart';
+import 'songwriter_strokes.dart';
+import 'songwriter_track.dart' show trackIcon;
 
 /// Practice tempos offered, in percent of the project tempo.
 const _tempoChoices = [50, 60, 70, 75, 80, 90, 100];
 
-/// The lanes play along can follow, by kind and position; a choice appears
-/// only when there is more than one.
-final playAlongFollowOptionsProvider = Provider<List<PlayAlongFollowOption>>((
-  ref,
-) {
-  final sections = ref.watch(songwriterProvider.select((p) => p.sections));
-  return playAlongFollowOptions(
-    sections,
-    defaultInstrument: ref
-        .read(songwriterProvider.notifier)
-        .projectDefaultHarmonyInstrumentForSelectedProject,
-  );
-});
-
-/// The lane kind actually followed: the stored session kind when the
-/// project has such a lane, otherwise the first available kind (Melody,
-/// Drum, Harmony, Guitar Strum). The stored choice is never rewritten.
-final playAlongEffectiveKindProvider = Provider<SongLaneKind?>((ref) {
-  final sections = ref.watch(songwriterProvider.select((p) => p.sections));
-  final stored = ref.watch(
-    songwriterPracticeProvider.select((p) => p.followedLaneKind),
-  );
-  return effectivePlayAlongKind(
-    sections,
-    stored,
-    defaultInstrument: ref
-        .read(songwriterProvider.notifier)
-        .projectDefaultHarmonyInstrumentForSelectedProject,
-  );
-});
+/// The lane kind actually followed (see `playAlongFollowed`).
+final playAlongEffectiveKindProvider = Provider<SongLaneKind?>(
+  (ref) =>
+      ref.watch(playAlongFollowedProvider.select((followed) => followed?.kind)),
+);
 
 /// The view actually shown for the followed lane: the stored session view
 /// when it applies to the lane's kind, otherwise that kind's default.
@@ -89,35 +68,22 @@ final playAlongEffectiveViewProvider = Provider<PlayAlongView>((ref) {
       : defaultPlayAlongView(kind);
 });
 
-/// The song's chords in playback order, rebuilt when the arrangement
-/// changes: the followed Harmony lane's chords, or its anchor's chords
-/// when a Guitar Strum lane is followed. Empty for Melody and Drum lanes,
-/// whose scenes draw notes and hits instead.
+/// The followed chord track's chords in playback order, rebuilt when the
+/// arrangement changes. Empty for Melody and Drum lanes, whose scenes draw notes
+/// and hits instead.
 final playAlongTimelineProvider = Provider<List<PlayAlongChord>>((ref) {
   final sections = ref.watch(songwriterProvider.select((p) => p.sections));
   final measureTicks = ref.watch(
     songwriterProvider.select((p) => p.config.measureTicks),
   );
-  final laneIndex = ref.watch(
-    songwriterPracticeProvider.select((p) => p.followedLaneIndex),
+  final followed = ref.watch(playAlongFollowedProvider);
+  if (followed?.kind != SongLaneKind.harmony) return const [];
+  return playAlongTimeline(
+    sections,
+    measureTicks: measureTicks,
+    harmonyLaneIndex: followed!.index,
+    trackId: followed.trackId,
   );
-  final kind = ref.watch(playAlongEffectiveKindProvider);
-  return switch (kind) {
-    SongLaneKind.harmony => playAlongTimeline(
-      sections,
-      measureTicks: measureTicks,
-      harmonyLaneIndex: laneIndex,
-    ),
-    SongLaneKind.guitarStrum => playAlongStrumTimeline(
-      sections,
-      measureTicks: measureTicks,
-      defaultInstrument: ref
-          .read(songwriterProvider.notifier)
-          .projectDefaultHarmonyInstrumentForSelectedProject,
-      strumLaneIndex: laneIndex,
-    ),
-    _ => const [],
-  };
 });
 
 /// The tick play-along follows: the playhead while playing, else the parked
@@ -151,6 +117,49 @@ final playAlongPositionProvider =
       );
     });
 
+/// Whether the strokes of the followed chord track are shown: it has a rhythm
+/// somewhere in the song, and keeps their place in the bars without one.
+final playAlongShowsStrokesProvider = Provider<bool>((ref) {
+  final followed = ref.watch(playAlongFollowedProvider);
+  if (followed?.kind != SongLaneKind.harmony) return false;
+  return playAlongHasRhythm(
+    ref.watch(songwriterProvider),
+    projectDefault: ref
+        .read(songwriterProvider.notifier)
+        .projectDefaultHarmonyInstrumentForSelectedProject,
+    laneIndex: followed!.index,
+    trackId: followed.trackId,
+  );
+});
+
+/// The bar the play-along tick is in and the strokes of the followed chord
+/// track there. Changes once per bar.
+final playAlongStrokesProvider =
+    Provider<({int barStart, PlayAlongStrokes? bar})>((ref) {
+      final project = ref.watch(songwriterProvider);
+      final followed = ref.watch(playAlongFollowedProvider);
+      final measureTicks = project.config.measureTicks;
+      final barStart = ref.watch(
+        playAlongTickProvider.select(
+          (tick) => measureTicks <= 0 ? 0 : tick ~/ measureTicks * measureTicks,
+        ),
+      );
+      return (
+        barStart: barStart,
+        bar: followed?.kind != SongLaneKind.harmony
+            ? null
+            : playAlongStrokesAt(
+                project,
+                barStart,
+                projectDefault: ref
+                    .read(songwriterProvider.notifier)
+                    .projectDefaultHarmonyInstrumentForSelectedProject,
+                laneIndex: followed!.index,
+                trackId: followed.trackId,
+              ),
+      );
+    });
+
 /// The beat the play-along tick is on, as the tick that beat starts on.
 /// Changes once per beat, so the beat strip repaints only then.
 final playAlongBeatTickProvider = Provider<int>((ref) {
@@ -169,12 +178,13 @@ final playAlongBeatTickProvider = Provider<int>((ref) {
 /// tick. Empty unless a Melody lane is followed.
 final playAlongMelodyTimelineProvider = Provider<List<PlayAlongNote>>((ref) {
   final project = ref.watch(songwriterProvider);
-  final kind = ref.watch(playAlongEffectiveKindProvider);
-  final laneIndex = ref.watch(
-    songwriterPracticeProvider.select((p) => p.followedLaneIndex),
+  final followed = ref.watch(playAlongFollowedProvider);
+  if (followed?.kind != SongLaneKind.melody) return const [];
+  return playAlongMelodyNotes(
+    project,
+    laneIndex: followed!.index,
+    trackId: followed.trackId,
   );
-  if (kind != SongLaneKind.melody) return const [];
-  return playAlongMelodyNotes(project, laneIndex: laneIndex);
 });
 
 /// The Melody notes sounding at the play-along tick and a signature of
@@ -267,6 +277,29 @@ final playAlongFittedNotesProvider =
       );
     });
 
+/// The entry of the followed track. Until one is chosen the song's chords are
+/// followed section by section, and the entry is the chord track of the section
+/// the tick is in.
+final playAlongFollowedOptionProvider = Provider<PlayAlongFollowOption?>((ref) {
+  final options = ref.watch(playAlongFollowOptionsProvider);
+  final followed = ref.watch(playAlongFollowedProvider);
+  if (followed == null) return null;
+  var trackId = followed.trackId;
+  if (trackId == null) {
+    final sections = ref.watch(songwriterProvider.select((p) => p.sections));
+    final sectionId = ref.watch(playAlongSectionPassProvider)?.sectionId;
+    final section = sections.where((s) => s.id == sectionId).firstOrNull;
+    final lane = section == null
+        ? null
+        : playAlongLane(section, followed.kind, followed.index);
+    trackId = lane == null ? null : laneTrackId(section!, lane);
+  }
+  final ofKind = options.where((option) => option.kind == followed.kind);
+  return ofKind.where((option) => option.trackId == trackId).firstOrNull ??
+      ofKind.elementAtOrNull(followed.index) ??
+      ofKind.firstOrNull;
+});
+
 /// The section pass the play-along tick is in, derived from the expanded
 /// tick alone (independent of any chord or lane), for the title and the
 /// Piano scene's local range.
@@ -341,13 +374,17 @@ final playAlongRollWindowProvider = Provider<({int start, int end})>((ref) {
 final playAlongDrumSequencerStateProvider =
     Provider<({DrumPattern? pattern, int? column})>((ref) {
       final project = ref.watch(songwriterProvider);
-      final kind = ref.watch(playAlongEffectiveKindProvider);
-      final laneIndex = ref.watch(
-        songwriterPracticeProvider.select((p) => p.followedLaneIndex),
-      );
+      final followed = ref.watch(playAlongFollowedProvider);
       final tick = ref.watch(playAlongTickProvider);
-      if (kind != SongLaneKind.drum) return (pattern: null, column: null);
-      final at = playAlongDrumSequencerAt(project, tick, laneIndex: laneIndex);
+      if (followed?.kind != SongLaneKind.drum) {
+        return (pattern: null, column: null);
+      }
+      final at = playAlongDrumSequencerAt(
+        project,
+        tick,
+        laneIndex: followed!.index,
+        trackId: followed.trackId,
+      );
       return (pattern: at?.pattern, column: at?.column);
     });
 
@@ -365,13 +402,17 @@ class SongwriterPlayAlongPanel extends ConsumerWidget {
     // sideways keeps room for the Writer.
     final wide = screen.width >= 700;
     final text = MediaQuery.textScalerOf(context);
-    final fixed = wide ? 40 + text.scale(80) : 80 + text.scale(96);
+    final chooseLane = ref.watch(playAlongFollowOptionsProvider).length > 1;
+    // The strokes of the bar go under the chords, inside the same share.
+    final strokes = ref.watch(playAlongShowsStrokesProvider)
+        ? _BarStrokes.room(large: false) + (wide && chooseLane ? 52 : 0)
+        : 0.0;
+    final fixed = strokes + (wide ? 40 + text.scale(80) : 80 + text.scale(96));
     final current = (screen.height * (wide ? 0.45 : 0.38) - fixed).clamp(
       56.0,
       wide ? 210.0 : 150.0,
     );
     final inset = wide ? 24.0 : 16.0;
-    final chooseLane = ref.watch(playAlongFollowOptionsProvider).length > 1;
     final effectiveKind = ref.watch(playAlongEffectiveKindProvider);
     final chooseView =
         playAlongViewsForKind(effectiveKind ?? SongLaneKind.harmony).length > 1;
@@ -519,7 +560,10 @@ void _schedulePlayAlongTutorial(
 /// Compact windows open full screen in their current orientation. Flow
 /// also enters the performance surface directly for note and drum parts;
 /// wide windows still return to the live panel on exit.
-void togglePlayAlongOpen(BuildContext context, WidgetRef ref) {
+///
+/// Completes when the full screen it opened closes, else at once. The full
+/// screen needs [context] until then.
+Future<void> togglePlayAlongOpen(BuildContext context, WidgetRef ref) async {
   final notifier = ref.read(songwriterPracticeProvider.notifier);
   final opening = !ref.read(songwriterPracticeProvider).open;
   notifier.setOpen(opening);
@@ -529,10 +573,18 @@ void togglePlayAlongOpen(BuildContext context, WidgetRef ref) {
   final flow = StudioPalette.of(context).isStudio;
   final kind = flow ? ref.read(playAlongEffectiveKindProvider) : null;
   if (compact || kind == SongLaneKind.melody || kind == SongLaneKind.drum) {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!context.mounted) return;
-      unawaited(showPlayAlongFullScreen(context, ref, mobileForced: compact));
-    });
+    final closed = Completer<void>();
+    WidgetsBinding.instance
+      ..addPostFrameCallback(
+        (_) => closed.complete(
+          context.mounted
+              ? showPlayAlongFullScreen(context, ref, mobileForced: compact)
+              : null,
+        ),
+      )
+      // Nothing under the caller may have asked for the frame.
+      ..ensureVisualUpdate();
+    await closed.future;
   } else {
     _schedulePlayAlongTutorial(
       context,
@@ -1001,15 +1053,18 @@ class _FlowCue extends ConsumerWidget {
       );
       final project = ref.watch(songwriterProvider);
       final pass = ref.watch(playAlongSectionPassProvider);
-      final index = ref.watch(
-        songwriterPracticeProvider.select((p) => p.followedLaneIndex),
-      );
-      final lanes = project.sections
+      final followed = ref.watch(playAlongFollowedProvider);
+      final section = project.sections
           .where((section) => section.id == pass?.sectionId)
-          .firstOrNull
-          ?.lanes
-          .where((lane) => lane.kind == SongLaneKind.melody);
-      final lane = lanes?.elementAtOrNull(index) ?? lanes?.firstOrNull;
+          .firstOrNull;
+      final lane = section == null || followed == null
+          ? null
+          : playAlongLane(
+              section,
+              SongLaneKind.melody,
+              followed.index,
+              trackId: followed.trackId,
+            );
       final performances = project.melodyPerformancesByPatternId;
       final target = performances[notes.firstOrNull?.patternId]?.instrument;
       sound = switch (lane?.melodySound) {
@@ -1487,16 +1542,18 @@ class _FullScreenChords extends ConsumerWidget {
             ),
           );
         }
-        // Label rows grow with the text size; padding and the strip do not.
+        // Label rows grow with the text size; padding and the strips do not.
         final text = MediaQuery.textScalerOf(context);
         final stacked = constraints.maxHeight > constraints.maxWidth;
+        final maxHeight =
+            constraints.maxHeight -
+            (ref.watch(playAlongShowsStrokesProvider)
+                ? _BarStrokes.room(large: true)
+                : 0);
         if (stacked) {
           // Room for both tiles' padding and label rows, the beat strip and
           // the gap between the tiles.
-          final room = (constraints.maxHeight - 72 - text.scale(118)).clamp(
-            60.0,
-            1200.0,
-          );
+          final room = (maxHeight - 72 - text.scale(118)).clamp(60.0, 1200.0);
           return _PlayAlongChords(
             currentHeight: room * 0.62,
             nextHeight: room * 0.38,
@@ -1508,11 +1565,11 @@ class _FullScreenChords extends ConsumerWidget {
         // The diagram goes beside the name only when the tile leaves the text
         // a readable column at the full height; otherwise it sits under it.
         final nowWidth = (constraints.maxWidth - 12) * 3 / 5 - 26;
-        final besideHeight = (constraints.maxHeight - 22).clamp(40.0, 520.0);
+        final besideHeight = (maxHeight - 22).clamp(40.0, 520.0);
         final beside = nowWidth >= besideHeight + 16 + 180;
         final height = beside
             ? besideHeight
-            : (constraints.maxHeight - 40 - text.scale(70)).clamp(40.0, 520.0);
+            : (maxHeight - 40 - text.scale(70)).clamp(40.0, 520.0);
         return Align(
           alignment: Alignment.center,
           child: _PlayAlongChords(
@@ -1617,8 +1674,9 @@ class _PlayAlongTitle extends ConsumerWidget {
 }
 
 /// The current chord large and the next one smaller, on the lane's
-/// instrument, with the beats of the bar under the current chord; a count-in
-/// shows its beats over the current chord.
+/// instrument, with the beats of the bar under the current chord and, under
+/// both, the strokes of a track with a rhythm; a count-in shows its beats over
+/// the current chord.
 class _PlayAlongChords extends ConsumerWidget {
   const _PlayAlongChords({
     required this.currentHeight,
@@ -1684,7 +1742,7 @@ class _PlayAlongChords extends ConsumerWidget {
       beside: beside,
     );
 
-    return Semantics(
+    final chords = Semantics(
       label: [
         'Now ${current?.label ?? 'no chord'}',
         if (next != null) '$nextLabel: ${next.label}',
@@ -1705,6 +1763,15 @@ class _PlayAlongChords extends ConsumerWidget {
                 ],
               ),
       ),
+    );
+    if (!ref.watch(playAlongShowsStrokesProvider)) return chords;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        chords,
+        _BarStrokes(large: large),
+      ],
     );
   }
 
@@ -1752,6 +1819,12 @@ class _PlayAlongChords extends ConsumerWidget {
       numeral: preview.numeral,
       view: chordPreviewBarView(
         chord: preview,
+        voicing: attachedVoicingShape(
+          chord: preview,
+          voicings: chord.voicings,
+          saveState: saveState,
+          instrument: instrument,
+        ),
         instrument: instrument,
         spelling: spelling,
         tuning: fretboard.currentTuning,
@@ -1939,6 +2012,84 @@ class _ChordCard extends StatelessWidget {
   }
 }
 
+/// The strokes of the bar being played, the one that sounds bigger and in
+/// another colour. Nothing around it is drawn again as they go by.
+class _BarStrokes extends ConsumerWidget {
+  const _BarStrokes({required this.large});
+
+  final bool large;
+
+  static const _gap = 8.0;
+  static double _height({required bool large}) => large ? 44 : 34;
+
+  /// The height it takes under the chords.
+  static double room({required bool large}) => _gap + _height(large: large);
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final palette = StudioPalette.of(context);
+    final (:barStart, :bar) = ref.watch(playAlongStrokesProvider);
+    final (beatTicks, measureTicks) = ref.watch(
+      songwriterProvider.select(
+        (p) => (p.config.ticksPerBeat, p.config.measureTicks),
+      ),
+    );
+    final playing = ref.watch(
+      songwriterPlaybackProvider.select(
+        (p) => p.status == SongwriterPlaybackStatus.playing,
+      ),
+    );
+    final current = ref.watch(
+      playAlongTickProvider.select(
+        (tick) => !playing || bar == null
+            ? null
+            : ringingStroke(
+                bar.strokes,
+                tick - barStart,
+                gate: bar.rings ? measureTicks : math.max(1, beatTicks ~/ 2),
+              ),
+      ),
+    );
+    return Semantics(
+      label: bar == null
+          ? 'This bar: the chord once'
+          : 'This bar: ${strokesInWords(bar.strokes, onGuitar: bar.onGuitar)}',
+      excludeSemantics: true,
+      child: Container(
+        key: const Key('playAlongStrokes'),
+        height: _height(large: large),
+        margin: const EdgeInsets.only(top: _gap),
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        decoration: BoxDecoration(
+          color: palette.dialogBg,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: palette.glassBorder),
+        ),
+        child: bar == null
+            ? Align(
+                alignment: Alignment.centerLeft,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    'Once per bar',
+                    style: TextStyle(color: palette.textMuted, fontSize: 13),
+                  ),
+                ),
+              )
+            : StrokeStrip(
+                strokes: bar.strokes,
+                lengthTicks: measureTicks,
+                beatTicks: beatTicks,
+                onGuitar: bar.onGuitar,
+                current: current,
+                height: _height(large: large),
+                size: large ? 22 : 18,
+              ),
+      ),
+    );
+  }
+}
+
 /// The beats of the bar being played: one mark per beat, cut where a chord
 /// of a split bar changes, lit up to the beat that sounds.
 class _BarBeats extends ConsumerWidget {
@@ -1986,7 +2137,7 @@ class _BarBeats extends ConsumerWidget {
 
 /// The panel body for the followed lane: a Melody scene (Piano, Fretboard
 /// or Piano roll by the effective view), the Drum sequencer, or [chordBody]
-/// for the fixed Harmony/Guitar Strum Now/Next tiles. Choosing a scene
+/// for the fixed Now/Next tiles of a chord track. Choosing a scene
 /// never changes what sounds.
 class _PlayAlongBody extends ConsumerWidget {
   const _PlayAlongBody({required this.sceneHeight, required this.chordBody});
@@ -2985,11 +3136,15 @@ class _PlayAlongTrigger extends StatelessWidget {
     required this.icon,
     required this.value,
     required this.semanticsLabel,
+    this.detail,
     this.valueKey,
   });
 
   final IconData icon;
   final String value;
+
+  /// A second, smaller line.
+  final String? detail;
   final String semanticsLabel;
   final Key? valueKey;
 
@@ -3010,16 +3165,32 @@ class _PlayAlongTrigger extends StatelessWidget {
               Icon(icon, size: 16, color: palette.sky),
               const SizedBox(width: 4),
               Flexible(
-                child: Text(
-                  value,
-                  key: valueKey,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: palette.textPrimary,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                  ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      value,
+                      key: valueKey,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: palette.textPrimary,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    if (detail != null)
+                      Text(
+                        detail!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: palette.textMuted,
+                          fontSize: 11,
+                        ),
+                      ),
+                  ],
                 ),
               ),
               const SizedBox(width: 2),
@@ -3243,7 +3414,9 @@ class PracticeControls extends ConsumerWidget {
           toggleKey: const Key('practiceMuteChords'),
           icon: Icons.music_off_outlined,
           label: 'Mute',
-          tooltip: 'Silence the chord lanes only (Harmony, Voicing, Guitar Strum) — applies live; melody, drums and audio keep playing',
+          tooltip:
+              'Silence the chord tracks, with their rhythms — applies live; '
+              'notes, drums and audio keep playing',
           semanticsLabel: 'Mute chords',
           selected: practice.muteChords,
           onTap: () => notifier.setMuteChords(!practice.muteChords),
@@ -3473,69 +3646,75 @@ class _PracticeToggle extends StatelessWidget {
   }
 }
 
-/// Picks the lane play along follows, by kind and position in each
-/// section; sections without that position follow their first lane of the
-/// kind.
+/// Picks the track play along follows. Sections without it stay empty.
 class PlayAlongLaneSelector extends ConsumerWidget {
   const PlayAlongLaneSelector({super.key}) : _flow = false;
   const PlayAlongLaneSelector._flow() : _flow = true;
 
   final bool _flow;
 
-  static String _label(PlayAlongFollowOption option) => [
-    option.label,
-    if (option.instrument case final instrument?)
-      instrument == HarmonyLaneInstrument.piano ? 'Piano' : 'Fretboard',
-  ].join(' · ');
+  static String _said(PlayAlongFollowOption option) =>
+      '${option.label}, ${option.detail}';
 
-  static IconData _icon(PlayAlongFollowOption option) => switch (option.kind) {
-    SongLaneKind.melody => Icons.piano,
-    SongLaneKind.drum => Icons.queue_music,
-    SongLaneKind.guitarStrum => Icons.graphic_eq,
-    _ =>
-      option.instrument == HarmonyLaneInstrument.piano
-          ? Icons.piano
-          : Icons.music_note,
-  };
+  static IconData _icon(PlayAlongFollowOption option) =>
+      trackIcon(option.kind, option.instrument);
+
+  /// A track in a menu: its icon, its name and what it is.
+  static Widget _menuRow(
+    StudioPalette palette,
+    PlayAlongFollowOption option, {
+    required bool current,
+  }) => Row(
+    children: [
+      Icon(
+        _icon(option),
+        size: 20,
+        color: current ? palette.sky : palette.textSecondary,
+      ),
+      const SizedBox(width: 12),
+      Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              option.label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: current
+                  ? TextStyle(color: palette.sky, fontWeight: FontWeight.w600)
+                  : null,
+            ),
+            Text(
+              option.detail,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: palette.textMuted, fontSize: 12),
+            ),
+          ],
+        ),
+      ),
+      const SizedBox(width: 8),
+      SizedBox(
+        width: 18,
+        child: current ? Icon(Icons.check, size: 18, color: palette.sky) : null,
+      ),
+    ],
+  );
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final options = ref.watch(playAlongFollowOptionsProvider);
-    final effectiveKind = ref.watch(playAlongEffectiveKindProvider);
-    final chosenIndex = ref.watch(
-      songwriterPracticeProvider.select((p) => p.followedLaneIndex),
-    );
-    final current =
-        options
-            .where(
-              (option) =>
-                  option.kind == effectiveKind && option.index == chosenIndex,
-            )
-            .firstOrNull ??
-        options.where((option) => option.kind == effectiveKind).firstOrNull ??
-        options.firstOrNull;
+    final current = ref.watch(playAlongFollowedOptionProvider);
     if (current == null) return const SizedBox.shrink();
-    void follow((SongLaneKind, int) selection) {
-      if (selection == (current.kind, current.index)) return;
-      ref.read(songwriterPracticeProvider.notifier)
-        ..setFollowedLane(selection.$1, selection.$2)
-        ..setFollowedView(
-          initialLaneView(
-            ref.read(songwriterProvider),
-            selection.$1,
-            selection.$2,
-          ),
-        );
-    }
+    final follow = ref.read(songwriterPracticeProvider.notifier).followTrack;
 
     // On a large arrangement reserve a slot for the active track so
     // choosing a part from More never leaves its name out of sight.
     if (_flow) {
       final palette = StudioPalette.of(context);
       final visible = options.length <= 4 ? options : options.take(3).toList();
-      if (!visible.contains(current)) {
-        visible.last = current;
-      }
+      if (!visible.contains(current)) visible.last = current;
       return Row(
         key: const Key('playAlongLane'),
         spacing: 6,
@@ -3546,7 +3725,7 @@ class PlayAlongLaneSelector extends ConsumerWidget {
               child: Semantics(
                 selected: option == current,
                 child: Tooltip(
-                  message: _label(option),
+                  message: _said(option),
                   child: FilledButton(
                     key: Key(
                       'playAlongLane_${option.kind.name}_${option.index}',
@@ -3565,27 +3744,28 @@ class PlayAlongLaneSelector extends ConsumerWidget {
                             : 13,
                         fontWeight: FontWeight.w700,
                       ),
-                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 5,
+                      ),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(7),
                       ),
                     ),
-                    onPressed: () => follow((option.kind, option.index)),
-                    child: Text(
-                      _label(option),
-                      key: option == current
+                    onPressed: () => follow(option),
+                    child: _FlowTrack(
+                      option: option,
+                      icon: _icon(option),
+                      labelKey: option == current
                           ? const Key('playAlongLaneLabel')
                           : null,
-                      textAlign: TextAlign.center,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
                 ),
               ),
             ),
           if (visible.length < options.length)
-            PopupMenuButton<(SongLaneKind, int)>(
+            PopupMenuButton<PlayAlongFollowOption>(
               tooltip: 'More tracks',
               icon: const Icon(Icons.more_horiz),
               onSelected: follow,
@@ -3596,20 +3776,20 @@ class PlayAlongLaneSelector extends ConsumerWidget {
                       key: Key(
                         'playAlongLane_${option.kind.name}_${option.index}',
                       ),
-                      value: (option.kind, option.index),
-                      child: Text(_label(option)),
+                      value: option,
+                      child: _menuRow(palette, option, current: false),
                     ),
               ],
             ),
         ],
       );
     }
-    return PopupMenuButton<(SongLaneKind, int)>(
+    return PopupMenuButton<PlayAlongFollowOption>(
       key: const Key('playAlongLane'),
       enableFeedback: false,
       borderRadius: BorderRadius.zero,
-      tooltip: 'Lane to play along with',
-      initialValue: (current.kind, current.index),
+      tooltip: 'Track to play along with',
+      initialValue: current,
       onSelected: follow,
       itemBuilder: (context) {
         final menuPalette = StudioPalette.of(context);
@@ -3617,30 +3797,69 @@ class PlayAlongLaneSelector extends ConsumerWidget {
           for (final option in options)
             PopupMenuItem(
               key: Key('playAlongLane_${option.kind.name}_${option.index}'),
-              value: (option.kind, option.index),
-              child: _checkedMenuLabel(
-                menuPalette,
-                _label(option),
-                current:
-                    (option.kind, option.index) ==
-                    (current.kind, current.index),
-              ),
+              value: option,
+              child: _menuRow(menuPalette, option, current: option == current),
             ),
         ];
       },
       child: _PlayAlongTrigger(
         icon: _icon(current),
-        value: _label(current),
+        value: current.label,
+        detail: current.detail,
         valueKey: const Key('playAlongLaneLabel'),
-        semanticsLabel: 'Lane to play along with: ${_label(current)}',
+        semanticsLabel: 'Track to play along with: ${_said(current)}',
       ),
     );
   }
 }
 
+/// A track on its button: the icon beside the name where there is room for
+/// both, and what it is under them.
+class _FlowTrack extends StatelessWidget {
+  const _FlowTrack({required this.option, required this.icon, this.labelKey});
+
+  final PlayAlongFollowOption option;
+  final IconData icon;
+  final Key? labelKey;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) => Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            if (constraints.maxWidth >= 90) ...[
+              Icon(icon, size: 16),
+              const SizedBox(width: 5),
+            ],
+            Flexible(
+              child: Text(
+                option.label,
+                key: labelKey,
+                textAlign: TextAlign.center,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
+        Text(
+          option.detail,
+          textAlign: TextAlign.center,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w500),
+        ),
+      ],
+    ),
+  );
+}
+
 /// Picks the view of the followed lane: Piano, Fretboard or Piano roll
-/// for a Melody lane. Absent for the fixed views (Harmony, Guitar Strum
-/// and the Drum sequencer, which has a single view). Session-only.
+/// for a Melody lane. Absent for the fixed views (chords and the Drum
+/// sequencer, which has a single view). Session-only.
 class PlayAlongViewSelector extends ConsumerWidget {
   const PlayAlongViewSelector({super.key}) : _flow = false;
   const PlayAlongViewSelector._flow() : _flow = true;

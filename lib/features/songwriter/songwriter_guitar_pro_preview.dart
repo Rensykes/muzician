@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../models/fretboard.dart' show TuningName;
+import '../../models/guitar_sound.dart' show GuitarTone;
 import '../../models/harmony_lane_instrument.dart';
 import '../../models/songwriter.dart';
 import '../../schema/rules/fretboard_rules.dart' show tunings;
@@ -37,8 +38,9 @@ String _viewLabel(PlayAlongView view) => switch (view) {
 List<_Part> _parts(GuitarProImport imported) {
   final project = imported.project;
   final lanes = playAlongFollowOptions(
-    project.sections,
+    project,
     defaultInstrument: HarmonyLaneInstrument.fretboard,
+    preference: GuitarTone.clean,
   );
   final counts = {
     for (final pattern in project.melodyPatterns)
@@ -47,7 +49,7 @@ List<_Part> _parts(GuitarProImport imported) {
   // The GP builder keeps every Melody lane in order in every section (even
   // empty ones), followed by a single merged Drum lane. Labels can repeat.
   return lanes.map((lane) {
-    final view = initialLaneView(project, lane.kind, lane.index);
+    final view = initialLaneView(project, lane.kind, lane.trackId);
     var count = 0;
     if (lane.kind == SongLaneKind.drum) {
       count = imported.report.notes.drumHitsImported;

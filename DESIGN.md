@@ -2,7 +2,7 @@
 name: Muzician Studio
 description: A touch-first songwriting workbench with interchangeable dark palettes.
 register: product
-default-theme: flowMint
+default-theme: flowLime
 status: implemented-refined
 ---
 
@@ -18,18 +18,18 @@ A guitarist or pianist writes during rehearsal in moderate/dim light, holding an
 
 ## Themes and semantic roles
 
-Settings → Appearance exposes two palettes, Studio Flow · Mint (default) and Studio Flow · Lime. They share behavior, composition and typeface and differ only in colour. Missing, unknown and retired preference values (`studio`, `studioMuzician`) resolve to Mint. `StudioPalette.isStudio` is false only for `StudioPalette.legacy`, the look of hosts mounted without an app theme. No system/light mode in this phase. Shared components resolve the nearest inherited palette so a dialog is not silently restyled by a global mutable singleton.
+Settings → Appearance exposes two palettes, Studio Flow · Lime (default) and Studio Flow · Mint. They share behavior, composition and typeface and differ only in colour. Missing and unknown preference values resolve to Lime; the retired `studio` and `studioMuzician` resolve to Mint. The app icon has one picture per palette (`assets/branding/`) and the splash is the Lime one on its own background, `#111112`; see [docs/app_icon.md](docs/app_icon.md). `StudioPalette.isStudio` is false only for `StudioPalette.legacy`, the look of hosts mounted without an app theme. No system/light mode in this phase. Shared components resolve the nearest inherited palette so a dialog is not silently restyled by a global mutable singleton.
 
-Studio Flow · Mint uses petrol `#10191C` with mint `#81EAC7` and amber `#FFCB83`. Studio Flow · Lime uses black `#0E0E10` with lime `#E4FA67` and peach `#FFAC85`. Both use flat backgrounds. In Writer, the Guitar Pro preview stacks on compact screens and splits into overview and import details on wide screens. A note-only section shows its material before the Add Harmony action. Compact practice opens full screen without rotation; the instrument preview in Explore is independent of the saved performance target.
+Studio Flow · Mint uses petrol `#10191C` with mint `#81EAC7` and amber `#FFCB83`. Studio Flow · Lime uses black `#0E0E10` with lime `#E4FA67` and peach `#FFAC85`. Both use flat backgrounds. In Writer, the Guitar Pro preview stacks on compact screens and splits into overview and import details on wide screens. A note-only section shows its material before **+ Add track**. Compact practice opens full screen without rotation; the instrument preview in Explore is independent of the saved performance target.
 
 Studio Flow composition, matched against the approved mockups:
 
 - An applied scale is a state of the **Scale** control itself, on Fretboard, Piano and Piano Roll: root-note colour, tinted fill and outline, never colour alone; an off-key chord turns it to the warning colour with its icon.
 - Drawers: one 16px side margin shared by title, chips, tabs and rows, 8px between pills, 36px pills inside 44px targets with centred labels.
-- Playback: the playhead crosses every lane, and what sounds now stands out by colour and size: notes and strum strokes take the playback colour, drum hits, already in that colour, turn to the primary text colour. Only the row under the playhead listens to the tick.
+- Playback: the playhead crosses every track, and what sounds now stands out by colour and size: notes and strum strokes take the playback colour, drum hits, already in that colour, turn to the primary text colour. Only the row under the playhead listens to the tick.
 - Typeface: Outfit (bundled, OFL) for every label, including canvas text and buttons. Read it from `StudioPalette.fontFamily` wherever a painter or a button's own `textStyle` bypasses the theme.
 - One main filled action per screen (**Add to Writer**, **Play along**, **Play**, **Create & open Writer**, **Update**); otherwise a fill only marks the active tool or segment, and menus stay neutral. Radius 10, flat cards without borders, hairline dividers between sections.
-- Writer: title and draft row, transport row, then sections with lanes drawn as real note and drum previews. Bars are numbered through the song, not per section.
+- Writer: project and version-status row, transport row, then sections with tracks drawn as real note and drum previews. Bars are numbered through the song, not per section.
 - Fretboard and Piano: menus beside the title, board, then the chord symbol with its notes, Save idea and Add to Writer on one row, then the inspector. Unselected notes stay legible but quiet; selected ones take the accent.
 - Piano adds a 44px overview strip under the keys: the whole range, the selected notes and the visible octaves. Dragging or tapping it scrolls the keyboard and never changes the selection.
 
@@ -74,6 +74,48 @@ The Library is one sheet for every kind of save. Saves are listed at once under 
 
 Shared controls: project/title header, opaque workspace panel, labelled primary/secondary action, inspector tabs, section heading and theme-aware modal helper. Create only components actually reused. Modal sheets scroll, have a named title and close action, preserve context and can be dismissed without applying unrelated changes. Do not present a decorative handle as a promise of multiple drag detents unless implemented.
 
+### Actions, menus and sheets
+
+New and reworked surfaces follow this grammar; older menus move to it as they are reworked.
+
+- **Pick the surface by the job.** A direct control for what is used several times a session. A popup only to choose a value, with the current one checked. A sheet for the actions of an object. A dialog for text, confirmations and explained refusals. Full screen for editors.
+- **Overflow** is always `Icons.more_horiz`, right of the object's name. It opens a sheet titled with that name and reads "Actions for <name>".
+- **Order in a sheet:** up to three frequent actions as buttons; properties with their current value at the end of the row; arranging (move, split, merge); a divider; deletion.
+- **Deletion** is last, red and always called **Delete**. When undo covers it, it happens at once with an **Undo** notice. When undo does not (projects, saves, folders, versions), a confirmation counts what will be lost.
+- **One home.** An action lives in one menu and at most one visible shortcut. Undo, Redo, Play and Play along are buttons only.
+- **Actions do not disappear.** An unavailable one stays, dimmed, and says why ("Needs 2 bars or more").
+- **Tapping a name** opens or folds; it does not rename. **Rename…** is a row in the sheet.
+- **An ellipsis** ends a label when another step follows.
+- **Every sheet** has a title and a close button.
+- **One icon, one meaning** (table below).
+- **No gesture is the only way.** A long press is only ever a shortcut.
+
+Words: *Project* (the container), *Section*, *Track* (called lane in the code), its kinds *Chords*, *Notes*, *Drums* and *Audio*, *Rhythm* (how a chord track is played), *Block* (content placed in a track), *Version* (a named Writer save), *Library* (saved ideas), *Voicing*, *Import* (files only).
+
+| Meaning | Icon |
+|---|---|
+| Writer tab | `article_outlined` |
+| Rename | `edit_outlined` |
+| App Settings | `settings_outlined` |
+| Instrument setup, Project settings | `tune_rounded` |
+| Mixer | `equalizer` |
+| Versions | `history` |
+| Library | `library_music_outlined` |
+| Add from Library, picking a save to use here | `library_add_outlined` |
+| Organise the Library | `folder_outlined` |
+| Played on guitar, chords or notes | `grid_on_rounded`, as the Fretboard tab |
+| Played on piano, chords or notes | `piano_outlined`, as the Piano tab |
+| Drum kit, Audio | `graphic_eq`, `mic` |
+| The *Chords* and *Notes* kinds when adding a track | `layers_outlined`, `music_note_outlined` |
+| Rhythm | `swap_vert_rounded` |
+| A stroke of a rhythm: down, up; a whole chord on Piano | `arrow_downward_rounded`, `arrow_upward_rounded`; `circle` |
+
+`showActionSheet` (`lib/ui/action_sheet.dart`) draws the sheet: title, optional subtitle, buttons, then groups of rows with an optional value (and a chevron while the row opens something; a value that does not fit on two lines goes under the label, in full), a note, an in-place switch or the reason they are off. A button can hold a state and flip in place. A sheet that only picks a value checks the current one. It puts destructive rows last by itself and has no variant for hosts without a Studio theme.
+
+## Projects
+
+One sheet, *Projects*, opened by the Writer's title and by the project chip elsewhere. **New project** and **Import a song** as buttons at the top; then the open project, checked, and the others in their order, each with `A minor · 159 · 4/4` and its `•••`; then *Dump*, "Ideas outside any project". A tap opens a project and closes the sheet: no row deletes or edits. `•••`: Project settings…, Rename…, and **Delete project…** last, in red, with a dialog that counts what is lost because no Undo covers it. *New project* is one sheet with the name and Guitar or Piano; the project left behind keeps its draft without a question. *Project settings* asks once, and only for a new key.
+
 ## Fretboard and Piano
 
 Order: project/title → compact labeled Input/View menus → playable canvas → single selection disclosure → inspector. Input (Free/Chord) and View (Full/Solo) use neutral controls with 44px minimum touch targets and explanatory menu choices. Selection opens one live-theme action sheet for exact notes, Save idea and Add to Writer; do not repeat summaries or actions in inspector tabs. The disclosure remains available with the inspector collapsed. Default inspector Voicings; tabs Notes / Voicings / Setup. Allow collapse and reopen without clearing selection or recreating panels. Notes contains full detection; Voicings provides From notes / By chord search with native diagrams in a horizontal carousel; Setup exposes native controls. Distinguish captured search criteria from the applied selection with an Applied label/check. Applying a result must not change criteria, result order or carousel offset. Manual note edits refresh the note query; Use current notes is the explicit refresh action. Root/quality controls must remain readable in a narrow inspector and reflow where needed. Scale and library remain explicitly reachable without duplicate state or dead controls.
@@ -82,7 +124,7 @@ Full labels every playable note; Solo labels only exact selected positions,
 independent of Chord/Free. Keep piano keys and guitar strings visible in both
 views. The Fretboard canvas extends through fret 24 with horizontal scrolling.
 
-Save idea opens the existing save flow; Add to Writer preserves recognized versus Exact selection and linked-save behavior. Keep explanations for disabled guitar Free handoff. Show tuning/capo as readable controls and preserve capo positioning, one-note-per-string eligibility and scroll guards. Piano preserves actual MIDI keys, black-key overlays, range, octave/inversions and audition. No new global transport for Fretboard/Piano merely because it appeared in the image.
+Save idea asks for a name and a folder in one dialog. Add to Writer is one sheet, prefilled so that a recognized chord takes two taps: What (recognized chords, Exact notes), Where (section, track, bars; a taken bar shows what it holds), Name, and a button that names its effect (**Add to bar 4**, **Replace bar 4** in the warning colour, with what it replaces beside it). It has no second confirmation, stays open to say why it cannot add, and leaves the user on the instrument with a notice that offers **Open Writer** without covering Add to Writer. An idea of several bars marks them all in the grid and needs them free in a row; the button names them (**Add to bars 1–4**). A Writer chord being edited has a strip above the instrument with **Update**, **Back to Writer** and ✕. Setup has one home, its tab. Keep explanations for disabled guitar Free handoff. Show tuning/capo as readable controls and preserve capo positioning, one-note-per-string eligibility and scroll guards. Piano preserves actual MIDI keys, black-key overlays, range, octave/inversions and audition. No new global transport for Fretboard/Piano merely because it appeared in the image.
 
 Fretboard has one compact audition row below its canvas: a Sound menu for Clean
 or Distorted electric guitar and labelled Strum controls for down/up strokes.
@@ -98,43 +140,58 @@ Explicit **By chord** browsing retains its key-conflict confirmation.
 
 ## Piano Roll
 
-Grid remains central, with an unframed transport above and a compact tool row. Keep Draw, Select, Split, Paint and Delete accessible; active tool has a visible label. Expose snap in the borderless tool row; the transport's pitch-range readout shifts octaves by vertical drag, resets on long-press, and offers the same actions on tap. Retain Quick, rewind, selection clear/delete, column detection, scale, Save/Load, Import and Hum Recorder. Name recording 'Hum recorder' or explain it visibly. No velocity lane, automation or Add to Writer invented by the mockup.
+Grid remains central, with an unframed transport above and a compact tool row. Keep Draw, Select, Split, Paint and Delete accessible; active tool has a visible label. Expose snap in the borderless tool row; the transport's pitch-range readout shifts octaves by vertical drag, resets on long-press, and offers the same actions on tap. Retain Quick, rewind, selection clear/delete, column detection, scale, Save/Load, Import and Hum Recorder. Name recording 'Hum recorder' or explain it visibly. No velocity lane or automation invented by the mockup.
+
+Add to Writer is the filled action of the screen, beside the title, and opens the same sheet as Fretboard and Piano for the whole phrase. It never takes a row from the grid: where the words do not fit (large text on a phone, a short narrow screen) it is the Writer icon alone, with its name for screen readers. While it is off (no notes, more than 32 bars) a tap on it says why. The Writer's own note editor does not have it.
 
 Inspector: Stack Builder / Selection. Reuse the builder and detection logic. On wide screens the inspector sits beside the grid; on compact screens it has bounded/scrollable expansion so the grid keeps useful height. Embedded instances respect showScale/showSavePanels/showBackground and inherit host behavior.
 
 ## Writer
 
-Header separates project/title, named version action and overflow. Transport retains project key confirmation, tempo/play/metronome; Undo/Redo remain available. Use 'Save version' and 'Writer versions' for named Writer snapshots while retaining Section blocks. State labels distinguish auto-persisted draft from named-version changes.
+Header, first row: the project's name, which opens the project picker; the version status; **Undo**, **Redo** and the `•••` menu, 44px each. The word "Writer" appears from 1100px, below that the navigation says it. The status is **Draft** (no version yet), **Saved** (same as the open version) or **Edited** (different, in orange) and opens *Versions*. Second row, only with a section in the song: Play, BPM (the Roll's tempo sheet), meter and key (both open *Project settings*) and **Play along**. The key is short under 500px (`Am`, `C maj`) and in words above. Under 360px Redo moves into the menu, the status becomes the Versions icon with a dot when edited, and the key is left to *Project settings*; the status is an icon with large text too. The second row wraps rather than shrink its text.
+
+Writer menu, titled with the project and `159 BPM · 4/4 · A minor`: *Versions* (Save version, Versions with their count), *Song* (Mixer, Project settings…, Reorder sections…), *View* (Collapse all sections or Expand all sections, Metronome, Writer tour). It repeats no button of the header except Versions. A song with no project exists only on screen: opening, creating or importing another project, from any screen, first offers to keep it in a new project, and saving a version or opening Project settings makes the same offer.
 
 Writer uses unframed transport and metadata disclosures, compact section spacing,
-and divider-separated Mixer rows instead of nested bordered cards. Fretboard
-Harmony has an inline Sound disclosure for the shared Clean/Distorted preference.
-Retain visible musical cell boundaries and 44px control targets.
+and divider-separated Mixer rows instead of nested bordered cards. Retain visible
+musical cell boundaries and 44px control targets.
 
-Section: name, bars, repeats and Mixer; Harmony lane source label, four-cell rows with chord/degree/lyrics and Save identity; other lane types retain editors. Expose frequent chord actions contextually while keeping every existing advanced menu action. No Add to Writer inside Writer. Keep exact labels literal and theory absent when unknown. A 44px fold chevron at the row start collapses a section to its heading and a plain summary line (session view state, never saved or undone; playback reopens the section it enters), with **Collapse all** / **Expand all** above the sections; the section menu's **Move bars to new section…** opens a ranged dialog whose refusal (cut audio clip, pattern-repeating lane, whole section) prints in place and disables Move; lanes with no block in the interval are not cloned into the new section (an anchor Harmony lane a moved lane needs is). **Reorder lanes…** lists the section's lanes grouped by kind with 44px up/down arrows, moving a lane only within its kind (the sheet's visible order). **Move lane to section…** and **Merge with next section…** open picker/confirmation dialogs whose refusals (placement past the destination, crossing anchors, a repeating absorbed section, an out-of-section block) print in place and disable the action.
+The *Mixer* sheet has *This section* / *Whole song* at the top when it was opened from a section of a longer song, and says under it what it sets. A chord track's rhythm is a row of its own, indented under it. A value that is not the same in every section reads *Mixed*, its slider in the quiet text colour with the thumb on the average; a partial mute is a line under the name, in orange, never a third state of the button.
 
-A bar with several chords reads like a lead sheet inside the usual cell height: chords side by side, each as wide as it lasts, thin rules between them and a 3px beat strip along the bottom, cut wider at each change. When a one-beat chord would be under 44px wide, the chords stack with their start beats instead. The sounding chord gets a primary tint and lit beat marks. The same beat strip (one mark per beat, lit up to the sounding beat) and proportional segments recur in the chord preview's chord selector and under play along's current chord, so a split reads the same everywhere. **Split bar** offers its groupings as a two-column grid (three on wide sheets) of 64px tiles, each a small bar of rounded parts as wide as they last over a tabular `2 + 1 + 1` label, the current grouping outlined and tinted in primary. Play along is a flat surface band under the header (no floating card): raised Now/Next tiles, Now with the overline in primary, Next dimmed and outlined in primary on the last beat before the change; practice options are four equal rectangular 44px toggles, primary-filled when on; with several Harmony lanes an outlined 44px **Lane** menu (instrument icon, `name · instrument`) sits in the title row (under the header on a narrow full screen); full screen ends with a 52px rectangular Play/Stop button.
+Section heading: name, bars, `×N`, Mixer (icon, with its word from 600px) and `•••`. The name takes the space the rest leaves, at least 140px at 390px wide; with large text bars and repeats go on a second row. Tapping the name collapses the section to its heading and a plain summary line (session view state, never saved or undone; playback reopens the section it enters).
+
+Section sheet: **Play from here** and **Add track** as buttons; Rename…; *Arrange* (Move up, Move down, Move bars to new section…, Merge with next section…); **Delete section** last, in red, with Undo. Every open section ends with a row that is always there: **+ Add track** and, while the verse has no text, **+ Lyrics**. *Add track* starts with *In this song*, the tracks other sections have and this one does not, each with its sound and rhythm in a line under the name; *New* follows and offers Chords and Notes with a **Guitar** and a **Piano** button each, then Drums and Audio: one tap makes the track. The two titles appear only when there is something in the first group. A guitar note track starts on Clean guitar. A strum is not a track to add, it is the *Rhythm* of a chord track.
+
+**Tracks.** Lanes are drawn as tracks: a chord track carries its rhythm and its voicings inside its own frame, everything else is a track of its own, and a rhythm without chords stays visible as one. Every track has the same 44px header, in the same columns: follow button with the kind icon, name, sound at the right, mute, `•••`; the name and `•••` open its sheet. A track being followed has the primary colour on icon and name; a muted one has an orange mute button; when only the chords or only the rhythm are muted, a line under the name says which part plays. The sound is a plain text disclosure when there is a choice and quiet text when there is none; it belongs to that track, and one that follows Settings says *app default*. A track without a given name is called by what it is (*Guitar chords 2*), the same everywhere.
+
+The track sheet follows the grammar above: *Follow*, *Mute* and *Mixer* as buttons (the first two show their state), how it plays and *Rename…*, the blocks as links to their own sheets, *Arrange*, *Delete track*. No block action appears in it. A block has its own sheet, reached by its `•••` or from that list; a tap on the block edits it. The `•••` appears only when a track has several blocks; an audio clip too narrow for it relies on the track sheet. Missing content replaces it with an orange broken link, always shown. Free bars are cells one can tap, with a quiet `+`. Deleting a track or a block is immediate and undoable, never confirmed.
+
+The *Rhythm* sheet only picks a value: *This section* / *Whole song* at the top, or *From bar* / *To bar* when it was opened from a bar; then **Once per bar**, the song's rhythms and the starters, each with its strokes drawn small, the current one checked, a listen button at the end of the row and a pencil on the song's own; **New rhythm**; the switch **Also play the chord once per bar** last. A choice applies at once and the sheet stays open, so that rhythms can be compared. Listening never changes the song. The editor warns when a rhythm is used in more than one place and offers **Edit a copy** beside the warning.
+
+Chord tracks have four-cell rows with chord/degree/lyrics and Save identity. Expose frequent chord actions contextually while keeping every existing advanced menu action. No Add to Writer inside Writer. Keep exact labels literal and theory absent when unknown. **Move bars to new section…** opens a ranged dialog whose refusal (cut audio clip, pattern-repeating lane, whole section) prints in place and disables Move; lanes with no block in the interval are not cloned into the new section (an anchor Harmony lane a moved lane needs is). **Move to section…** (track sheet) and **Merge with next section…** open picker/confirmation dialogs whose refusals (placement past the destination, crossing anchors, a repeating absorbed section, an out-of-section block) print in place and disable the action. **Move up** / **Move down** in the track sheet move a track only within its kind, the order the section draws.
+
+A bar with several chords reads like a lead sheet inside the usual cell height: chords side by side, each as wide as it lasts, thin rules between them and a 3px beat strip along the bottom, cut wider at each change. When a one-beat chord would be under 44px wide, the chords stack with their start beats instead. The sounding chord gets a primary tint and lit beat marks. The same beat strip (one mark per beat, lit up to the sounding beat) and proportional segments recur in the chord preview's chord selector and under play along's current chord, so a split reads the same everywhere. **Split bar** offers its groupings as a two-column grid (three on wide sheets) of 64px tiles, each a small bar of rounded parts as wide as they last over a tabular `2 + 1 + 1` label, the current grouping outlined and tinted in primary. Play along is a flat surface band under the header (no floating card): raised Now/Next tiles, Now with the overline in primary, Next dimmed and outlined in primary on the last beat before the change; practice options are four equal rectangular 44px toggles, primary-filled when on; under Now and Next, a chord track with a rhythm shows the strokes of the bar, the sounding one larger and in primary, or *Once per bar*, and the row keeps its height; with several tracks a 44px track menu (kind icon, name, sound on a second line) sits in the title row (under the header on a narrow full screen); full screen ends with a 52px rectangular Play/Stop button.
 
 Melody uses named patterns whose length is normalized to whole bars from the
 last note on save, with a 1–32 bar **Bars** stepper and rename action in the
 Piano Roll editor. The timeline uses numbered, four-bar wrapped rows with
-related continuation segments, a final-edge resize handle and visible edit and
-block actions. Keep an accessible **Adjust placement** alternative, clear
+related continuation segments, a final-edge resize handle and a visible `•••`
+per block. Keep an accessible **Placement…** alternative, clear
 automatic-repeat markers and conflict feedback, and the placement limit with a
 silent-tail hatch for longer retained placements. Normalized melodies limit
 placements to the last-note bar; legacy non-bar-aligned stored lengths may use
 their rounded-up bar count until the next save normalizes them. An over-long
 retained placement may move unchanged, but any resize must fit the limit.
 Melody playback and previews never loop past the melody end. Repeat / reuse
-selects a free start and preserves shared pattern and Save linkage; Make Unique
-detaches the selected placement. The lane header exposes its own Sound: Piano
-by default for new lanes, with Clean guitar and Distorted guitar choices; unset
-legacy lanes show Pattern sounds. Explicit lane sound is independent of the
-pattern's instrument mapping and the shared Harmony guitar preference. Preserve
+selects a free start and preserves shared pattern and Save linkage; Make unique
+detaches the selected placement. A notes track has its own sound: Piano by
+default, with Clean guitar and Distorted guitar choices; unset legacy tracks
+show the sound they play. Explicit track sound is independent of the
+pattern's instrument mapping and of *Default guitar sound* in Settings. Preserve
 these controls and the wrapped layout in all themes and at compact and wide
 sizes.
 
-Wide layout: avoid a single half-width section with an empty column. Use full-width bounded section content or a real contextual inspector; do not invent an inspector with fake actions. Pattern editor groups steps using the canonical project beat grid (four per quarter beat, two per eighth beat), with 44px steps and wrapping within a labelled beat when needed. Groups never cross a bar boundary; existing timing rules remain authoritative. Guitar Strum source stays explicit, Unassigned remains visible and silent. Audio/melody/drum/lyrics must stay reachable even when not illustrated in the concept.
+Wide layout: avoid a single half-width section with an empty column. Use full-width bounded section content or a real contextual inspector; do not invent an inspector with fake actions. Pattern editor groups steps using the canonical project beat grid (four per quarter beat, two per eighth beat), with 44px steps and wrapping within a labelled beat when needed. Groups never cross a bar boundary; existing timing rules remain authoritative. A rhythm without a chord track stays visible and silent, with **Plays: None** in its sheet. Audio/melody/drum/lyrics must stay reachable even when not illustrated in the concept.
 
 ## Visual fidelity revision — 19 October 2026
 

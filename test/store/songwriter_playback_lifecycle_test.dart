@@ -100,7 +100,8 @@ void main() {
       final container = ProviderContainer(
         overrides: [
           songwriterGuitarNoteSinkProvider.overrideWithValue(
-            (notes, volume, pan, {duration}) => guitar.add(duration!),
+            (notes, volume, pan, {duration, guitarTone}) =>
+                guitar.add(duration!),
           ),
           songwriterNoteSinkProvider.overrideWithValue(
             (notes, volume, pan, {duration}) => piano.add(duration!),

@@ -1,0 +1,1960 @@
+/// The chords of a Writer section instance, bar by bar, and the sheet of a bar.
+library;
+
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../models/songwriter.dart';
+import '../../models/harmony_lane_instrument.dart';
+import '../../schema/rules/save_system_rules.dart' show resolveSaveInProject;
+import '../../schema/rules/songwriter_library_match_rules.dart';
+import '../../schema/rules/songwriter_rules.dart';
+import '../../schema/rules/songwriter_third_above_rules.dart';
+import '../../schema/rules/songwriter_voicing_rules.dart';
+import '../../models/save_system.dart';
+import '../../store/save_system_store.dart';
+import '../../ui/save_card_label.dart';
+import '../../store/songwriter_playback_store.dart';
+import '../../store/songwriter_store.dart';
+import '../../store/settings_store.dart';
+import '../../ui/glass_snackbar.dart';
+import '../../utils/note_utils.dart';
+import 'songwriter_block_preview.dart';
+import 'songwriter_playhead.dart';
+import '../../theme/studio_theme.dart';
+import 'harmony_chord_sheet.dart';
+import 'songwriter_undo.dart';
+import '../_mockup_shell.dart';
+import 'songwriter_chord_preview.dart';
+import 'songwriter_split_bar.dart';
+import '../../schema/rules/songwriter_bar_split_rules.dart'
+    show barBeatLabel, barSplitPatterns, beatCountLabel, blockSplitPatternOf;
+import '../../store/fretboard_store.dart';
+import 'songwriter_bar_actions.dart';
+import 'songwriter_rhythm_sheet.dart';
+import 'songwriter_section_lyrics.dart';
+import 'songwriter_track.dart';
+
+/// The bars of a chord track, with the voicings drawn on them.
+class BarRow extends ConsumerWidget {
+  const BarRow({
+    super.key,
+    required this.section,
+    this.onEditInstrumentSave,
+    this.onShowInstrumentSave,
+    required this.lane,
+    required this.instanceIndex,
+    required this.keyRoot,
+    required this.keyScaleName,
+    required this.onEnsureLane,
+    this.isPrimary = true,
+  });
+  final SongSection section;
+  final ValueChanged<SaveEntry>? onEditInstrumentSave;
+  final ValueChanged<SaveEntry>? onShowInstrumentSave;
+  final SongLane lane;
+  final int instanceIndex;
+  final int? keyRoot;
+  final String? keyScaleName;
+  final VoidCallback onEnsureLane;
+
+  /// True for the section's first harmony lane. Lyric affordances and inline
+  /// save badges render only on the primary lane; extra harmony lanes are
+  /// pure chord layers.
+  final bool isPrimary;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final notifier = ref.read(songwriterProvider.notifier);
+    final saveState = ref.watch(saveSystemProvider);
+    final spelling = ref.watch(
+      settingsProvider.select((settings) => settings.noteSpelling),
+    );
+    final bars = section.lengthBars < 1 ? 1 : section.lengthBars;
+    final activeBar = ref.watch(
+      songwriterActivePositionProvider.select(
+        (p) =>
+            p != null &&
+                p.sectionId == section.id &&
+                p.instanceIndex == instanceIndex
+            ? p.localBar
+            : null,
+      ),
+    );
+    final (beatTicks, measureTicks) = ref.watch(
+      songwriterProvider.select(
+        (p) => (p.config.ticksPerBeat, p.config.measureTicks),
+      ),
+    );
+    bool isActiveCell(int startBar, int span) =>
+        activeBar != null &&
+        activeBar >= startBar &&
+        activeBar < startBar + span;
+    Key? activeKey(int startBar, int span) => isActiveCell(startBar, span)
+        ? Key('activeBarCell_${section.id}_${instanceIndex}_$startBar')
+        : null;
+    final blockByStart = <int, SongBlock>{};
+    final blockSpan = <int, SongBlock>{};
+    for (final b in lane.blocks) {
+      blockByStart[b.startBar] = b;
+      for (var i = b.startBar; i < b.endBar; i++) {
+        blockSpan[i] = b;
+      }
+    }
+    // Save-lane blocks are surfaced inline on the bar grid: as a badge over the
+    // chord that shares the bar, or as a standalone save cell on an empty bar.
+    // Each save lane renders on its anchor harmony lane's row (legacy
+    // anchor-less save lanes resolve to the primary lane).
+    final saveBySpan = <int, SongBlock>{};
+    for (final l in _anchoredSaveLanes()) {
+      for (final b in l.blocks) {
+        for (var i = b.startBar; i < b.endBar; i++) {
+          saveBySpan[i] = b;
+        }
+      }
+    }
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final perRow = constraints.maxWidth >= 360 ? 4 : 4;
+        final rows = <List<Widget>>[];
+        for (var start = 0; start < bars; start += perRow) {
+          final cells = <Widget>[];
+          final end = (start + perRow).clamp(0, bars);
+          var i = start;
+          while (i < end) {
+            final owner = blockSpan[i];
+            if (owner != null && owner.startBar == i) {
+              final span = owner.spanBars.clamp(1, end - i);
+              final save = saveBySpan[i];
+              cells.add(
+                _BarCell(
+                  key:
+                      activeKey(i, span) ??
+                      Key('writerHarmonyCell_${lane.id}_${instanceIndex}_$i'),
+                  flex: span,
+                  block: owner,
+                  // A lone segment is what the bar plays: show it.
+                  displayChordSymbol: owner.chordSegments.length == 1
+                      ? SplitBarChords.segmentLabel(
+                          owner.chordSegments.single,
+                          spelling,
+                        )
+                      : displayChordSymbol(
+                          owner.chordSymbol,
+                          owner.chordRootPc,
+                          owner.chordQuality,
+                          spelling,
+                        ),
+                  blockName: writerSaveEntryForBlock(saveState, owner)?.name,
+                  brokenReference:
+                      owner.saveId != null &&
+                      writerSaveEntryForBlock(saveState, owner) == null,
+                  semanticsLabel: _barCellSemanticsLabel(
+                    owner,
+                    writerSaveEntryForBlock(saveState, owner)?.name,
+                    i,
+                    spelling,
+                    beatTicks: beatTicks,
+                  ),
+                  onBrokenDelete: () => notifier.removeBlock(
+                    sectionId: section.id,
+                    laneId: lane.id,
+                    blockId: owner.id,
+                  ),
+                  saveBlock: save,
+                  saveName: save == null
+                      ? null
+                      : writerSaveEntryForBlock(saveState, save)?.name,
+                  saveIcon: save == null
+                      ? Icons.bookmark
+                      : _saveIcon(ref, save),
+                  instanceIndex: instanceIndex,
+                  isActive: isActiveCell(i, span),
+                  beatTicks: beatTicks,
+                  measureTicks: measureTicks,
+                  activeBarOffset: activeBar == null ? null : activeBar - i,
+                  onTap: () => _onTapBlock(context, ref, owner),
+                  onSaveTap: save == null
+                      ? null
+                      : () => _onTapSave(
+                          context,
+                          ref,
+                          save,
+                          onEditInstrumentSave: onEditInstrumentSave,
+                        ),
+                  onLongPress: () => _removeBlock(context, ref, owner),
+                ),
+              );
+              i += span;
+            } else if (owner != null) {
+              i++;
+            } else if (saveBySpan[i] != null) {
+              // Standalone save (placed on a bar with no chord). Render it as a
+              // save cell spanning its bars; tap removes it (with undo).
+              final save = saveBySpan[i]!;
+              if (save.startBar == i) {
+                final span = save.spanBars.clamp(1, end - i);
+                cells.add(
+                  _BarCell(
+                    key: Key('saveCell_${save.id}_$instanceIndex'),
+                    flex: span,
+                    block: null,
+                    saveBlock: save,
+                    saveName:
+                        writerSaveEntryForBlock(saveState, save)?.name ??
+                        _saveName(ref, save),
+                    brokenReference:
+                        save.saveId != null &&
+                        writerSaveEntryForBlock(saveState, save) == null,
+                    semanticsLabel: _barCellSemanticsLabel(
+                      save,
+                      writerSaveEntryForBlock(saveState, save)?.name,
+                      i,
+                      spelling,
+                    ),
+                    onBrokenDelete: () => _removeSave(context, ref, save),
+                    saveIcon: _saveIcon(ref, save),
+                    saveRoman: _saveRoman(ref, save),
+                    instanceIndex: instanceIndex,
+                    isActive: isActiveCell(i, span),
+                    onTap: () => _onTapSave(
+                      context,
+                      ref,
+                      save,
+                      onEditInstrumentSave: onEditInstrumentSave,
+                    ),
+                    onLongPress: () => _removeSave(context, ref, save),
+                  ),
+                );
+                i += span;
+              } else {
+                i++; // covered by a spanning save that started earlier
+              }
+            } else {
+              // Snapshot `i` — it is mutated by this while-loop, so a closure
+              // capturing it directly would read its post-loop value (`end`),
+              // landing every empty-cell tap on the start of the next row.
+              final bar = i;
+              cells.add(
+                _BarCell(
+                  key:
+                      activeKey(bar, 1) ??
+                      Key('writerHarmonyCell_${lane.id}_${instanceIndex}_$bar'),
+                  flex: 1,
+                  block: null,
+                  instanceIndex: instanceIndex,
+                  isActive: isActiveCell(bar, 1),
+                  semanticsLabel: 'Empty bar ${bar + 1}',
+                  onTap: () => _onTapEmpty(context, ref, bar),
+                ),
+              );
+              i++;
+            }
+          }
+          rows.add(cells);
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (var r = 0; r < rows.length; r++)
+              Padding(
+                padding: EdgeInsets.only(bottom: r == rows.length - 1 ? 0 : 8),
+                child: Stack(
+                  children: [
+                    SizedBox(
+                      height: StudioPalette.of(context).isStudio
+                          ? rows[r].whereType<_BarCell>().fold<double>(
+                                  44,
+                                  (height, cell) => cell._studioHeight > height
+                                      ? cell._studioHeight
+                                      : height,
+                                ) *
+                                MediaQuery.textScalerOf(context).scale(1)
+                          : null,
+                      child: Row(
+                        crossAxisAlignment: StudioPalette.of(context).isStudio
+                            ? CrossAxisAlignment.stretch
+                            : CrossAxisAlignment.center,
+                        children: rows[r],
+                      ),
+                    ),
+                    Positioned.fill(
+                      child: SongwriterRowPlayhead(
+                        sectionId: section.id,
+                        instanceIndex: instanceIndex,
+                        rowStartBar: r * perRow,
+                        barsInRow: (bars - r * perRow).clamp(1, perRow),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+
+  /// Save lanes whose voicings belong to this row's harmony lane. Anchor-less
+  /// save lanes follow the primary lane; stale explicit anchors stay in their
+  /// own unresolved row instead of falling back to primary.
+  List<SongLane> _anchoredSaveLanes() {
+    final out = <SongLane>[];
+    for (final l in section.lanes) {
+      if (l.kind != SongLaneKind.save) continue;
+      final anchor = saveAnchorLane(section, l);
+      if (l.anchorLaneId != null && anchor == null) continue;
+      final belongsHere = anchor == null ? isPrimary : anchor.id == lane.id;
+      if (belongsHere) out.add(l);
+    }
+    return out;
+  }
+
+  void _onTapEmpty(BuildContext context, WidgetRef ref, int bar) {
+    showBarActionSheet(
+      context: context,
+      title: 'Bar ${bar + 1}',
+      actions: [
+        BarAction(
+          key: const Key('barActionPlayFromHere'),
+          label: 'Play from here',
+          icon: Icons.play_arrow,
+          onTap: () => playFromSectionBar(ref, section, bar, instanceIndex),
+        ),
+        BarAction(
+          key: const Key('barActionAddChord'),
+          label: 'Add chord',
+          icon: Icons.add,
+          onTap: () => _addAt(context, ref, bar),
+        ),
+        if (ref.read(songwriterProvider).config.beatsPerBar >= 2)
+          BarAction(
+            key: const Key('barActionSplitBar'),
+            label: 'Split bar',
+            icon: Icons.view_week_outlined,
+            onTap: () => _splitEmptyBar(context, ref, bar),
+          ),
+      ],
+    );
+  }
+
+  Future<void> _addAt(BuildContext context, WidgetRef ref, int bar) async {
+    final block = await showHarmonyChordSheet(
+      context,
+      startBar: bar,
+      spanBars: 1,
+      keyRoot: keyRoot,
+      keyScaleName: keyScaleName,
+      instanceIndex: instanceIndex,
+      currentLyric: '',
+      showLyrics: isPrimary,
+      onPickFromLibrary: () => _pickFromLibrary(context, ref, bar),
+    );
+    if (block == null) return;
+    HapticFeedback.selectionClick();
+    final notifier = ref.read(songwriterProvider.notifier);
+    notifier.runHistoryGroup(() {
+      if (block.isSilent && lane.id.isEmpty) onEnsureLane();
+      final laneId = lane.id.isNotEmpty
+          ? lane.id
+          : ref
+                .read(songwriterProvider)
+                .sections
+                .where((s) => s.id == section.id)
+                .expand((s) => s.lanes)
+                .where((l) => l.kind == SongLaneKind.harmony)
+                .firstOrNull
+                ?.id;
+      if (block.isSilent) {
+        if (laneId == null || laneId.isEmpty) return;
+        notifier.addSilentBlock(
+          sectionId: section.id,
+          laneId: laneId,
+          startBar: bar,
+          spanBars: 1,
+          verseCount: section.repeat.clamp(1, 16),
+        );
+        final newBlockId = ref
+            .read(songwriterProvider)
+            .sections
+            .where((s) => s.id == section.id)
+            .expand((s) => s.lanes)
+            .where((l) => l.id == laneId)
+            .expand((l) => l.blocks)
+            .where((b) => b.startBar == bar)
+            .lastOrNull
+            ?.id;
+        if (isPrimary && block.lyrics.isNotEmpty && newBlockId != null) {
+          notifier.setBlockLyric(
+            sectionId: section.id,
+            laneId: laneId,
+            blockId: newBlockId,
+            verseIndex: instanceIndex,
+            text: block.lyrics.first,
+          );
+        }
+      } else {
+        final result = notifier.addHarmonyChord(
+          sectionId: section.id,
+          laneId: lane.id.isEmpty ? null : lane.id,
+          block: block,
+          saveName: block.chordSymbol,
+        );
+        if (!result.success) {
+          ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+            SnackBar(
+              content: Text(result.errorMessage ?? 'Could not add this chord.'),
+            ),
+          );
+          return;
+        }
+        if (isPrimary && block.lyrics.isNotEmpty) {
+          final placedLaneId = ref
+              .read(songwriterProvider)
+              .sections
+              .where((candidate) => candidate.id == section.id)
+              .expand((candidate) => candidate.lanes)
+              .where((candidate) => candidate.kind == SongLaneKind.harmony)
+              .firstWhere(
+                (candidate) => candidate.blocks.any(
+                  (candidateBlock) => candidateBlock.id == result.blockId,
+                ),
+              )
+              .id;
+          notifier.setBlockLyric(
+            sectionId: section.id,
+            laneId: placedLaneId,
+            blockId: result.blockId!,
+            verseIndex: instanceIndex,
+            text: block.lyrics.first,
+          );
+        }
+      }
+    });
+  }
+
+  /// Tap on a placed block → unified, non-destructive action sheet.
+  void _onTapBlock(BuildContext context, WidgetRef ref, SongBlock block) {
+    final notifier = ref.read(songwriterProvider.notifier);
+    final track = SongTrack(
+      project: ref.read(songwriterProvider),
+      section: section,
+      lane: lane,
+      defaultInstrument:
+          notifier.projectDefaultHarmonyInstrumentForSelectedProject,
+    );
+    final bars = (
+      from: block.startBar,
+      to: block.endBar.clamp(block.startBar + 1, section.lengthBars),
+    );
+    final entry = writerSaveEntryForBlock(ref.read(saveSystemProvider), block);
+    final isHarmony = !block.isSilent && hasHarmonyBlockContent(block);
+    final isRecognizedChord =
+        isHarmony && block.chordRootPc != null && block.chordQuality != null;
+    final harmonySave = entry?.snapshot;
+    final save = _anchoredSaveLanes()
+        .expand((l) => l.blocks)
+        .where((b) => b.startBar < block.endBar && block.startBar < b.endBar)
+        .firstOrNull;
+    final config = ref.read(songwriterProvider).config;
+    final spelling = ref.read(settingsProvider).noteSpelling;
+    final isSplit = block.chordSegments.length > 1;
+    final canSplit = notifier.canSplitHarmonyBlock(block);
+    final chordLinks = [
+      if (isSplit)
+        for (final segment in [
+          ...block.chordSegments,
+        ]..sort((a, b) => a.startTick.compareTo(b.startTick)))
+          BarChordLinks(
+            label: SplitBarChords.segmentLabel(segment, spelling),
+            detail: _segmentDetail(block, segment, config),
+            numeral: segment.romanNumeral,
+            links: [
+              BarAction(
+                key: Key('barActionChangeSegment_${segment.id}'),
+                label: 'Change',
+                semanticsLabel:
+                    'Change ${SplitBarChords.segmentLabel(segment, spelling)}',
+                icon: Icons.edit,
+                onTap: () => _editSegment(context, ref, block, segment),
+              ),
+              if (onShowInstrumentSave != null)
+                for (final (:instrument, :entry) in librarySavesForSegment(
+                  ref.read(saveSystemProvider),
+                  segment,
+                ))
+                  BarAction(
+                    key: Key(
+                      'barActionShowSegment_${segment.id}_${instrument.name}',
+                    ),
+                    label: instrument == HarmonyLaneInstrument.piano
+                        ? 'Piano'
+                        : 'Fretboard',
+                    icon: instrumentIcon(instrument),
+                    onTap: () => onShowInstrumentSave!(entry),
+                  ),
+            ],
+          ),
+    ];
+
+    showBarActionSheet(
+      context: context,
+      chords: chordLinks,
+      title: isSplit
+          ? 'Bar ${block.startBar + 1}'
+          : isHarmony
+          ? displayChordSymbol(
+                  block.chordSymbol,
+                  block.chordRootPc,
+                  block.chordQuality,
+                  spelling,
+                ) ??
+                'Chord'
+          : 'Bar',
+      actions: [
+        BarAction(
+          key: const Key('barActionPlayFromHere'),
+          label: 'Play from here',
+          icon: Icons.play_arrow,
+          onTap: () =>
+              playFromSectionBar(ref, section, block.startBar, instanceIndex),
+        ),
+        if (isHarmony || (!block.isSilent && block.chordSegments.isNotEmpty))
+          BarAction(
+            key: const Key('barActionPreviewChord'),
+            label:
+                _previewInstrument(ref, harmonySave) ==
+                    HarmonyLaneInstrument.piano
+                ? 'Preview on Piano'
+                : 'Preview on Fretboard',
+            icon: Icons.visibility_outlined,
+            onTap: () => _previewChord(context, ref, block),
+          ),
+        // Whole-bar chord actions would drop a split silently: a split bar
+        // changes its chords one by one and merges back explicitly.
+        if (isHarmony && !isSplit)
+          BarAction(
+            key: const Key('barActionChangeChord'),
+            label: 'Change chord',
+            icon: Icons.edit,
+            onTap: () => _editBlock(context, ref, block),
+          ),
+        if (canSplit)
+          BarAction(
+            key: const Key('barActionSplitBar'),
+            label: isSplit ? 'Change split' : 'Split bar',
+            icon: Icons.view_week_outlined,
+            onTap: () => _splitBar(context, ref, block),
+          ),
+        if (isRecognizedChord && !isSplit)
+          BarAction(
+            key: const Key('barActionVoicings'),
+            label: 'Voicings',
+            icon: Icons.library_music_outlined,
+            onTap: () => _openHarmonyTools(context, ref, block),
+          ),
+        BarAction(
+          key: const Key('barActionRhythm'),
+          label: 'Rhythm',
+          icon: Icons.swap_vert_rounded,
+          value: rhythmValue(track, bars: bars),
+          onTap: () => showRhythmSheet(context, track, bars: bars),
+        ),
+        if (isSplit)
+          BarAction(
+            key: const Key('barActionMergeBar'),
+            label: 'Merge bar',
+            icon: Icons.merge_type,
+            onTap: () => _mergeBar(context, ref, block),
+          ),
+        if (harmonySave is HarmonyChordSnapshot &&
+            onEditInstrumentSave != null &&
+            !isSplit)
+          BarAction(
+            key: const Key('barActionEditInstrument'),
+            label: harmonySave.harmonyInstrument == HarmonyLaneInstrument.piano
+                ? 'Edit in Piano'
+                : 'Edit in Fretboard',
+            icon: Icons.open_in_new,
+            onTap: () => onEditInstrumentSave!(entry!),
+          ),
+        if (isPrimary)
+          BarAction(
+            key: const Key('barActionLyrics'),
+            label: 'Lyrics — Verse ${instanceIndex + 1}',
+            icon: Icons.lyrics_outlined,
+            onTap: () => _editVerseLyric(context, ref, block),
+          ),
+        if (entry != null) ...[
+          BarAction(
+            key: const Key('barActionRenameBlock'),
+            label: 'Rename saved idea…',
+            icon: Icons.edit_outlined,
+            onTap: () => renameWriterBlockSave(context, ref, entry),
+          ),
+          if (harmonySave is HarmonyChordSnapshot && !isSplit)
+            BarAction(
+              key: const Key('barActionCreateStandaloneSave'),
+              label: 'Save a copy to Library…',
+              icon: Icons.copy_all_outlined,
+              onTap: () =>
+                  createStandaloneHarmonySaveFromBlock(context, ref, entry),
+            )
+          else if (lane.kind != SongLaneKind.harmony)
+            BarAction(
+              key: const Key('barActionMakeBlockUnique'),
+              label: 'Make unique…',
+              icon: Icons.copy_all_outlined,
+              onTap: () => makeWriterBlockUnique(
+                context,
+                ref,
+                section: section,
+                lane: lane,
+                block: block,
+                entry: entry,
+              ),
+            ),
+        ],
+        if (block.saveId != null && entry == null)
+          BarAction(
+            key: const Key('barActionBrokenReference'),
+            label: 'Saved idea missing…',
+            icon: Icons.link_off,
+            onTap: () => showBrokenReferenceSheet(
+              context,
+              onDelete: () => notifier.removeBlock(
+                sectionId: section.id,
+                laneId: lane.id,
+                blockId: block.id,
+              ),
+            ),
+          ),
+        if (save != null)
+          BarAction(
+            key: const Key('barActionRemoveSave'),
+            label: 'Delete voicing',
+            icon: Icons.delete_outline,
+            destructive: true,
+            onTap: () => _removeSave(context, ref, save),
+          ),
+        BarAction(
+          key: const Key('barActionRemove'),
+          label: isHarmony && !isSplit ? 'Delete chord' : 'Delete bar',
+          icon: Icons.delete_outline,
+          destructive: true,
+          onTap: () => _removeBlock(context, ref, block),
+        ),
+      ],
+    );
+  }
+
+  /// The instrument a bar's chord preview draws on: the Harmony lane's, then
+  /// the bar's own Harmony save's, then Fretboard.
+  HarmonyLaneInstrument _previewInstrument(
+    WidgetRef ref,
+    InstrumentSnapshot? harmonySave,
+  ) =>
+      ref
+          .read(songwriterProvider.notifier)
+          .harmonyInstrumentForLane(sectionId: section.id, laneId: lane.id) ??
+      (harmonySave is HarmonyChordSnapshot
+          ? harmonySave.harmonyInstrument
+          : HarmonyLaneInstrument.fretboard);
+
+  /// Shows the bar's chords on its lane's instrument, read-only: one chord
+  /// per sub-bar segment of an imported bar, else the bar's chord.
+  void _previewChord(BuildContext context, WidgetRef ref, SongBlock block) {
+    final saveState = ref.read(saveSystemProvider);
+    final spelling = ref.read(settingsProvider).noteSpelling;
+    final config = ref.read(songwriterProvider).config;
+    final fretboard = ref.read(fretboardProvider);
+    final instrument = _previewInstrument(
+      ref,
+      writerSaveEntryForBlock(saveState, block)?.snapshot,
+    );
+    final chords = block.chordSegments.isEmpty
+        ? [
+            previewChordForBlock(
+              block: block,
+              saveState: saveState,
+              instrument: instrument,
+              spelling: spelling,
+              onEdit: onEditInstrumentSave,
+            ),
+          ]
+        : [
+            for (final segment in block.chordSegments)
+              previewChordForSegment(
+                block: block,
+                segment: segment,
+                saveState: saveState,
+                instrument: instrument,
+                spelling: spelling,
+                config: config,
+                onShow: onShowInstrumentSave,
+              ),
+          ];
+
+    showChordPreview(
+      context: context,
+      instrument: instrument,
+      chords: chords,
+      spelling: spelling,
+      tuning: fretboard.currentTuning,
+      capo: fretboard.capo,
+      numFrets: fretboard.numFrets,
+    );
+  }
+
+  /// Opens the voicings / harmony / library sheet for a chord block (with an
+  /// "Edit chord & lyrics" escape hatch).
+  void _openHarmonyTools(BuildContext context, WidgetRef ref, SongBlock block) {
+    final cfg = ref.read(songwriterProvider).config;
+    final notifier = ref.read(songwriterProvider.notifier);
+    final harmonyInstrument = notifier.harmonyInstrumentForLane(
+      sectionId: section.id,
+      laneId: lane.id,
+    );
+    final voicings = harmonyInstrument == HarmonyLaneInstrument.fretboard
+        ? suggestVoicings(
+            chordRootPc: block.chordRootPc!,
+            quality: block.chordQuality!,
+          )
+        : const <VoicingSuggestion>[];
+    final thirdAbove = suggestThirdAbove(
+      chordRootPc: block.chordRootPc!,
+      chordQuality: block.chordQuality!,
+      chordTonePcs: _chordPcs(block),
+      keyRootPc: cfg.keyRoot,
+      keyScaleName: cfg.keyScaleName,
+    );
+    final compatibleThirdAbove =
+        harmonyInstrument == HarmonyLaneInstrument.piano ? thirdAbove : null;
+    final matches = matchLibrary(
+      harmonyBlock: block,
+      searchableSaves: notifier
+          .searchableSavesForLibraryMatch()
+          .where(
+            (save) =>
+                save.snapshot is! HarmonyChordSnapshot &&
+                save.snapshot.instrument == harmonyInstrument?.name,
+          )
+          .toList(),
+      keyRootPc: cfg.keyRoot,
+      keyScaleName: cfg.keyScaleName,
+    );
+
+    showHarmonyBlockSheet(
+      context,
+      block: block,
+      spelling: ref.read(settingsProvider).noteSpelling,
+      voicings: voicings,
+      thirdAbove: compatibleThirdAbove,
+      chordMatches: matches.chordMatches,
+      onAcceptVoicing: (v) => notifier.acceptVoicingSuggestion(
+        sectionId: section.id,
+        harmonyBlockId: block.id,
+        suggestion: v,
+      ),
+      onAcceptThirdAbove: (s) => notifier.acceptThirdAboveSuggestion(
+        sectionId: section.id,
+        harmonyBlockId: block.id,
+        suggestion: s,
+      ),
+      onAcceptLibrary: (saveId) => notifier.acceptLibraryMatch(
+        sectionId: section.id,
+        harmonyBlockId: block.id,
+        saveId: saveId,
+      ),
+      onEditChord: () => _editBlock(context, ref, block),
+      editChordLabel: isPrimary ? 'Edit chord & lyrics' : 'Edit chord',
+    );
+  }
+
+  List<int> _chordPcs(SongBlock block) {
+    final out = <int>[];
+    for (final name in block.chordNotes) {
+      final pc = noteToPC[name];
+      if (pc != null && !out.contains(pc)) out.add(pc);
+    }
+    return out;
+  }
+
+  /// Opens the project save browser (piano / fretboard / piano-roll voicings)
+  /// and drops the chosen save as a save-lane block at [bar] — no chord wheel.
+  void _pickFromLibrary(BuildContext context, WidgetRef ref, int bar) {
+    final selId = ref.read(saveSystemProvider).selectedProjectId;
+    if (selId == null) {
+      showGlassSnackbar(
+        context,
+        title: 'No project',
+        message: 'Select a project to browse its library.',
+        contentType: ContentType.warning,
+      );
+      return;
+    }
+    final harmonyInstrument = ref
+        .read(songwriterProvider.notifier)
+        .harmonyInstrumentForLane(
+          sectionId: section.id,
+          laneId: lane.id.isEmpty ? null : lane.id,
+        );
+    if (harmonyInstrument == null) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(content: Text('Choose an instrument for this track.')),
+      );
+      return;
+    }
+    _showCompatibleHarmonySaves(
+      context: context,
+      ref: ref,
+      title: 'Saved chords',
+      instrument: harmonyInstrument,
+      onPick: (entry) {
+        HapticFeedback.selectionClick();
+        final inserted = ref
+            .read(songwriterProvider.notifier)
+            .insertWriterBlockFromSave(
+              saveId: entry.id,
+              sectionId: section.id,
+              laneKind: SongLaneKind.harmony,
+              laneId: lane.id.isEmpty ? null : lane.id,
+              startBar: bar,
+            );
+        if (!inserted) {
+          ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+            const SnackBar(content: Text('Could not add this chord.')),
+          );
+        }
+      },
+    );
+  }
+
+  void _replaceChord(BuildContext context, WidgetRef ref, SongBlock block) {
+    final instrument = ref
+        .read(songwriterProvider.notifier)
+        .harmonyInstrumentForLane(sectionId: section.id, laneId: lane.id);
+    if (instrument == null) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(content: Text('Choose an instrument for this track.')),
+      );
+      return;
+    }
+    _showCompatibleHarmonySaves(
+      context: context,
+      ref: ref,
+      title: 'Replace chord',
+      instrument: instrument,
+      onPick: (entry) {
+        final replaced = ref
+            .read(songwriterProvider.notifier)
+            .replaceHarmonyBlockWithSave(
+              sectionId: section.id,
+              laneId: lane.id,
+              blockId: block.id,
+              saveId: entry.id,
+            );
+        if (!replaced) {
+          ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+            const SnackBar(
+              content: Text('Choose a chord saved for this instrument.'),
+            ),
+          );
+        }
+      },
+    );
+  }
+
+  void _showCompatibleHarmonySaves({
+    required BuildContext context,
+    required WidgetRef ref,
+    required String title,
+    required HarmonyLaneInstrument instrument,
+    required ValueChanged<SaveEntry> onPick,
+  }) {
+    final saveState = ref.read(saveSystemProvider);
+    final projectId = saveState.selectedProjectId;
+    if (projectId == null) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(
+          content: Text('Select a project to browse its Library.'),
+        ),
+      );
+      return;
+    }
+    final entries =
+        saveState.saves
+            .where(
+              (entry) =>
+                  entry.snapshot is HarmonyChordSnapshot &&
+                  hasHarmonyContent(
+                    (entry.snapshot as HarmonyChordSnapshot).writerBlock,
+                  ) &&
+                  isWriterEligibleHarmonySnapshot(
+                    entry.snapshot as HarmonyChordSnapshot,
+                  ) &&
+                  (entry.snapshot as HarmonyChordSnapshot).harmonyInstrument ==
+                      instrument &&
+                  resolveSaveInProject(saveState, projectId, entry.id) != null,
+            )
+            .toList()
+          ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    final spelling = ref.read(settingsProvider).noteSpelling;
+    showWidgetSheet(
+      context: context,
+      title: title,
+      child: Builder(
+        builder: (context) => Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (entries.isEmpty)
+              Padding(
+                padding: const EdgeInsets.all(20),
+                child: Text(
+                  'No ${instrument.name == 'piano' ? 'piano' : 'guitar'} chords saved yet.',
+                  style: TextStyle(
+                    color: StudioPalette.of(context).textSecondary,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+              )
+            else
+              for (final entry in entries)
+                ListTile(
+                  key: Key('harmonyLibrarySave_${entry.id}'),
+                  leading: Icon(
+                    instrument == HarmonyLaneInstrument.piano
+                        ? Icons.piano_outlined
+                        : Icons.grid_on_rounded,
+                    color: StudioPalette.of(context).violet,
+                  ),
+                  title: Text(entry.name),
+                  subtitle: Text(
+                    displayChordSymbol(
+                          (entry.snapshot as HarmonyChordSnapshot)
+                              .writerBlock
+                              .chordSymbol,
+                          (entry.snapshot as HarmonyChordSnapshot)
+                              .writerBlock
+                              .chordRootPc,
+                          (entry.snapshot as HarmonyChordSnapshot)
+                              .writerBlock
+                              .chordQuality,
+                          spelling,
+                        ) ??
+                        'Chord',
+                  ),
+                  onTap: () {
+                    Navigator.of(context).pop();
+                    onPick(entry);
+                  },
+                ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _editBlock(
+    BuildContext context,
+    WidgetRef ref,
+    SongBlock block,
+  ) async {
+    final currentLyric = instanceIndex < block.lyrics.length
+        ? block.lyrics[instanceIndex]
+        : '';
+    final next = await showHarmonyChordSheet(
+      context,
+      startBar: block.startBar,
+      spanBars: block.spanBars,
+      keyRoot: keyRoot,
+      keyScaleName: keyScaleName,
+      // No `existing`: the sheet offers From Library only without one, and
+      // reads nothing else of a bar that has a chord.
+      instanceIndex: instanceIndex,
+      currentLyric: currentLyric,
+      showLyrics: isPrimary,
+      onPickFromLibrary: () => _replaceChord(context, ref, block),
+    );
+    if (next == null) return;
+    HapticFeedback.selectionClick();
+    final notifier = ref.read(songwriterProvider.notifier);
+    final updated = notifier.updateHarmonyBlock(
+      sectionId: section.id,
+      laneId: lane.id,
+      blockId: block.id,
+      content: next,
+      lyricVerseIndex: isPrimary ? instanceIndex : null,
+    );
+    if (!updated && context.mounted) {
+      showGlassSnackbar(
+        context,
+        title: 'Chord not updated',
+        message: notifier.lastHarmonyMutationError ?? 'Could not update this chord. Change the Fretboard tuning, capo, or fret range and try again.',
+        contentType: ContentType.warning,
+      );
+    }
+  }
+
+  /// Offers the beat groupings of the time signature for [block] and splits
+  /// every bar of it the same way (or regroups a block already split). A
+  /// fresh split then asks for the chord of each part after the first.
+  void _splitBar(BuildContext context, WidgetRef ref, SongBlock block) {
+    final config = ref.read(songwriterProvider).config;
+    final regroup = block.chordSegments.length > 1;
+    final current = blockSplitPatternOf(
+      block,
+      beatTicks: config.ticksPerBeat,
+      measureTicks: config.measureTicks,
+    );
+    final bars = block.spanBars > 1
+        ? 'bars ${block.startBar + 1}–${block.endBar}'
+        : 'bar ${block.startBar + 1}';
+    showWidgetSheet(
+      context: context,
+      title: regroup ? 'Change split · $bars' : 'Split $bars',
+      child: Builder(
+        builder: (sheetContext) => SplitPatternPicker(
+          patterns: barSplitPatterns(config.beatsPerBar),
+          current: current,
+          explanation: [
+            if (block.spanBars > 1)
+              'Every bar of this chord is split the same way.',
+            regroup
+                ? 'Each new part keeps the chord that sounds where it starts.'
+                : 'Each part starts as the bar\'s chord; then you choose the '
+                      'others one by one. Close a chord sheet to keep the '
+                      'rest as they are.',
+          ].join(' '),
+          onPick: (beats) async {
+            Navigator.of(sheetContext).pop();
+            final notifier = ref.read(songwriterProvider.notifier);
+            final split = notifier.splitHarmonyBar(
+              sectionId: section.id,
+              laneId: lane.id,
+              blockId: block.id,
+              beats: beats,
+            );
+            if (!context.mounted) return;
+            if (!split) {
+              showGlassSnackbar(
+                context,
+                title: 'Bar not split',
+                message:
+                    notifier.lastHarmonyMutationError ??
+                    'Could not split this bar.',
+                contentType: ContentType.warning,
+              );
+              return;
+            }
+            HapticFeedback.selectionClick();
+            final revision = notifier.historyRevision;
+            showUndoSnack(
+              context,
+              regroup ? 'Split changed' : 'Bar split',
+              historyRevision: notifier.historyRevisionListenable,
+              expectedRevision: revision,
+              onUndo: () => notifier.undo(ifRevision: revision),
+            );
+            if (!regroup) {
+              await _promptParts(context, ref, lane.id, block.id, from: 1);
+            }
+          },
+        ),
+      ),
+    );
+  }
+
+  /// Splits an empty bar: the grouping first, then the chord of each part,
+  /// the first one required (closing its sheet leaves the bar empty).
+  void _splitEmptyBar(BuildContext context, WidgetRef ref, int bar) {
+    final config = ref.read(songwriterProvider).config;
+    showWidgetSheet(
+      context: context,
+      title: 'Split bar ${bar + 1}',
+      child: Builder(
+        builder: (sheetContext) => SplitPatternPicker(
+          patterns: barSplitPatterns(config.beatsPerBar),
+          current: null,
+          explanation:
+              'Next you choose the chord of each part, one by one. Close a '
+              'chord sheet after the first to repeat the chord before it.',
+          onPick: (beats) async {
+            Navigator.of(sheetContext).pop();
+            final first = await showHarmonyChordSheet(
+              context,
+              startBar: bar,
+              spanBars: 1,
+              keyRoot: keyRoot,
+              keyScaleName: keyScaleName,
+              showLyrics: false,
+              title: _partTitle(bar, 0, beats),
+            );
+            if (first == null || first.isSilent || !context.mounted) return;
+            final notifier = ref.read(songwriterProvider.notifier);
+            String? laneId;
+            String? blockId;
+            notifier.runHistoryGroup(() {
+              final added = notifier.addHarmonyChord(
+                sectionId: section.id,
+                laneId: lane.id.isEmpty ? null : lane.id,
+                block: first.copyWith(startBar: bar, spanBars: 1),
+              );
+              if (!added.success) return;
+              blockId = added.blockId;
+              laneId = ref
+                  .read(songwriterProvider)
+                  .sections
+                  .where((s) => s.id == section.id)
+                  .expand((s) => s.lanes)
+                  .where((l) => l.blocks.any((b) => b.id == added.blockId))
+                  .firstOrNull
+                  ?.id;
+              if (laneId == null) return;
+              notifier.splitHarmonyBar(
+                sectionId: section.id,
+                laneId: laneId!,
+                blockId: blockId!,
+                beats: beats,
+              );
+            });
+            if (!context.mounted) return;
+            if (blockId == null || laneId == null) {
+              showGlassSnackbar(
+                context,
+                title: 'Chord not added',
+                message:
+                    notifier.lastHarmonyMutationError ??
+                    'Could not add this chord.',
+                contentType: ContentType.warning,
+              );
+              return;
+            }
+            HapticFeedback.selectionClick();
+            await _promptParts(context, ref, laneId!, blockId!, from: 1);
+          },
+        ),
+      ),
+    );
+  }
+
+  /// `Bar 2 · beat 3 · part 2 of 3` for part [index] of a bar split into
+  /// [beats].
+  String _partTitle(int bar, int index, List<int> beats) {
+    final startBeat = beats.take(index).fold<int>(0, (sum, b) => sum + b) + 1;
+    return 'Bar ${bar + 1} · beat $startBeat · part ${index + 1} of '
+        '${beats.length}';
+  }
+
+  /// Asks for the chord of each part of a split block, in order, from part
+  /// [from]; closing a sheet keeps that part and the rest as they are.
+  Future<void> _promptParts(
+    BuildContext context,
+    WidgetRef ref,
+    String laneId,
+    String blockId, {
+    required int from,
+  }) async {
+    final notifier = ref.read(songwriterProvider.notifier);
+    for (var index = from; ; index++) {
+      if (!context.mounted) return;
+      final project = ref.read(songwriterProvider);
+      final block = project.sections
+          .where((s) => s.id == section.id)
+          .expand((s) => s.lanes)
+          .where((l) => l.id == laneId)
+          .expand((l) => l.blocks)
+          .where((b) => b.id == blockId)
+          .firstOrNull;
+      if (block == null) return;
+      final parts = [...block.chordSegments]
+        ..sort((a, b) => a.startTick.compareTo(b.startTick));
+      if (index >= parts.length) return;
+      final part = parts[index];
+      final config = project.config;
+      final bar = block.startBar + part.startTick ~/ config.measureTicks;
+      final next = await showHarmonyChordSheet(
+        context,
+        startBar: bar,
+        spanBars: 1,
+        keyRoot: keyRoot,
+        keyScaleName: keyScaleName,
+        existing: _segmentAsBlock(block, part),
+        showLyrics: false,
+        title:
+            'Bar ${bar + 1} · beat ${barBeatLabel(part.startTick, beatTicks: config.ticksPerBeat, measureTicks: config.measureTicks)}'
+            ' · part ${index + 1} of ${parts.length}',
+      );
+      if (next == null || !context.mounted) return;
+      final updated = notifier.updateHarmonySegment(
+        sectionId: section.id,
+        laneId: laneId,
+        blockId: blockId,
+        segmentId: part.id,
+        content: next,
+      );
+      if (!updated) {
+        showGlassSnackbar(
+          context,
+          title: 'Chord not updated',
+          message:
+              notifier.lastHarmonyMutationError ??
+              'Could not update this chord.',
+          contentType: ContentType.warning,
+        );
+        return;
+      }
+    }
+  }
+
+  SongBlock _segmentAsBlock(SongBlock block, ChordSegment segment) => SongBlock(
+    id: segment.id,
+    startBar: block.startBar,
+    spanBars: 1,
+    chordSymbol: segment.chordSymbol,
+    chordQuality: segment.chordQuality,
+    chordRootPc: segment.chordRootPc,
+    chordNotes: segment.chordNotes,
+    romanNumeral: segment.romanNumeral,
+  );
+
+  /// Changes the chord of one part of a bar split in the Writer.
+  Future<void> _editSegment(
+    BuildContext context,
+    WidgetRef ref,
+    SongBlock block,
+    ChordSegment segment,
+  ) async {
+    final next = await showHarmonyChordSheet(
+      context,
+      startBar: block.startBar,
+      spanBars: 1,
+      keyRoot: keyRoot,
+      keyScaleName: keyScaleName,
+      existing: _segmentAsBlock(block, segment),
+      showLyrics: false,
+      title: _segmentDetail(
+        block,
+        segment,
+        ref.read(songwriterProvider).config,
+      ),
+    );
+    if (next == null) return;
+    final notifier = ref.read(songwriterProvider.notifier);
+    final updated = notifier.updateHarmonySegment(
+      sectionId: section.id,
+      laneId: lane.id,
+      blockId: block.id,
+      segmentId: segment.id,
+      content: next,
+    );
+    if (!context.mounted) return;
+    if (!updated) {
+      showGlassSnackbar(
+        context,
+        title: 'Chord not updated',
+        message:
+            notifier.lastHarmonyMutationError ?? 'Could not update this chord.',
+        contentType: ContentType.warning,
+      );
+      return;
+    }
+    HapticFeedback.selectionClick();
+  }
+
+  /// Turns a bar split in the Writer back into one chord, with undo.
+  void _mergeBar(BuildContext context, WidgetRef ref, SongBlock block) {
+    final notifier = ref.read(songwriterProvider.notifier);
+    final merged = notifier.mergeHarmonyBar(
+      sectionId: section.id,
+      laneId: lane.id,
+      blockId: block.id,
+    );
+    if (!merged) {
+      showGlassSnackbar(
+        context,
+        title: 'Bar not merged',
+        message:
+            notifier.lastHarmonyMutationError ?? 'Could not merge this bar.',
+        contentType: ContentType.warning,
+      );
+      return;
+    }
+    final revision = notifier.historyRevision;
+    showUndoSnack(
+      context,
+      'Bar merged',
+      historyRevision: notifier.historyRevisionListenable,
+      expectedRevision: revision,
+      onUndo: () => notifier.undo(ifRevision: revision),
+    );
+  }
+
+  /// Edits the per-verse lyric of [block]. [laneId] defaults to this row's
+  /// harmony lane, but a save block lives in its own save lane, so callers pass
+  /// that lane's id explicitly.
+  void _editVerseLyric(
+    BuildContext context,
+    WidgetRef ref,
+    SongBlock block, {
+    String? laneId,
+  }) {
+    final targetLaneId = laneId ?? lane.id;
+    final current = instanceIndex < block.lyrics.length
+        ? block.lyrics[instanceIndex]
+        : '';
+    showStudioDialog<void>(
+      context: context,
+      builder: (context) => VerseLyricDialog(
+        verseNumber: instanceIndex + 1,
+        initialText: current,
+        onSave: (text) => ref
+            .read(songwriterProvider.notifier)
+            .setBlockLyric(
+              sectionId: section.id,
+              laneId: targetLaneId,
+              blockId: block.id,
+              verseIndex: instanceIndex,
+              text: text,
+            ),
+      ),
+    );
+  }
+
+  /// Resolves the save lane that owns [save], or empty id if none.
+  String _saveLaneId(SongBlock save) => section.lanes
+      .firstWhere(
+        (l) =>
+            l.kind == SongLaneKind.save && l.blocks.any((b) => b.id == save.id),
+        orElse: () => const SongLane(id: '', kind: SongLaneKind.save, order: 0),
+      )
+      .id;
+
+  void _removeBlock(BuildContext context, WidgetRef ref, SongBlock block) {
+    HapticFeedback.lightImpact();
+    ref
+        .read(songwriterProvider.notifier)
+        .removeBlock(sectionId: section.id, laneId: lane.id, blockId: block.id);
+    showTrackUndoSnack(context, ref, 'Bar deleted');
+  }
+
+  /// Display name for a save block, resolved from the save system; falls back
+  /// to 'Voicing' when the referenced entry is missing.
+  String _saveName(WidgetRef ref, SongBlock save) {
+    return writerSaveEntryForBlock(ref.read(saveSystemProvider), save)?.name ??
+        'Voicing';
+  }
+
+  SongLane? _saveLane(SongBlock save) => section.lanes
+      .where(
+        (candidate) =>
+            candidate.kind == SongLaneKind.save &&
+            candidate.blocks.any((block) => block.id == save.id),
+      )
+      .firstOrNull;
+
+  /// Instrument icon for a save block: that of the Piano or Fretboard tab, or
+  /// a bookmark when the referenced save can't be resolved.
+  IconData _saveIcon(WidgetRef ref, SongBlock save) {
+    final saveState = ref.read(saveSystemProvider);
+    final snapshot = resolveBlockSnapshot(
+      save,
+      saveState.saves,
+      projectId: saveState.selectedProjectId,
+      folders: saveState.folders,
+    );
+    if (snapshot == null) return Icons.bookmark;
+    return saveInstrumentIcon(snapshot.instrument);
+  }
+
+  /// Roman numeral for a save block: resolves the save's snapshot to a chord
+  /// (explicit pending chord or detected from its notes) and maps it to the
+  /// project key. Null when no chord resolves or it is non-diatonic.
+  String? _saveRoman(WidgetRef ref, SongBlock save) {
+    final saveState = ref.read(saveSystemProvider);
+    final snapshot = resolveBlockSnapshot(
+      save,
+      saveState.saves,
+      projectId: saveState.selectedProjectId,
+      folders: saveState.folders,
+    );
+    return saveBlockRomanNumeral(snapshot, keyRoot, keyScaleName);
+  }
+
+  void _onTapSave(
+    BuildContext context,
+    WidgetRef ref,
+    SongBlock save, {
+    ValueChanged<SaveEntry>? onEditInstrumentSave,
+  }) {
+    final entry = writerSaveEntryForBlock(ref.read(saveSystemProvider), save);
+    final saveLane = _saveLane(save);
+    // Replace-from-library is intentionally omitted for now: addLibraryBlockAt
+    // rejects a placement that overlaps the existing save, so a "replace" would
+    // silently no-op. It belongs with the upcoming forced-save flow. Tap stays
+    // non-destructive (menu); removal is an explicit item or a long-press.
+    showBarActionSheet(
+      context: context,
+      title: _saveName(ref, save),
+      actions: [
+        BarAction(
+          key: const Key('barActionLyrics'),
+          label: 'Lyrics — Verse ${instanceIndex + 1}',
+          icon: Icons.lyrics_outlined,
+          onTap: () =>
+              _editVerseLyric(context, ref, save, laneId: _saveLaneId(save)),
+        ),
+        if (entry != null &&
+            (entry.snapshot is FretboardSnapshot ||
+                entry.snapshot is PianoSnapshot) &&
+            onEditInstrumentSave != null)
+          BarAction(
+            key: const Key('barActionEditInstrument'),
+            label: entry.snapshot is PianoSnapshot
+                ? 'Edit in Piano'
+                : 'Edit in Fretboard',
+            icon: Icons.open_in_new,
+            onTap: () => onEditInstrumentSave(entry),
+          ),
+        if (entry != null)
+          BarAction(
+            key: const Key('barActionRenameBlock'),
+            label: 'Rename saved idea…',
+            icon: Icons.edit_outlined,
+            onTap: () => renameWriterBlockSave(context, ref, entry),
+          ),
+        if (entry != null && saveLane != null)
+          BarAction(
+            key: const Key('barActionMakeBlockUnique'),
+            label: 'Make unique…',
+            icon: Icons.copy_all_outlined,
+            onTap: () => makeWriterBlockUnique(
+              context,
+              ref,
+              section: section,
+              lane: saveLane,
+              block: save,
+              entry: entry,
+            ),
+          ),
+        if (save.saveId != null && entry == null)
+          BarAction(
+            key: const Key('barActionBrokenReference'),
+            label: 'Saved idea missing…',
+            icon: Icons.link_off,
+            onTap: () => showBrokenReferenceSheet(
+              context,
+              onDelete: () => _removeSave(context, ref, save),
+            ),
+          ),
+        BarAction(
+          key: const Key('barActionRemoveSave'),
+          label: 'Delete voicing',
+          icon: Icons.delete_outline,
+          destructive: true,
+          onTap: () => _removeSave(context, ref, save),
+        ),
+      ],
+    );
+  }
+
+  /// Deletes a voicing (its badge on a chord, or a cell of its own), with an
+  /// undo.
+  void _removeSave(BuildContext context, WidgetRef ref, SongBlock save) {
+    final notifier = ref.read(songwriterProvider.notifier);
+    final saveLaneId = _saveLaneId(save);
+    if (saveLaneId.isEmpty) return;
+    HapticFeedback.lightImpact();
+    notifier.removeBlock(
+      sectionId: section.id,
+      laneId: saveLaneId,
+      blockId: save.id,
+    );
+    showTrackUndoSnack(context, ref, 'Voicing deleted');
+  }
+}
+
+class _BarCell extends StatelessWidget {
+  const _BarCell({
+    super.key,
+    required this.flex,
+    required this.block,
+    this.displayChordSymbol,
+    required this.instanceIndex,
+    required this.onTap,
+    required this.semanticsLabel,
+    this.blockName,
+    this.brokenReference = false,
+    this.onBrokenDelete,
+    this.saveBlock,
+    this.saveName,
+    this.saveIcon = Icons.bookmark,
+    this.saveRoman,
+    this.onSaveTap,
+    this.onLongPress,
+    this.isActive = false,
+    this.beatTicks = 4,
+    this.measureTicks = 16,
+    this.activeBarOffset,
+  });
+  final int flex;
+  final SongBlock? block;
+  final String? displayChordSymbol;
+  final String? blockName;
+  final bool brokenReference;
+  final VoidCallback? onBrokenDelete;
+  final SongBlock? saveBlock;
+  final String? saveName;
+  final IconData saveIcon;
+  final String? saveRoman;
+  final int instanceIndex;
+  final VoidCallback onTap;
+  final String semanticsLabel;
+  final VoidCallback? onSaveTap;
+  final VoidCallback? onLongPress;
+  final bool isActive;
+
+  /// Ticks per beat and per bar, for a split bar's beat strip.
+  final int beatTicks;
+  final int measureTicks;
+
+  /// The playing bar within [block] while this cell is active, so a split bar
+  /// can light the chord that sounds.
+  final int? activeBarOffset;
+
+  bool get _isSaveOnly => block == null && saveBlock != null;
+
+  bool get _isSplit => (block?.chordSegments.length ?? 0) > 1;
+
+  /// The numeral a single-chord cell shows: a lone segment's, as it is what
+  /// the bar plays, else the block's.
+  String? get _singleNumeral {
+    final current = block;
+    if (current == null) return null;
+    return current.chordSegments.length == 1
+        ? current.chordSegments.single.romanNumeral
+        : current.romanNumeral;
+  }
+
+  /// A split bar lays its chords side by side in the usual height; when they
+  /// stack on a narrow cell, chords beyond the third need a row each.
+  int get _extraSegments {
+    final count = block?.chordSegments.length ?? 0;
+    return count > 3 ? count - 3 : 0;
+  }
+
+  /// Extra rows for a single chord's Roman numeral long enough to wrap onto a
+  /// second line. A split bar keeps each numeral on one line.
+  int get _wrappedNumeralRows {
+    final current = block;
+    if (current == null || _isSplit) return 0;
+    return (_singleNumeral?.length ?? 0) > 14 ? 1 : 0;
+  }
+
+  double get _studioHeight {
+    if (block == null && saveBlock == null) return 44;
+    final content = block ?? saveBlock!;
+    final hasLyrics =
+        instanceIndex < content.lyrics.length &&
+        content.lyrics[instanceIndex].isNotEmpty;
+    final hasSaveName =
+        block != null &&
+        blockName != null &&
+        blockName!.isNotEmpty &&
+        blockName != block!.chordSymbol;
+    return 64 +
+        (hasLyrics ? 16 : 0) +
+        (hasSaveName ? 14 : 0) +
+        _extraSegments * 15 +
+        _wrappedNumeralRows * 14;
+  }
+
+  double _cellHeight(BuildContext context) {
+    final palette = StudioPalette.of(context);
+    if (!palette.isStudio) {
+      return 64 + _extraSegments * 15 + _wrappedNumeralRows * 14;
+    }
+    return _studioHeight * MediaQuery.textScalerOf(context).scale(1);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      flex: flex,
+      child: Semantics(
+        button: true,
+        explicitChildNodes: true,
+        label: semanticsLabel,
+        hint: 'Open block actions',
+        child: GestureDetector(
+          onTap: onTap,
+          onLongPress: onLongPress,
+          behavior: HitTestBehavior.opaque,
+          child: Container(
+            height: _cellHeight(context),
+            margin: const EdgeInsets.symmetric(horizontal: 2),
+            decoration: StudioPalette.of(context).isStudio
+                ? BoxDecoration(
+                    color: isActive
+                        ? StudioPalette.of(context).violet
+                              .withValues(alpha: .20)
+                        : StudioPalette.of(context).surface,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                      color: isActive
+                          ? StudioPalette.of(context).violet
+                          : StudioPalette.of(context).glassBorder,
+                      width: isActive ? 2 : 1,
+                    ),
+                  )
+                : BoxDecoration(
+                    color: isActive
+                        ? StudioPalette.of(context).violet
+                              .withValues(alpha: 0.34)
+                        : (block != null
+                              ? StudioPalette.of(context).violet
+                                    .withValues(alpha: 0.18)
+                              : _isSaveOnly
+                              ? StudioPalette.of(context).sky
+                                    .withValues(alpha: 0.14)
+                              : Colors.transparent),
+                    border: Border(
+                      left: BorderSide(
+                        color: isActive
+                            ? StudioPalette.of(context).violet
+                            : _isSaveOnly
+                            ? StudioPalette.of(context).sky
+                                  .withValues(alpha: 0.5)
+                            : StudioPalette.of(context).textMuted
+                                  .withValues(alpha: 0.4),
+                        width: 1.5,
+                      ),
+                      right: BorderSide(
+                        color: isActive
+                            ? StudioPalette.of(context).violet
+                            : _isSaveOnly
+                            ? StudioPalette.of(context).sky
+                                  .withValues(alpha: 0.5)
+                            : StudioPalette.of(context).textMuted
+                                  .withValues(alpha: 0.4),
+                        width: 1.5,
+                      ),
+                    ),
+                  ),
+            child: Stack(
+              children: [
+                Positioned.fill(child: _content(context)),
+                // Badge marking a save that shares the bar with a chord. Its own
+                // tap target so it opens the save action menu directly, instead of
+                // the chord's menu.
+                if (block != null && saveBlock != null)
+                  Positioned(
+                    top: 2,
+                    right: 2,
+                    child: IconButton(
+                      key: Key('saveBadge_${saveBlock!.id}_$instanceIndex'),
+                      tooltip:
+                          'Open actions for ${saveName ?? 'attached voicing'}',
+                      constraints: const BoxConstraints.tightFor(
+                        width: 44,
+                        height: 44,
+                      ),
+                      padding: EdgeInsets.zero,
+                      onPressed: onSaveTap,
+                      icon: Icon(
+                        saveIcon,
+                        size: 16,
+                        color: StudioPalette.of(context).sky,
+                      ),
+                    ),
+                  ),
+                if (brokenReference && block != null)
+                  Positioned(
+                    top: 2,
+                    left: 2,
+                    child: writerBrokenReferenceAction(
+                      context,
+                      block: block!,
+                      onDelete: onBrokenDelete ?? onTap,
+                    ),
+                  ),
+                if (brokenReference && block == null && saveBlock != null)
+                  Positioned(
+                    top: 2,
+                    left: 2,
+                    child: writerBrokenReferenceAction(
+                      context,
+                      block: saveBlock!,
+                      onDelete: onBrokenDelete ?? onTap,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _content(BuildContext context) {
+    if (_isSplit && !block!.isSilent) {
+      final lyric = instanceIndex < block!.lyrics.length
+          ? block!.lyrics[instanceIndex]
+          : '';
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: SplitBarChords(
+              block: block!,
+              visibleBars: flex,
+              beatTicks: beatTicks,
+              measureTicks: measureTicks,
+              instanceIndex: instanceIndex,
+              activeBarOffset: isActive ? activeBarOffset : null,
+            ),
+          ),
+          if (lyric.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 0, 4, 5),
+              child: Text(
+                lyric,
+                textAlign: TextAlign.center,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: StudioPalette.of(context).textSecondary,
+                  fontSize: 12,
+                  height: 1.25,
+                ),
+              ),
+            ),
+        ],
+      );
+    }
+    if (_isSaveOnly) {
+      return Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Icon(saveIcon, size: 16, color: StudioPalette.of(context).sky),
+          const SizedBox(height: 2),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 2),
+            child: Text(
+              saveName ?? 'Voicing',
+              textAlign: TextAlign.center,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: StudioPalette.of(context).textPrimary,
+                fontSize: StudioPalette.of(context).isStudio ? 12 : 11,
+                fontWeight: FontWeight.w600,
+                height: 1.1,
+              ),
+            ),
+          ),
+          if ((saveRoman ?? '').isNotEmpty) ...[
+            const SizedBox(height: 2),
+            Text(
+              saveRoman!,
+              key: Key('saveRoman_${saveBlock!.id}_$instanceIndex'),
+              style: TextStyle(
+                color: StudioPalette.of(context).violet,
+                fontSize: StudioPalette.of(context).isStudio ? 12 : 11,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 0.5,
+              ),
+            ),
+          ],
+          if (instanceIndex < saveBlock!.lyrics.length &&
+              saveBlock!.lyrics[instanceIndex].isNotEmpty) ...[
+            const SizedBox(height: 2),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 2),
+              child: Text(
+                saveBlock!.lyrics[instanceIndex],
+                textAlign: TextAlign.center,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: StudioPalette.of(context).textSecondary,
+                  fontSize: StudioPalette.of(context).isStudio ? 12 : 11,
+                  height: 1.1,
+                ),
+              ),
+            ),
+          ],
+        ],
+      );
+    }
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        if (block == null)
+          Padding(
+            padding: EdgeInsets.only(top: 8),
+            child: Text(
+              StudioPalette.of(context).isStudio ? '+' : '\u00b7',
+              style: TextStyle(
+                color: StudioPalette.of(context).textMuted,
+                fontSize: 18,
+              ),
+            ),
+          )
+        else if (block!.isSilent)
+          Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                key: Key('silentCell_${block!.id}_$instanceIndex'),
+                width: 8,
+                height: 8,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: StudioPalette.of(context).textMuted,
+                ),
+              ),
+              if (blockName != null && blockName!.isNotEmpty) ...[
+                const SizedBox(height: 3),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 2),
+                  child: Text(
+                    blockName!,
+                    key: Key('writerBlockName_${block!.id}_$instanceIndex'),
+                    textAlign: TextAlign.center,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: StudioPalette.of(context).textSecondary,
+                      fontSize: StudioPalette.of(context).isStudio ? 12 : 9,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          )
+        else ...[
+          const Spacer(),
+          Text(
+            displayChordSymbol ?? block!.chordSymbol ?? '?',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: StudioPalette.of(context).textPrimary,
+              fontWeight: FontWeight.w700,
+              fontSize: 18,
+            ),
+          ),
+          if (blockName != null &&
+              blockName!.isNotEmpty &&
+              blockName != block!.chordSymbol) ...[
+            const SizedBox(height: 1),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 2),
+              child: Text(
+                blockName!,
+                key: Key('writerBlockName_${block!.id}_$instanceIndex'),
+                textAlign: TextAlign.center,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: StudioPalette.of(context).textSecondary,
+                  fontSize: StudioPalette.of(context).isStudio ? 12 : 9,
+                  height: 1.1,
+                ),
+              ),
+            ),
+          ],
+          if ((_singleNumeral ?? '').isNotEmpty) ...[
+            const SizedBox(height: 2),
+            Text(
+              _singleNumeral!,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: StudioPalette.of(context).violet,
+                fontSize: StudioPalette.of(context).isStudio ? 12 : 11,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 0.5,
+              ),
+            ),
+          ],
+        ],
+        if (block != null &&
+            instanceIndex < block!.lyrics.length &&
+            block!.lyrics[instanceIndex].isNotEmpty) ...[
+          const SizedBox(height: 4),
+          Text(
+            instanceIndex < block!.lyrics.length
+                ? block!.lyrics[instanceIndex]
+                : '',
+            textAlign: TextAlign.center,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: StudioPalette.of(context).textSecondary,
+              fontSize: 12,
+              height: 1.25,
+            ),
+          ),
+        ],
+        if (block != null) const Spacer(),
+      ],
+    );
+  }
+}
+
+/// Where a sub-bar chord starts and how long it lasts, for the bar sheet:
+/// `Beat 3 · 1 beat`, with the bar too when the block spans several.
+String _segmentDetail(
+  SongBlock block,
+  ChordSegment segment,
+  SongwriterConfig config,
+) {
+  final where = block.spanBars > 1
+      ? segmentPositionLabel(block, segment, config)
+      : 'beat ${barBeatLabel(segment.startTick, beatTicks: config.ticksPerBeat, measureTicks: config.measureTicks)}';
+  final length = beatCountLabel(
+    segment.spanTicks,
+    beatTicks: config.ticksPerBeat,
+  );
+  return '${where[0].toUpperCase()}${where.substring(1)} · $length';
+}
+
+String _barCellSemanticsLabel(
+  SongBlock block,
+  String? name,
+  int startBar,
+  NoteSpelling spelling, {
+  int beatTicks = 4,
+}) {
+  if (block.chordSegments.length > 1) {
+    final symbols = block.chordSegments
+        .map(
+          (segment) =>
+              '${SplitBarChords.segmentLabel(segment, spelling)} for '
+              '${beatCountLabel(segment.spanTicks, beatTicks: beatTicks)}',
+        )
+        .join(', ');
+    return '$symbols, bar ${startBar + 1}';
+  }
+  final label =
+      name ??
+      displayChordSymbol(
+        block.chordSymbol,
+        block.chordRootPc,
+        block.chordQuality,
+        spelling,
+      ) ??
+      (block.isSilent ? 'Silence' : 'Block');
+  final broken = block.saveId != null && name == null
+      ? ', broken save reference'
+      : '';
+  return '$label, bar ${startBar + 1}$broken';
+}

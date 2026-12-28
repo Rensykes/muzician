@@ -1,7 +1,15 @@
+/// The one place to open, create, import, rename, configure and delete
+/// projects. Every screen shows it.
 library;
+
+import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../features/_mockup_shell.dart' show showWidgetSheet;
+import '../features/songwriter/songwriter_import_flow.dart';
+import '../features/songwriter/writer_project_gate.dart';
 import '../models/harmony_lane_instrument.dart';
 import '../models/project_config.dart';
 import '../models/save_system.dart';
@@ -9,209 +17,342 @@ import '../models/songwriter.dart';
 import '../schema/rules/save_system_rules.dart';
 import '../store/save_system_store.dart';
 import '../store/settings_store.dart';
+import '../store/songwriter_sessions_store.dart';
 import '../store/songwriter_store.dart';
+import '../store/workspace_navigation_store.dart';
 import '../theme/studio_theme.dart';
+import 'action_sheet.dart';
 import 'core/muzician_dialog.dart';
-import '../utils/note_utils.dart';
+import 'core/update_project_key_dialog.dart' show projectKeyLabel;
 import 'project_config_sheet.dart';
 
-/// Bottom-sheet project picker.
-///
-/// Sections:
-///   - PROJECTS (with "+ New project" inline)
-///   - SPARE (Dump tile, or "Use Dump" if missing) — hidden when allowDump=false
-///   - EDIT CONFIG row when a project is currently active
-class ProjectPickerSheet extends ConsumerWidget {
+/// The projects, the open one first, with **New project** and **Import a song**
+/// above them and the Dump below, unless [allowDump] is false. A tap opens a
+/// project; what changes or deletes it is behind its `•••`.
+class ProjectPickerSheet extends ConsumerStatefulWidget {
   final bool allowDump;
   const ProjectPickerSheet({super.key, this.allowDump = true});
 
-  static Future<void> show(BuildContext context, {bool allowDump = true}) {
-    return showStudioModalBottomSheet<void>(
+  static Future<void> show(BuildContext context, {bool allowDump = true}) =>
+      showWidgetSheet(
+        context: context,
+        title: 'Projects',
+        child: ProjectPickerSheet(allowDump: allowDump),
+      );
+
+  @override
+  ConsumerState<ProjectPickerSheet> createState() => _ProjectPickerSheetState();
+}
+
+class _ProjectPickerSheetState extends ConsumerState<ProjectPickerSheet> {
+  bool _busy = false;
+
+  /// Runs one action at a time: a second tap while the first one is asking or
+  /// writing does nothing.
+  Future<void> _run(Future<void> Function() action) async {
+    if (_busy) return;
+    _busy = true;
+    try {
+      await action();
+    } finally {
+      _busy = false;
+    }
+  }
+
+  void _close() => Navigator.of(context).pop();
+
+  /// Opens the folder [folderId] returns, once the song on screen is safe.
+  Future<void> _open(String Function() folderId) async {
+    if (!await confirmLeavingSongWithoutProject(context, ref) || !mounted) {
+      return;
+    }
+    ref.read(saveSystemProvider.notifier).selectProject(folderId());
+    _close();
+  }
+
+  Future<void> _create() async {
+    final result = await showWriterProjectCreationFlow(context, ref);
+    if (mounted && result != null && result.succeeded) _close();
+  }
+
+  Future<void> _import() async {
+    final navigation = ref.read(workspaceNavigationProvider.notifier);
+    if (!await showWriterImportFlow(context, ref)) return;
+    navigation.open(AppWorkspace.writer);
+    // A Library can be open under this sheet: the Writer is behind both.
+    if (mounted) {
+      Navigator.of(context).popUntil((route) => route is! PopupRoute);
+    }
+  }
+
+  void _showActions(SaveFolder project, String details) => unawaited(
+    showActionSheet(
       context: context,
-      isScrollControlled: true,
-      builder: (_) => ProjectPickerSheet(allowDump: allowDump),
+      title: project.name,
+      subtitle: details,
+      groups: [
+        SheetActionGroup([
+          SheetAction(
+            key: const Key('projectSettings'),
+            label: 'Project settings…',
+            icon: Icons.tune_rounded,
+            onTap: () =>
+                unawaited(ProjectConfigSheet.show(context, project.id)),
+          ),
+          SheetAction(
+            key: const Key('projectRename'),
+            label: 'Rename…',
+            icon: Icons.edit_outlined,
+            onTap: () => unawaited(_rename(project)),
+          ),
+        ]),
+        SheetActionGroup([
+          SheetAction(
+            key: const Key('projectDelete'),
+            label: 'Delete project…',
+            icon: Icons.delete_outline,
+            destructive: true,
+            onTap: () =>
+                unawaited(_confirmDeleteProject(context, ref, project)),
+          ),
+        ]),
+      ],
+    ),
+  );
+
+  Future<void> _rename(SaveFolder project) async {
+    final name = await showStudioDialog<String>(
+      context: context,
+      builder: (_) => _RenameProjectDialog(name: project.name),
     );
+    if (name == null || !mounted) return;
+    ref.read(saveSystemProvider.notifier).renameProject(project.id, name);
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
+    final palette = StudioPalette.of(context);
     final projects = ref.watch(projectsListProvider);
     final dump = ref.watch(dumpFolderProvider);
     final selectedId = ref.watch(
       saveSystemProvider.select((s) => s.selectedProjectId),
     );
-    final activeProjectFolder = selectedId == null
-        ? null
-        : ref
-              .read(saveSystemProvider)
-              .folders
-              .where(
-                (f) => f.id == selectedId && f.kind == SaveFolderKind.project,
-              )
-              .firstOrNull;
+    final spelling = ref.watch(
+      settingsProvider.select((settings) => settings.noteSpelling),
+    );
+    final open = projects.where((p) => p.id == selectedId).firstOrNull;
+    final others = [
+      for (final project in projects)
+        if (project.id != selectedId) project,
+    ];
 
-    return Container(
-      decoration: BoxDecoration(
-        color: StudioPalette.of(context).dialogBg,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-        border: Border(top: BorderSide(color: Color(0x33FFFFFF), width: 0.5)),
-      ),
-      child: Material(
-        // Ink of the ListTiles inside paints above the sheet's colour.
-        type: MaterialType.transparency,
-        child: SafeArea(
-          top: false,
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _DragHandle(),
-                const SizedBox(height: 8),
-                _SectionHeader(label: 'PROJECTS'),
-                const SizedBox(height: 8),
-                if (projects.isEmpty)
-                  Padding(
-                    padding: EdgeInsets.symmetric(vertical: 12),
-                    child: Text(
-                      'No projects yet.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color: StudioPalette.of(context).textMuted,
-                        fontSize: 12,
-                        fontStyle: FontStyle.italic,
+    Widget projectRow(SaveFolder project) {
+      final config = project.projectConfig ?? const ProjectConfig();
+      final key = projectKeyLabel(
+        config.keyRootPc,
+        config.keyScaleName,
+        spelling,
+      );
+      final details = [
+        ?key,
+        '${config.tempo}',
+        '${config.beatsPerBar}/${config.beatUnit}',
+      ].join(' · ');
+      return _FolderRow(
+        key: Key('projectRow_${project.id}'),
+        name: project.name,
+        details: details,
+        isOpen: project.id == selectedId,
+        onTap: () => project.id == selectedId
+            ? _close()
+            : unawaited(_run(() => _open(() => project.id))),
+        trailing: IconButton(
+          key: Key('projectActions_${project.id}'),
+          tooltip: 'Actions for ${project.name}',
+          icon: Icon(Icons.more_horiz, color: palette.textSecondary),
+          onPressed: () => _showActions(project, details),
+        ),
+      );
+    }
+
+    final divider = Divider(
+      height: 9,
+      thickness: 1,
+      color: palette.glassBorder,
+    );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton.icon(
+                key: const Key('projectPickerNew'),
+                onPressed: () => unawaited(_run(_create)),
+                icon: const Icon(Icons.add, size: 18),
+                label: const Text('New project'),
+              ),
+              OutlinedButton.icon(
+                key: const Key('projectPickerImport'),
+                onPressed: () => unawaited(_run(_import)),
+                icon: const Icon(Icons.file_upload_outlined, size: 18),
+                label: const Text('Import a song'),
+              ),
+            ],
+          ),
+        ),
+        divider,
+        if (projects.isEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+            child: Text(
+              'No projects yet.',
+              style: TextStyle(color: palette.textMuted, fontSize: 14),
+            ),
+          ),
+        if (open != null) ...[projectRow(open), if (others.isNotEmpty) divider],
+        for (final project in others) projectRow(project),
+        if (widget.allowDump) ...[
+          divider,
+          _FolderRow(
+            key: const Key('projectRow_dump'),
+            name: dump?.name ?? 'Dump',
+            details: 'Ideas outside any project',
+            isOpen: dump != null && dump.id == selectedId,
+            onTap: () => dump != null && dump.id == selectedId
+                ? _close()
+                : unawaited(
+                    _run(
+                      () => _open(
+                        ref.read(saveSystemProvider.notifier).ensureDumpFolder,
                       ),
                     ),
                   ),
-                for (final p in projects)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 6),
-                    child: _ProjectTile(
-                      folder: p,
-                      isActive: p.id == selectedId,
-                      onTap: () {
-                        ref
-                            .read(saveSystemProvider.notifier)
-                            .selectProject(p.id);
-                        Navigator.of(context).pop();
-                      },
-                      onDelete: () => _confirmDeleteProject(context, ref, p),
-                    ),
-                  ),
-                const SizedBox(height: 4),
-                _PrimaryAction(
-                  icon: Icons.add,
-                  label: 'New project',
-                  accent: StudioPalette.of(context).sky,
-                  onTap: () async {
-                    final name = await _promptName(
-                      context,
-                      title: 'New project',
-                    );
-                    if (name == null || name.isEmpty || !context.mounted) {
-                      return;
-                    }
-                    var instrument = ref
-                        .read(settingsProvider)
-                        .defaultNewProjectHarmonyInstrument;
-                    if (instrument == null) {
-                      instrument = await _promptHarmonyInstrument(context);
-                      if (instrument == null || !context.mounted) return;
-                      await ref
-                          .read(settingsProvider.notifier)
-                          .setDefaultNewProjectHarmonyInstrument(instrument);
-                    }
-                    final id = ref
-                        .read(saveSystemProvider.notifier)
-                        .createProject(
-                          name,
-                          ProjectConfig(defaultHarmonyInstrument: instrument),
-                        );
-                    if (id != null) {
-                      ref.read(saveSystemProvider.notifier).selectProject(id);
-                    }
-                    if (context.mounted) Navigator.of(context).pop();
-                  },
-                ),
-                if (activeProjectFolder != null) ...[
-                  const SizedBox(height: 6),
-                  _PrimaryAction(
-                    icon: Icons.tune,
-                    label: 'Edit project config',
-                    accent: StudioPalette.of(context).violet,
-                    onTap: () {
-                      Navigator.of(context).pop();
-                      ProjectConfigSheet.show(context, activeProjectFolder.id);
-                    },
-                  ),
-                ],
-                if (allowDump) ...[
-                  const SizedBox(height: 14),
-                  _SectionHeader(label: 'SPARE'),
-                  const SizedBox(height: 8),
-                  if (dump != null)
-                    _ProjectTile(
-                      folder: dump,
-                      isActive: dump.id == selectedId,
-                      onTap: () {
-                        ref
-                            .read(saveSystemProvider.notifier)
-                            .selectProject(dump.id);
-                        Navigator.of(context).pop();
-                      },
-                    )
-                  else
-                    _PrimaryAction(
-                      icon: Icons.archive_outlined,
-                      label: 'Use Dump',
-                      accent: StudioPalette.of(context).textSecondary,
-                      onTap: () {
-                        final id = ref
-                            .read(saveSystemProvider.notifier)
-                            .ensureDumpFolder();
-                        ref.read(saveSystemProvider.notifier).selectProject(id);
-                        Navigator.of(context).pop();
-                      },
-                    ),
-                ],
-              ],
-            ),
           ),
-        ),
-      ),
+        ],
+      ],
     );
   }
 }
 
-/// Runs the Writer-only project creation flow without changing the behavior of
-/// project creation from the other instrument screens.
+/// A project or the Dump. The open one is checked.
+class _FolderRow extends StatelessWidget {
+  const _FolderRow({
+    super.key,
+    required this.name,
+    required this.details,
+    required this.isOpen,
+    required this.onTap,
+    this.trailing,
+  });
+  final String name;
+  final String details;
+  final bool isOpen;
+  final VoidCallback onTap;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = StudioPalette.of(context);
+    return ListTile(
+      selected: isOpen,
+      contentPadding: const EdgeInsets.only(left: 16, right: 8),
+      minLeadingWidth: 24,
+      horizontalTitleGap: 12,
+      leading: SizedBox(
+        width: 24,
+        child: isOpen ? Icon(Icons.check_rounded, color: palette.sky) : null,
+      ),
+      title: Text(
+        name,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          color: palette.textPrimary,
+          fontSize: 16,
+          fontWeight: isOpen ? FontWeight.w600 : FontWeight.w400,
+        ),
+      ),
+      subtitle: Text(
+        details,
+        style: TextStyle(color: palette.textSecondary, fontSize: 13),
+      ),
+      trailing: trailing,
+      onTap: onTap,
+    );
+  }
+}
+
+/// Creates a project from its name and first instrument, and opens it. The
+/// project left behind keeps its draft; a song without a project is offered
+/// the new one. Null when the user cancelled.
 Future<WriterProjectCreationResult?> showWriterProjectCreationFlow(
   BuildContext context,
   WidgetRef ref,
 ) async {
-  final details = await showStudioDialog<_WriterProjectDetails>(
-    context: context,
-    builder: (_) => const _WriterProjectDetailsDialog(),
-  );
-  if (details == null || !context.mounted) return null;
+  var keepsSong = false;
+  if (hasSongWithoutProject(ref)) {
+    final choice = await askAboutSongWithoutProject(
+      context,
+      consequence:
+          'Keep it in the new project, or start empty and lose the song.',
+      replaceLabel: 'Start empty',
+    );
+    if (choice == null || !context.mounted) return null;
+    keepsSong = choice == SongWithoutProjectChoice.keep;
+  }
 
-  return createWriterProjectWithPrompts(
+  final settings = ref.read(settingsProvider.notifier);
+  final defaultInstrument = ref
+      .read(settingsProvider)
+      .defaultNewProjectHarmonyInstrument;
+  ({String name, HarmonyLaneInstrument instrument})? details;
+  await showWidgetSheet(
+    context: context,
+    title: 'New project',
+    child: _NewProjectForm(
+      instrument: defaultInstrument,
+      keepsSong: keepsSong,
+      onCreate: (name, instrument) =>
+          details = (name: name, instrument: instrument),
+    ),
+  );
+  final chosen = details;
+  if (chosen == null || !context.mounted) return null;
+
+  final song = keepsSong
+      ? ref.read(songwriterProvider.notifier).materializeCurrentContent()
+      : null;
+  final result = await createWriterProjectWithPrompts(
     context,
     ref,
-    name: details.name,
-    defaultHarmonyInstrument: details.instrument,
+    name: chosen.name,
+    defaultHarmonyInstrument: chosen.instrument,
+    projectConfig: song == null
+        ? null
+        : projectConfigForSong(song, chosen.instrument),
+    initialSession: song,
+    requireSelectedProject: false,
   );
+  if (result.succeeded && defaultInstrument == null) {
+    // The first project's instrument is the one proposed for the next.
+    await settings.setDefaultNewProjectHarmonyInstrument(chosen.instrument);
+  }
+  return result;
 }
 
-/// Creates a Writer project, asking what to do with the outgoing session when
-/// it differs from its bound Save and showing a dialog when creation fails.
+/// Creates a project and opens it, showing a dialog when that fails. The
+/// project that was open keeps its draft.
 ///
 /// [projectConfig], [initialSession] and [initialLibrary] let a caller open the
 /// new project with its own tempo / metre / key, Writer content and saves, as
-/// an import does; an import also passes [requireSelectedProject] false, since
-/// it does not need a project to start from.
-Future<WriterProjectCreationResult?> createWriterProjectWithPrompts(
+/// an import does; with [requireSelectedProject] false it needs no project to
+/// start from.
+Future<WriterProjectCreationResult> createWriterProjectWithPrompts(
   BuildContext context,
   WidgetRef ref, {
   required String name,
@@ -221,44 +362,23 @@ Future<WriterProjectCreationResult?> createWriterProjectWithPrompts(
   WriterProjectLibrarySeed? initialLibrary,
   bool requireSelectedProject = true,
 }) async {
-  final notifier = ref.read(songwriterProvider.notifier);
-  var result = await notifier.createSaveProject(
-    name: name,
-    defaultHarmonyInstrument: defaultHarmonyInstrument,
-    disposition: null,
-    projectConfig: projectConfig,
-    initialSession: initialSession,
-    initialLibrary: initialLibrary,
-    requireSelectedProject: requireSelectedProject,
-  );
-  if (!context.mounted) return result;
-  if (result.status == WriterProjectCreationStatus.dispositionRequired) {
-    final disposition =
-        await showStudioDialog<WriterProjectCreationDisposition>(
-          context: context,
-          builder: (_) => const _WriterProjectDispositionDialog(),
-        );
-    if (!context.mounted) return result;
-    result = await notifier.createSaveProject(
-      name: name,
-      defaultHarmonyInstrument: defaultHarmonyInstrument,
-      disposition: disposition ?? WriterProjectCreationDisposition.cancel,
-      projectConfig: projectConfig,
-      initialSession: initialSession,
-      initialLibrary: initialLibrary,
-      requireSelectedProject: requireSelectedProject,
-    );
-  }
-  if (!context.mounted ||
-      result.succeeded ||
-      result.status == WriterProjectCreationStatus.cancelled) {
-    return result;
-  }
+  final result = await ref
+      .read(songwriterProvider.notifier)
+      .createSaveProject(
+        name: name,
+        defaultHarmonyInstrument: defaultHarmonyInstrument,
+        disposition: WriterProjectCreationDisposition.keep,
+        projectConfig: projectConfig,
+        initialSession: initialSession,
+        initialLibrary: initialLibrary,
+        requireSelectedProject: requireSelectedProject,
+      );
+  if (!context.mounted || result.succeeded) return result;
 
   await showStudioDialog<void>(
     context: context,
     builder: (dialogContext) => MuzicianDialog(
-      title: 'Could not create Writer project',
+      title: 'Could not create the project',
       content: Text(_writerProjectCreationError(result.status)),
       actions: [
         MuzicianDialogButton(
@@ -281,442 +401,247 @@ String _writerProjectCreationError(
     'Choose what to do with the current Writer session.',
   WriterProjectCreationStatus.invalidName =>
     'Enter a project name with 1 to 60 characters.',
-  WriterProjectCreationStatus.noSelectedProject =>
-    'Select a Save System project before creating a Writer project.',
+  WriterProjectCreationStatus.noSelectedProject => 'Open a project first.',
   WriterProjectCreationStatus.busy =>
     'Another project change is in progress. Try again.',
   WriterProjectCreationStatus.storageFailure =>
-    'The project could not be saved. Your current Writer project remains open.',
+    'The project could not be saved. Nothing else changed.',
   WriterProjectCreationStatus.recoveryRequired =>
     'Writer save recovery is required before another project can be created.',
 };
 
-class _WriterProjectDetails {
-  const _WriterProjectDetails({required this.name, required this.instrument});
+class _NewProjectForm extends StatefulWidget {
+  const _NewProjectForm({
+    required this.instrument,
+    required this.keepsSong,
+    required this.onCreate,
+  });
 
-  final String name;
-  final HarmonyLaneInstrument instrument;
-}
-
-class _WriterProjectDetailsDialog extends StatefulWidget {
-  const _WriterProjectDetailsDialog();
+  /// Chosen when the form opens; null makes the user choose.
+  final HarmonyLaneInstrument? instrument;
+  final bool keepsSong;
+  final void Function(String name, HarmonyLaneInstrument instrument) onCreate;
 
   @override
-  State<_WriterProjectDetailsDialog> createState() =>
-      _WriterProjectDetailsDialogState();
+  State<_NewProjectForm> createState() => _NewProjectFormState();
 }
 
-class _WriterProjectDetailsDialogState
-    extends State<_WriterProjectDetailsDialog> {
+class _NewProjectFormState extends State<_NewProjectForm> {
   final _formKey = GlobalKey<FormState>();
-  final _nameController = TextEditingController();
-  HarmonyLaneInstrument? _instrument;
+  final _name = TextEditingController();
+  late HarmonyLaneInstrument? _instrument = widget.instrument;
   bool _showInstrumentError = false;
 
   @override
   void dispose() {
-    _nameController.dispose();
+    _name.dispose();
     super.dispose();
   }
 
   void _submit() {
-    FocusScope.of(context).unfocus();
-    final validName = _formKey.currentState?.validate() ?? false;
-    if (_instrument == null) {
-      setState(() => _showInstrumentError = true);
-    }
-    if (!validName || _instrument == null) return;
-    Navigator.of(context).pop(
-      _WriterProjectDetails(
-        name: _nameController.text.trim(),
-        instrument: _instrument!,
-      ),
-    );
+    final validName = _formKey.currentState!.validate();
+    final instrument = _instrument;
+    if (instrument == null) setState(() => _showInstrumentError = true);
+    if (!validName || instrument == null) return;
+    widget.onCreate(_name.text.trim(), instrument);
+    Navigator.of(context).pop();
   }
 
   @override
   Widget build(BuildContext context) {
-    final maxHeight = MediaQuery.sizeOf(context).height * 0.68;
-    return MuzicianDialog(
-      title: 'New Writer project',
-      content: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: 360, maxHeight: maxHeight),
-        child: SingleChildScrollView(
-          child: Form(
-            key: _formKey,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+    final palette = StudioPalette.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+      child: Form(
+        key: _formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (widget.keepsSong)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Text(
+                  'The song on screen moves into this project.',
+                  style: TextStyle(color: palette.textSecondary, fontSize: 13),
+                ),
+              ),
+            TextFormField(
+              key: const Key('writerProjectNameField'),
+              controller: _name,
+              autofocus: true,
+              maxLength: 60,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(labelText: 'Name'),
+              validator: (value) => isValidFolderName(value ?? '')
+                  ? null
+                  : 'Enter a name with 1 to 60 characters.',
+              onFieldSubmitted: (_) => _submit(),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Chords on',
+              style: TextStyle(
+                color: palette.textPrimary,
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              'The chord track every new section starts with. '
+              'You can add the other one later.',
+              style: TextStyle(color: palette.textSecondary, fontSize: 13),
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
               children: [
-                TextFormField(
-                  key: const Key('writerProjectNameField'),
-                  controller: _nameController,
-                  autofocus: true,
-                  maxLength: 60,
-                  textCapitalization: TextCapitalization.sentences,
-                  style: TextStyle(
-                    color: StudioPalette.of(context).textPrimary,
+                for (final (instrument, icon, label) in const [
+                  (
+                    HarmonyLaneInstrument.fretboard,
+                    Icons.grid_on_rounded,
+                    'Guitar',
                   ),
-                  decoration: const InputDecoration(
-                    labelText: 'Project name',
-                    hintText: 'Name this project',
-                  ),
-                  validator: (value) => isValidFolderName(value ?? '')
-                      ? null
-                      : 'Enter a name with 1 to 60 characters.',
-                  onFieldSubmitted: (_) => _submit(),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Starting Harmony instrument',
-                  style: TextStyle(
-                    color: StudioPalette.of(context).textSecondary,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                RadioGroup<HarmonyLaneInstrument>(
-                  groupValue: _instrument,
-                  onChanged: (value) {
-                    if (value == null) return;
-                    setState(() {
-                      _instrument = value;
+                  (HarmonyLaneInstrument.piano, Icons.piano_outlined, 'Piano'),
+                ])
+                  _InstrumentButton(
+                    key: Key('writerProjectInstrument_${instrument.name}'),
+                    icon: icon,
+                    label: label,
+                    chosen: _instrument == instrument,
+                    onTap: () => setState(() {
+                      _instrument = instrument;
                       _showInstrumentError = false;
-                    });
-                  },
-                  child: Column(
-                    children: [
-                      for (final instrument in HarmonyLaneInstrument.values)
-                        RadioListTile<HarmonyLaneInstrument>(
-                          key: Key(
-                            'writerProjectInstrument_${instrument.name}',
-                          ),
-                          value: instrument,
-                          title: Text(
-                            instrument == HarmonyLaneInstrument.fretboard
-                                ? 'Fretboard'
-                                : 'Piano',
-                          ),
-                          secondary: Icon(
-                            instrument == HarmonyLaneInstrument.fretboard
-                                ? Icons.music_note
-                                : Icons.piano,
-                            color: StudioPalette.of(context).sky,
-                          ),
-                          contentPadding: EdgeInsets.zero,
-                          visualDensity: VisualDensity.standard,
-                        ),
-                    ],
-                  ),
-                ),
-                if (_showInstrumentError)
-                  Padding(
-                    padding: EdgeInsets.only(left: 12, top: 2),
-                    child: Text(
-                      'Choose Piano or Fretboard to continue.',
-                      style: TextStyle(
-                        color: StudioPalette.of(context).red,
-                        fontSize: 12,
-                      ),
-                    ),
+                    }),
                   ),
               ],
             ),
-          ),
+            if (_showInstrumentError)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(
+                  'Choose Guitar or Piano to continue.',
+                  style: TextStyle(color: palette.red, fontSize: 13),
+                ),
+              ),
+            const SizedBox(height: 16),
+            Align(
+              alignment: Alignment.centerRight,
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  TextButton(
+                    key: const Key('writerProjectDetailsCancel'),
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: const Text('Cancel'),
+                  ),
+                  FilledButton(
+                    key: const Key('writerProjectDetailsContinue'),
+                    onPressed: _submit,
+                    child: const Text('Create project'),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
-      actions: [
-        MuzicianDialogButton(
-          'Cancel',
-          buttonKey: const Key('writerProjectDetailsCancel'),
-          onPressed: () => Navigator.of(context).pop(),
-        ),
-        MuzicianDialogButton(
-          'Continue',
-          buttonKey: const Key('writerProjectDetailsContinue'),
-          emphasis: MuzicianDialogEmphasis.primary,
-          onPressed: _submit,
-        ),
-      ],
     );
   }
 }
 
-class _WriterProjectDispositionDialog extends StatelessWidget {
-  const _WriterProjectDispositionDialog();
+/// One of the instruments of a new project, filled when chosen.
+class _InstrumentButton extends StatelessWidget {
+  const _InstrumentButton({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.chosen,
+    required this.onTap,
+  });
+  final IconData icon;
+  final String label;
+  final bool chosen;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = StudioPalette.of(context);
+    return MergeSemantics(
+      child: Semantics(
+        inMutuallyExclusiveGroup: true,
+        checked: chosen,
+        child: OutlinedButton.icon(
+          style: chosen
+              ? OutlinedButton.styleFrom(
+                  foregroundColor: palette.sky,
+                  backgroundColor: palette.sky.withValues(alpha: 0.12),
+                  side: BorderSide(color: palette.sky),
+                )
+              : null,
+          onPressed: onTap,
+          icon: Icon(icon, size: 18),
+          label: Text(label),
+        ),
+      ),
+    );
+  }
+}
+
+class _RenameProjectDialog extends StatefulWidget {
+  const _RenameProjectDialog({required this.name});
+  final String name;
+
+  @override
+  State<_RenameProjectDialog> createState() => _RenameProjectDialogState();
+}
+
+class _RenameProjectDialogState extends State<_RenameProjectDialog> {
+  late final _name = TextEditingController(
+    text: widget.name,
+  )..selection = TextSelection(baseOffset: 0, extentOffset: widget.name.length);
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  void _rename() {
+    if (isValidFolderName(_name.text)) {
+      Navigator.pop(context, _name.text.trim());
+    }
+  }
 
   @override
   Widget build(BuildContext context) => MuzicianDialog(
-    title: 'Changes in this Writer session',
-    content: const Text(
-      'Choose what to do before opening the new project. Keep saves this '
-      'Writer session. Discard restores its active Writer Save, if available, '
-      'or clears the session. Cancel stays in the current project.',
+    title: 'Rename project',
+    content: TextField(
+      key: const Key('projectRenameField'),
+      controller: _name,
+      autofocus: true,
+      maxLength: 60,
+      textCapitalization: TextCapitalization.sentences,
+      decoration: const InputDecoration(labelText: 'Name'),
+      onChanged: (_) => setState(() {}),
+      onSubmitted: (_) => _rename(),
     ),
     actions: [
+      MuzicianDialogButton('Cancel', onPressed: () => Navigator.pop(context)),
       MuzicianDialogButton(
-        'Cancel',
-        buttonKey: const Key('writerProjectDispositionCancel'),
-        onPressed: () =>
-            Navigator.of(context).pop(WriterProjectCreationDisposition.cancel),
-      ),
-      MuzicianDialogButton(
-        'Discard',
-        buttonKey: const Key('writerProjectDispositionDiscard'),
-        emphasis: MuzicianDialogEmphasis.destructive,
-        onPressed: () =>
-            Navigator.of(context).pop(WriterProjectCreationDisposition.discard),
-      ),
-      MuzicianDialogButton(
-        'Keep',
-        buttonKey: const Key('writerProjectDispositionKeep'),
+        'Rename',
+        buttonKey: const Key('projectRenameConfirm'),
         emphasis: MuzicianDialogEmphasis.primary,
-        onPressed: () =>
-            Navigator.of(context).pop(WriterProjectCreationDisposition.keep),
+        onPressed: isValidFolderName(_name.text) ? _rename : null,
       ),
     ],
   );
 }
 
-Future<HarmonyLaneInstrument?> _promptHarmonyInstrument(
-  BuildContext context,
-) => showStudioModalBottomSheet<HarmonyLaneInstrument>(
-  context: context,
-  builder: (context) => SafeArea(
-    child: Padding(
-      padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const Text(
-            'Choose your first instrument',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'New sections in this project will start with this Harmony instrument.',
-            style: TextStyle(
-              color: StudioPalette.of(context).textMuted,
-              fontSize: 12,
-            ),
-          ),
-          const SizedBox(height: 14),
-          for (final instrument in HarmonyLaneInstrument.values)
-            ListTile(
-              leading: Icon(
-                instrument == HarmonyLaneInstrument.fretboard
-                    ? Icons.music_note
-                    : Icons.piano,
-                color: StudioPalette.of(context).sky,
-              ),
-              title: Text(
-                instrument == HarmonyLaneInstrument.fretboard
-                    ? 'Fretboard'
-                    : 'Piano',
-              ),
-              onTap: () => Navigator.of(context).pop(instrument),
-            ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancel'),
-          ),
-        ],
-      ),
-    ),
-  ),
-);
-
-class _DragHandle extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Container(
-        width: 36,
-        height: 4,
-        decoration: BoxDecoration(
-          color: StudioPalette.of(context).textMuted,
-          borderRadius: BorderRadius.circular(2),
-        ),
-      ),
-    );
-  }
-}
-
-class _SectionHeader extends StatelessWidget {
-  final String label;
-  const _SectionHeader({required this.label});
-  @override
-  Widget build(BuildContext context) {
-    return Text(
-      label,
-      style: TextStyle(
-        color: StudioPalette.of(context).textMuted,
-        fontSize: 10,
-        fontWeight: FontWeight.w700,
-        letterSpacing: 1.4,
-      ),
-    );
-  }
-}
-
-class _ProjectTile extends ConsumerWidget {
-  final SaveFolder folder;
-  final bool isActive;
-  final VoidCallback onTap;
-  final VoidCallback? onDelete;
-  const _ProjectTile({
-    required this.folder,
-    required this.isActive,
-    required this.onTap,
-    this.onDelete,
-  });
-
-  String? _subtitle(NoteSpelling spelling) {
-    final cfg = folder.projectConfig;
-    if (cfg == null) return null;
-    final parts = <String>[];
-    if (cfg.keyRootPc != null) {
-      parts.add(
-        '${formatRootChoiceLabel(chromaticNotes[cfg.keyRootPc!], spelling: spelling)} ${cfg.keyScaleName ?? ""}'
-            .trim(),
-      );
-    }
-    parts.add('${cfg.tempo} bpm');
-    parts.add('${cfg.beatsPerBar}/${cfg.beatUnit}');
-    return parts.join(' · ');
-  }
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final spelling = ref.watch(
-      settingsProvider.select((settings) => settings.noteSpelling),
-    );
-    final isDump = folder.kind == SaveFolderKind.dump;
-    final accent = isDump
-        ? StudioPalette.of(context).textSecondary
-        : StudioPalette.of(context).emerald;
-    final subtitle = _subtitle(spelling);
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-          decoration: BoxDecoration(
-            color: isActive
-                ? accent.withValues(alpha: 0.14)
-                : (StudioPalette.of(context).isStudio
-                      ? StudioPalette.of(context).glassBg
-                      : Colors.white.withValues(alpha: 0.04)),
-            border: Border.all(
-              color: isActive
-                  ? accent.withValues(alpha: 0.55)
-                  : (StudioPalette.of(context).isStudio
-                        ? StudioPalette.of(context).glassBg
-                        : Colors.white.withValues(alpha: 0.08)),
-              width: 0.6,
-            ),
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: 32,
-                height: 32,
-                decoration: BoxDecoration(
-                  color: accent.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Icon(
-                  isDump ? Icons.archive_outlined : Icons.music_note,
-                  color: accent,
-                  size: 16,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      folder.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: StudioPalette.of(context).textPrimary,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    if (subtitle != null)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 2),
-                        child: Text(
-                          subtitle,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: StudioPalette.of(context).textMuted,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              if (isActive)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: accent.withValues(alpha: 0.18),
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Text(
-                    'active',
-                    style: TextStyle(
-                      color: accent,
-                      fontSize: 9,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 0.6,
-                    ),
-                  ),
-                ),
-              if (!isDump && onDelete != null) ...[
-                const SizedBox(width: 6),
-                IconButton(
-                  iconSize: 18,
-                  visualDensity: VisualDensity.compact,
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(
-                    minWidth: 32,
-                    minHeight: 32,
-                  ),
-                  tooltip: 'Delete project',
-                  icon: Icon(
-                    Icons.delete_outline,
-                    color: StudioPalette.of(
-                      context,
-                    ).red.withValues(alpha: 0.85),
-                  ),
-                  onPressed: onDelete,
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
+/// Deletes [project] after counting what goes with it: no undo covers it.
 Future<void> _confirmDeleteProject(
   BuildContext context,
   WidgetRef ref,
@@ -724,113 +649,57 @@ Future<void> _confirmDeleteProject(
 ) async {
   final state = ref.read(saveSystemProvider);
   final saves = getSavesInSubtree(state.folders, state.saves, project.id);
-  final folderIds = getSubtreeFolderIds(state.folders, project.id);
-  final folderCount = folderIds.length - 1;
-  final body = saves.isEmpty
-      ? 'Delete "${project.name}"? It has no saves.'
-      : 'Delete "${project.name}"?\n\n'
-            'This will permanently remove '
-            '${saves.length} save${saves.length == 1 ? '' : 's'}'
-            '${folderCount > 0 ? ' and $folderCount subfolder${folderCount == 1 ? '' : 's'}' : ''}.\n\n'
-            'This cannot be undone.';
+  final versions = saves
+      .where((save) => save.snapshot is SongwriterProjectSnapshot)
+      .length;
+  final ideas = saves.length - versions;
+  final subtree = getSubtreeFolderIds(state.folders, project.id);
+  // The folders the Writer keeps for its sections are not the user's to lose.
+  final folders = state.folders
+      .where(
+        (folder) =>
+            folder.id != project.id &&
+            subtree.contains(folder.id) &&
+            folder.writerSectionId == null &&
+            folder.writerLaneKind == null,
+      )
+      .length;
+  final song = state.selectedProjectId == project.id
+      ? ref.read(songwriterProvider)
+      : ref.read(songwriterSessionsProvider)[project.id];
+  final sections = song?.sections.length ?? 0;
+  String count(int n, String one) => '$n $one${n == 1 ? '' : 's'}';
+  final losses = [
+    if (sections > 0) 'its Writer song (${count(sections, 'section')})',
+    if (versions > 0) count(versions, 'version'),
+    if (ideas > 0) count(ideas, 'saved idea'),
+    if (folders > 0) count(folders, 'folder'),
+  ];
+  final last = losses.isEmpty ? null : losses.removeLast();
   final confirmed = await showStudioDialog<bool>(
     context: context,
-    builder: (ctx) => MuzicianDialog(
-      title: 'Delete project?',
-      content: Text(body),
+    builder: (context) => MuzicianDialog(
+      title: 'Delete “${project.name}”?',
+      content: Text(
+        last == null
+            ? 'The project is empty. This cannot be undone.'
+            : 'This deletes ${[if (losses.isNotEmpty) losses.join(', '), last].join(' and ')}. '
+                  'It cannot be undone.',
+      ),
       actions: [
         MuzicianDialogButton(
           'Cancel',
-          onPressed: () => Navigator.pop(ctx, false),
+          onPressed: () => Navigator.pop(context, false),
         ),
         MuzicianDialogButton(
           'Delete',
+          buttonKey: const Key('projectDeleteConfirm'),
           emphasis: MuzicianDialogEmphasis.destructive,
-          onPressed: () => Navigator.pop(ctx, true),
+          onPressed: () => Navigator.pop(context, true),
         ),
       ],
     ),
   );
-  if (confirmed != true) return;
+  if (confirmed != true || !context.mounted) return;
   await ref.read(saveSystemProvider.notifier).deleteProject(project.id);
-}
-
-class _PrimaryAction extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final Color accent;
-  final VoidCallback onTap;
-  const _PrimaryAction({
-    required this.icon,
-    required this.label,
-    required this.accent,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          decoration: BoxDecoration(
-            color: accent.withValues(alpha: 0.10),
-            border: Border.all(
-              color: accent.withValues(alpha: 0.40),
-              width: 0.6,
-            ),
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Row(
-            children: [
-              Icon(icon, color: accent, size: 16),
-              const SizedBox(width: 10),
-              Text(
-                label,
-                style: TextStyle(
-                  color: accent,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-Future<String?> _promptName(
-  BuildContext context, {
-  required String title,
-}) async {
-  final ctrl = TextEditingController();
-  return showStudioDialog<String>(
-    context: context,
-    builder: (ctx) => MuzicianDialog(
-      title: title,
-      content: TextField(
-        controller: ctrl,
-        autofocus: true,
-        style: TextStyle(color: StudioPalette.of(context).textPrimary),
-        decoration: InputDecoration(
-          hintText: 'Project name…',
-          hintStyle: TextStyle(color: StudioPalette.of(context).textMuted),
-        ),
-        onSubmitted: (_) => Navigator.pop(ctx, ctrl.text.trim()),
-      ),
-      actions: [
-        MuzicianDialogButton('Cancel', onPressed: () => Navigator.pop(ctx)),
-        MuzicianDialogButton(
-          'OK',
-          emphasis: MuzicianDialogEmphasis.primary,
-          onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
-        ),
-      ],
-    ),
-  );
 }

@@ -552,6 +552,53 @@ void main() {
     expect(blockOf(container, blockId).chordSymbol, 'C');
   });
 
+  test('duplicating a Harmony lane keeps the parts of a split bar', () async {
+    final (:container, :writer, :sectionId, :laneId, :blockId) =
+        await makeBar();
+    writer.splitHarmonyBar(
+      sectionId: sectionId,
+      laneId: laneId,
+      blockId: blockId,
+      beats: const [2, 2],
+    );
+    writer.updateHarmonySegment(
+      sectionId: sectionId,
+      laneId: laneId,
+      blockId: blockId,
+      segmentId: blockOf(container, blockId).chordSegments[1].id,
+      content: chordContent('G', 7, ''),
+    );
+    final source = blockOf(container, blockId);
+
+    final copyId = await writer.duplicateHarmonyLane(
+      sectionId: sectionId,
+      laneId: laneId,
+    );
+
+    final copy = container
+        .read(songwriterProvider)
+        .sections
+        .single
+        .lanes
+        .singleWhere((lane) => lane.id == copyId)
+        .blocks
+        .single;
+    expect(copy.id, isNot(source.id));
+    expect(copy.saveId, source.saveId);
+    expect(
+      [
+        for (final part in copy.chordSegments)
+          (part.chordSymbol, part.startTick, part.spanTicks, part.authored),
+      ],
+      [('C', 0, 8, true), ('G', 8, 8, true)],
+    );
+    expect(
+      copy.chordSegments.map((part) => part.id),
+      everyElement(isNot(isIn(source.chordSegments.map((part) => part.id)))),
+    );
+    expect(blockOf(container, blockId).toJson(), source.toJson());
+  });
+
   test('a part that repeats the chord before it is held, not struck', () async {
     final (:container, :writer, :sectionId, :laneId, :blockId) =
         await makeBar();

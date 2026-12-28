@@ -175,15 +175,14 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(_byKey('instrumentInspectorToggle'));
       await tester.pumpAndSettle();
-      await tester.tap(save);
-      await tester.pumpAndSettle();
-      expect(find.textContaining('Save this idea'), findsOneWidget);
-      await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
       await tester.tap(writer);
       await tester.pumpAndSettle();
-      expect(find.text('Add C as harmony'), findsOneWidget);
-      expect(find.text('Add exact notes as Harmony'), findsOneWidget);
+      final handoff = _byKey('writerHandoffWhat_0');
+      expect(
+        find.descendant(of: handoff, matching: find.text('C')),
+        findsOneWidget,
+      );
+      expect(find.text('Exact notes'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -259,8 +258,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(writer);
       await tester.pumpAndSettle();
-      expect(find.text('Add exact notes as Harmony'), findsOneWidget);
-      expect(find.text('Detected harmony'), findsNothing);
+      expect(find.text('Exact notes'), findsOneWidget);
+      expect(_byKey('writerHandoffWhat_0'), findsNothing);
     },
   );
 

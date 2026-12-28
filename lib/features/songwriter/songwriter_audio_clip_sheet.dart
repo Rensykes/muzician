@@ -784,7 +784,7 @@ class _SegmentRow extends ConsumerWidget {
             ListTile(
               key: const ValueKey('segAddChord'),
               leading: Icon(
-                Icons.piano,
+                Icons.piano_outlined,
                 color: StudioPalette.of(context).textPrimary,
               ),
               title: Text(

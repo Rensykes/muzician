@@ -1,7 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:muzician/models/arrangement_content.dart';
+import 'package:muzician/models/guitar_sound.dart' show GuitarTone;
 import 'package:muzician/models/harmony_lane_instrument.dart';
 import 'package:muzician/models/songwriter.dart';
+import 'package:muzician/schema/rules/songwriter_play_along_rules.dart';
+import 'package:muzician/schema/rules/songwriter_playback_rules.dart';
 import 'package:muzician/schema/rules/songwriter_section_split_rules.dart';
 
 const _config = SongwriterConfig(
@@ -26,6 +29,32 @@ SongwriterProjectSnapshot _project({
   guitarStrumPatterns: strumPatterns,
   melodyPerformancesByPatternId: performances,
 );
+
+/// What starts in each bar of [project], in the order the bars are played.
+List<String> _bars(SongwriterProjectSnapshot project) {
+  final measure = project.config.measureTicks;
+  final bars = [
+    for (final section in project.sections)
+      for (var bar = 0; bar < section.lengthBars; bar++) <String>[],
+  ];
+  for (final event in flattenPlaybackEvents(
+    project,
+    const [],
+    projectDefaultHarmonyInstrument: HarmonyLaneInstrument.fretboard,
+  )) {
+    bars[event.tick ~/ measure].addAll([
+      for (final group in event.noteGroups)
+        '${event.tick % measure} hit ${group.midiNotes}',
+      for (final group in event.strokeGroups)
+        '${event.tick % measure} stroke '
+            '${[for (final note in group.notes) note.midiNote]}',
+      for (final group in event.drumGroups)
+        '${event.tick % measure} drums '
+            '${group.drumLanes.map((lane) => lane.name).toList()..sort()}',
+    ]);
+  }
+  return [for (final bar in bars) bar.join(', ')];
+}
 
 void main() {
   final measure = _config.measureTicks;
@@ -304,13 +333,15 @@ void main() {
       isNot(contains(2 * measure + 2)),
     );
 
-    // Strum events partition relative to the block that references them.
+    // The rhythm goes on from its second bar. It keeps its four bars: the
+    // stroke of the first one is now past the three bars that were moved.
     final movedStrum = project.guitarStrumPatterns.firstWhere(
       (p) =>
           p.id ==
           laneOf(moved, SongLaneKind.guitarStrum).blocks.single.patternId,
     );
-    expect(movedStrum.events.map((e) => e.tick), [0]);
+    expect(movedStrum.events.map((e) => e.tick), [0, 3 * measure]);
+    expect(movedStrum.lengthTicks, 4 * measure);
 
     // The audio block wholly inside the interval moved as-is.
     final movedAudio = laneOf(moved, SongLaneKind.audio).blocks.single;
@@ -581,6 +612,57 @@ void main() {
     );
   });
 
+  test('the moved bars stay on the tracks they were on', () {
+    SongLane notes(String id, int order, String label, int bars) => SongLane(
+      id: id,
+      kind: SongLaneKind.melody,
+      order: order,
+      label: label,
+      trackId: id,
+      blocks: [SongBlock(id: '$id-b', startBar: 0, spanBars: bars)],
+    );
+    final project = moveBarIntervalToNewSection(
+      _project(
+        section: SongSection(
+          id: 's1',
+          lengthBars: 8,
+          order: 0,
+          lanes: [
+            notes('vocals', 0, 'Vocals', 1),
+            notes('gtr1', 1, 'Gtr 1', 8),
+            notes('gtr2', 2, 'Gtr 2', 8),
+          ],
+        ),
+      ),
+      sectionId: 's1',
+      fromBar: 4,
+      toBarExclusive: 8,
+    )!;
+    // The vocals have nothing in those bars, and the guitars are still the
+    // second and the third track of the song.
+    expect(project.sections.last.lanes.map((l) => l.trackId), ['gtr1', 'gtr2']);
+    expect(
+      [
+        for (final option in playAlongFollowOptions(
+          project,
+          defaultInstrument: HarmonyLaneInstrument.fretboard,
+          preference: GuitarTone.clean,
+        ))
+          (option.label, option.trackId),
+      ],
+      [('Vocals', 'vocals'), ('Gtr 1', 'gtr1'), ('Gtr 2', 'gtr2')],
+    );
+    expect(
+      playAlongLane(
+        project.sections.last,
+        SongLaneKind.melody,
+        0,
+        trackId: 'vocals',
+      ),
+      isNull,
+    );
+  });
+
   test('refusals explain themselves and leave the project alone', () {
     final project = fullProject();
     String? problem(int from, int to) => barIntervalMoveProblem(
@@ -666,5 +748,250 @@ void main() {
       ),
       contains('repeats its pattern'),
     );
+  });
+
+  group('a pattern that repeats plays on after the cut', () {
+    GuitarStrumPattern strum(int lengthTicks, List<int> ticks) =>
+        GuitarStrumPattern(
+          id: 'strum',
+          name: 'Strum',
+          lengthTicks: lengthTicks,
+          events: [
+            for (final (index, tick) in ticks.indexed)
+              GuitarStrumEvent(
+                tick: tick,
+                direction: index.isEven
+                    ? GuitarStrumDirection.down
+                    : GuitarStrumDirection.up,
+              ),
+          ],
+        );
+
+    DrumPattern drums(int lengthTicks, List<int> kick, List<int> snare) =>
+        DrumPattern(
+          id: 'drums',
+          name: 'Drums',
+          lengthTicks: lengthTicks,
+          lanes: [
+            DrumLaneSequence(laneId: DrumLaneId.kick, activeTicks: kick),
+            DrumLaneSequence(laneId: DrumLaneId.snare, activeTicks: snare),
+          ],
+        );
+
+    SongwriterProjectSnapshot song({
+      required SongLane lane,
+      GuitarStrumPattern? strumPattern,
+      DrumPattern? drumPattern,
+    }) => _project(
+      section: SongSection(
+        id: 's',
+        lengthBars: 8,
+        order: 0,
+        lanes: [
+          const SongLane(
+            id: 'chords',
+            kind: SongLaneKind.harmony,
+            order: 0,
+            harmonyInstrument: HarmonyLaneInstrument.fretboard,
+            blocks: [
+              SongBlock(
+                id: 'c',
+                startBar: 0,
+                spanBars: 8,
+                chordRootPc: 0,
+                chordQuality: '',
+              ),
+            ],
+          ),
+          lane,
+        ],
+      ),
+      strumPatterns: [?strumPattern],
+      drumPatterns: [?drumPattern],
+    );
+
+    SongwriterProjectSnapshot rhythmSong(
+      GuitarStrumPattern pattern, {
+      bool? replacesHit = true,
+      int startBar = 0,
+      int spanBars = 8,
+    }) => song(
+      strumPattern: pattern,
+      lane: SongLane(
+        id: 'rhythm',
+        kind: SongLaneKind.guitarStrum,
+        order: 1,
+        anchorLaneId: 'chords',
+        rhythmReplacesHit: replacesHit,
+        blocks: [
+          SongBlock(
+            id: 'r',
+            startBar: startBar,
+            spanBars: spanBars,
+            patternId: 'strum',
+            saveId: 'strumSave',
+          ),
+        ],
+      ),
+    );
+
+    SongwriterProjectSnapshot drumSong(
+      DrumPattern pattern, {
+      int startBar = 0,
+      int spanBars = 8,
+    }) => song(
+      drumPattern: pattern,
+      lane: SongLane(
+        id: 'drumLane',
+        kind: SongLaneKind.drum,
+        order: 1,
+        blocks: [
+          SongBlock(
+            id: 'd',
+            startBar: startBar,
+            spanBars: spanBars,
+            patternId: 'drums',
+            saveId: 'drumSave',
+          ),
+        ],
+      ),
+    );
+
+    SongwriterProjectSnapshot move(
+      SongwriterProjectSnapshot project,
+      int fromBar,
+      int toBar,
+    ) {
+      var counter = 0;
+      return moveBarIntervalToNewSection(
+        project,
+        sectionId: 's',
+        fromBar: fromBar,
+        toBarExclusive: toBar,
+        idFactory: () => 'new${counter++}',
+      )!;
+    }
+
+    /// Every interval of the section: each bar must start what it started.
+    void expectSameBars(SongwriterProjectSnapshot project) {
+      final before = _bars(project);
+      for (var from = 0; from < 8; from++) {
+        for (var to = from + 1; to <= 8; to++) {
+          if (from == 0 && to == 8) continue;
+          expect(_bars(move(project, from, to)), [
+            ...before.sublist(0, from),
+            ...before.sublist(to),
+            ...before.sublist(from, to),
+          ], reason: 'bars ${from + 1}-$to');
+        }
+      }
+    }
+
+    final strums = {
+      'one bar': strum(measure, [0, 6, 8]),
+      'two bars, the second at rest': strum(2 * measure, [0, 4, 10]),
+      'four bars': strum(4 * measure, [0, 18, 36, 52, 60]),
+      // Three beats against bars of four.
+      'another meter': strum(12, [0, 4, 10]),
+    };
+    for (final MapEntry(key: name, value: pattern) in strums.entries) {
+      for (final replacesHit in [null, true]) {
+        test('rhythm of $name, replaces the hit: $replacesHit', () {
+          expectSameBars(rhythmSong(pattern, replacesHit: replacesHit));
+          expectSameBars(
+            rhythmSong(
+              pattern,
+              replacesHit: replacesHit,
+              startBar: 1,
+              spanBars: 6,
+            ),
+          );
+        });
+      }
+    }
+
+    final loops = {
+      'one bar': drums(measure, [0, 8], [4, 12]),
+      'two bars': drums(2 * measure, [0, 10, 16], [4, 28]),
+      'four bars': drums(4 * measure, [0, 20, 40], [4, 36, 63]),
+      'eight bars': drums(8 * measure, [0, 34, 96], [48, 127]),
+      'another meter': drums(12, [0, 6], [9]),
+    };
+    for (final MapEntry(key: name, value: pattern) in loops.entries) {
+      test('drums of $name', () {
+        expectSameBars(drumSong(pattern));
+        expectSameBars(drumSong(pattern, startBar: 1, spanBars: 6));
+      });
+    }
+
+    List<(int, int, String?, String?)> blocksOf(
+      SongwriterProjectSnapshot project,
+      int section,
+      SongLaneKind kind,
+    ) => [
+      for (final block
+          in project.sections[section].lanes
+              .firstWhere((lane) => lane.kind == kind)
+              .blocks)
+        (block.startBar, block.spanBars, block.patternId, block.saveId),
+    ];
+
+    test('a one-bar pattern stays one, with its save', () {
+      final rhythm = move(rhythmSong(strums['one bar']!), 2, 4);
+      expect(rhythm.guitarStrumPatterns, hasLength(1));
+      expect(blocksOf(rhythm, 0, SongLaneKind.guitarStrum), [
+        (0, 2, 'strum', 'strumSave'),
+        (2, 4, 'strum', 'strumSave'),
+      ]);
+      expect(blocksOf(rhythm, 1, SongLaneKind.guitarStrum), [
+        (0, 2, 'strum', 'strumSave'),
+      ]);
+
+      final drum = move(drumSong(loops['one bar']!), 2, 4);
+      expect(drum.drumPatterns, hasLength(1));
+      expect(blocksOf(drum, 0, SongLaneKind.drum), [
+        (0, 2, 'drums', 'drumSave'),
+        (2, 4, 'drums', 'drumSave'),
+      ]);
+      expect(blocksOf(drum, 1, SongLaneKind.drum), [
+        (0, 2, 'drums', 'drumSave'),
+      ]);
+    });
+
+    test('a longer rhythm finishes its pass on a turned copy', () {
+      final moved = move(rhythmSong(strums['four bars']!), 1, 2);
+      final turned = {
+        for (final pattern in moved.guitarStrumPatterns)
+          pattern.id: (pattern.name, pattern.lengthTicks ~/ measure),
+      };
+      expect(turned.values, [
+        ('Strum', 4),
+        ('Strum from bar 2', 4),
+        ('Strum from bar 3', 4),
+      ]);
+      final source = blocksOf(moved, 0, SongLaneKind.guitarStrum);
+      expect(
+        [for (final block in source) (block.$1, block.$2, block.$4)],
+        [(0, 1, 'strumSave'), (1, 2, null), (3, 4, 'strumSave')],
+      );
+      expect(source.first.$3, 'strum');
+      expect(turned[source[1].$3]?.$1, 'Strum from bar 3');
+      expect(source.last.$3, 'strum');
+      final ids = [
+        for (final section in moved.sections)
+          for (final lane in section.lanes)
+            for (final block in lane.blocks) block.id,
+      ];
+      expect(ids.toSet(), hasLength(ids.length));
+    });
+
+    test('drums longer than their bars keep only what they play', () {
+      final moved = move(drumSong(loops['eight bars']!), 2, 5);
+      expect(
+        [for (final pattern in moved.drumPatterns) pattern.lengthTicks],
+        [8 * measure, 2 * measure, 3 * measure, 3 * measure],
+      );
+      expect(blocksOf(moved, 1, SongLaneKind.drum).single.$4, isNull);
+    });
   });
 }

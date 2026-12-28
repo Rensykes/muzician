@@ -115,6 +115,8 @@ void main() {
     );
 
     expect(delegate.bindCount, 1);
+    // The error can come back before the first player of the process exists.
+    await player.creatingCompleter.future;
     expect(platform.calls, ['create']);
     await player.dispose();
   });

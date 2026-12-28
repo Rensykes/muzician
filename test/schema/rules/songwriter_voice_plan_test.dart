@@ -46,14 +46,32 @@ void main() {
       SongwriterPlaybackEvent(
         tick: 0,
         noteGroups: [
-          (volume: 1, pan: 0, isGuitar: false, midiNotes: [64, 60]),
-          (volume: 1, pan: 0, isGuitar: true, midiNotes: [40, 47]),
+          (
+            volume: 1,
+            pan: 0,
+            isGuitar: false,
+            guitarTone: null,
+            midiNotes: [64, 60],
+          ),
+          (
+            volume: 1,
+            pan: 0,
+            isGuitar: true,
+            guitarTone: null,
+            midiNotes: [40, 47],
+          ),
         ],
       ),
       SongwriterPlaybackEvent(
         tick: 4,
         noteGroups: [
-          (volume: 0.5, pan: 1, isGuitar: false, midiNotes: [60, 64]),
+          (
+            volume: 0.5,
+            pan: 1,
+            isGuitar: false,
+            guitarTone: null,
+            midiNotes: [60, 64],
+          ),
         ],
       ),
     ];
@@ -208,6 +226,8 @@ void main() {
             (
               volume: 1,
               pan: 0,
+              isGuitar: true,
+              guitarTone: null,
               notes: [
                 for (var i = 0; i < midis.length; i++)
                   note(midis[i], onsetMs: i * 12),
@@ -247,7 +267,13 @@ void main() {
         durationOffsetMs: -80,
       );
       expect(
-        strokeStrings((volume: 1, pan: 0, notes: [note(40), clipped]), tick),
+        strokeStrings((
+          volume: 1,
+          pan: 0,
+          isGuitar: true,
+          guitarTone: null,
+          notes: [note(40), clipped],
+        ), tick),
         [
           (midi: 40, onsetMs: 0, durationMs: 200),
           (midi: 40, onsetMs: 12, durationMs: 120),
@@ -261,6 +287,28 @@ void main() {
         strokeEvent(1, [64, 59, 55, 52, 47, 40]),
       ];
       expect(plan(events).peakSequencedVoices, 2);
+    });
+
+    test('on Piano a stroke is one chord held for its own length', () {
+      final group = (
+        volume: 1.0,
+        pan: 0.0,
+        isGuitar: false,
+        guitarTone: null,
+        notes: [note(60, duration: 3), note(64, duration: 3)],
+      );
+      final voices = plan([
+        SongwriterPlaybackEvent(tick: 0, strokeGroups: [group]),
+      ], tone: GuitarTone.distorted).voices;
+      expect(strokeDuration(group, tick), const Duration(milliseconds: 300));
+      expect(voices.single.kind, PlaybackVoiceKind.sequencedChord);
+      expect(
+        voices.single,
+        PlaybackVoiceSpec.sequencedChord([
+          60,
+          64,
+        ], duration: strokeDuration(group, tick)),
+      );
     });
 
     test('a stroke is held until its latest string ends', () {

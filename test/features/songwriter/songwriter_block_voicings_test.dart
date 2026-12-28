@@ -52,7 +52,7 @@ void main() {
 
       // The voicings sheet, not the chord editor.
       expect(find.text('Voicings'), findsOneWidget);
-      expect(find.text('Harmony'), findsNWidgets(2));
+      expect(find.text('Thirds'), findsOneWidget);
       expect(find.text('Library'), findsOneWidget);
       // And the escape hatch to edit the chord.
       expect(find.byKey(const Key('editChordButton')), findsOneWidget);

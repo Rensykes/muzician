@@ -181,9 +181,11 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Appearance'), findsOneWidget);
-    final settingsList = find
-        .ancestor(of: find.text('Appearance'), matching: find.byType(ListView))
-        .first;
+    // Not found from a heading: those leave the tree once scrolled away.
+    final settingsList = find.descendant(
+      of: find.byKey(const ValueKey('settings_screen')),
+      matching: find.byType(ListView),
+    );
     expect(
       find.descendant(
         of: settingsList,
@@ -197,8 +199,9 @@ void main() {
       findsNothing,
     );
     for (final label in [
+      'Default chord instrument for new projects',
+      'Default guitar sound',
       'Data Recovery',
-      'Default Harmony instrument for new projects',
     ]) {
       await tester.scrollUntilVisible(
         find.text(label),
@@ -210,7 +213,15 @@ void main() {
       expect(find.text(label), findsOneWidget);
     }
     final switchFinder = find.byKey(const ValueKey('settings_note_spelling'));
+    await tester.scrollUntilVisible(
+      switchFinder,
+      -120,
+      scrollable: find
+          .descendant(of: settingsList, matching: find.byType(Scrollable))
+          .first,
+    );
     await tester.ensureVisible(switchFinder);
+    await tester.pumpAndSettle();
     expect(tester.widget<SwitchListTile>(switchFinder).value, isFalse);
     await tester.tap(switchFinder);
     await tester.pumpAndSettle();

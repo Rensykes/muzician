@@ -209,7 +209,11 @@ void main() {
       expect(lead.melodySound, MelodyLaneSound.distortedGuitar);
       expect(lead.volume, closeTo(100 / 127, 1e-9));
       expect(lead.pan, closeTo(-1, 1e-9));
-      expect(_lane(project, 0, 'Bass').melodySound, MelodyLaneSound.piano);
+      expect(lead.sourceProgram, 29);
+      final bass = _lane(project, 0, 'Bass');
+      expect(bass.melodySound, MelodyLaneSound.cleanGuitar);
+      expect(bass.sourceProgram, 33);
+      expect(_lane(project, 0, 'Drums').sourceProgram, isNull);
     });
 
     test('channel 10 hits map to the Writer drum lanes', () {
@@ -425,6 +429,11 @@ void main() {
         'Part 3',
       ]);
       expect(project.sections.map((s) => s.order), [0, 1, 2]);
+      expect(
+        {for (final section in project.sections) section.lanes.single.trackId},
+        hasLength(1),
+        reason: 'one track of the file, one track of the song',
+      );
 
       // One note per bar: counts per section and in total.
       final perSection = [
@@ -699,6 +708,17 @@ void main() {
       expect(soundFor(0), MelodyLaneSound.piano);
       expect(soundFor(56), MelodyLaneSound.piano);
     });
+
+    test('a channel that names no program keeps none', () {
+      final lane = importMidiFile(_midi([_noteSpan(0, 60, 480)]))
+          .project
+          .sections
+          .single
+          .lanes
+          .single;
+      expect(lane.melodySound, MelodyLaneSound.piano);
+      expect(lane.sourceProgram, isNull);
+    });
   });
 
   group('refusals', () {
@@ -784,11 +804,11 @@ void main() {
     );
     expect(result.report.losses, hasLength(2));
     expect(result.report.losses.first, contains('No chords were detected'));
-    expect(result.report.losses.first, contains('no Harmony lane'));
+    expect(result.report.losses.first, contains('no chord track'));
     expect(result.report.losses.last, contains('Velocity'));
     expect(
       result.report.headline,
-      '1 of the file\'s 1 note imported, in 1 lane, 1 bar over 1 section.',
+      '1 of the file\'s 1 note imported, in 1 track, 1 bar over 1 section.',
     );
   });
 

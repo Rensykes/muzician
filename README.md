@@ -32,17 +32,17 @@ Product direction and design guidance live in [PRODUCT.md](PRODUCT.md) and [DESI
 
 The navigation (a bottom bar in portrait, a left rail in landscape) is labeled **Fretboard**, **Piano**, **Roll**, **Writer**, and **Settings**. Save System is a shared project feature rather than a navigation destination.
 
-Fretboard and Piano keep the instrument visible while a bounded Notes / Voicings / Setup inspector scrolls independently. Compact Input/View menus replace full-width mode bars. A single selection **Actions** sheet holds note details, Save idea and Add to Writer across all inspector tabs. Voicings use a horizontal carousel with **From notes** suggestions filtered by selected pitch classes and the active scale, when set, plus independent **By chord** browsing; guitar results list the most common shapes first, and **Shapes** places moveable shapes for a chord type and slides them along the neck. See the [V2 implementation plan](docs/instrument-ux-v2/PLAN.md) and [verification evidence](docs/instrument-ux-v2/PROGRESS.md).
+Fretboard and Piano keep the instrument visible while a bounded Notes / Voicings / Setup inspector scrolls independently. A single selection **Actions** sheet holds note details, Save idea and Add to Writer across all inspector tabs. Voicings use a horizontal carousel with **From notes** suggestions filtered by selected pitch classes and the active scale, when set, plus independent **By chord** browsing; guitar results list the most common shapes first, and **Shapes** places moveable shapes for a chord type and slides them along the neck. See the [V2 implementation plan](docs/instrument-ux-v2/PLAN.md) and [verification evidence](docs/instrument-ux-v2/PROGRESS.md).
 
 | Feature | Description | Docs |
 |---|---|---|
-| **Fretboard** | Studio 24-fret guitar workspace with Full/Solo note labels, clean/distorted electric sound, down/up strum audition, a compact Notes / Voicings / Setup inspector with common-first voicings and slidable moveable shapes, tuning and capo, Save idea, and Chord-only Writer Harmony handoff | [docs/fretboard.md](docs/fretboard.md) |
-| **Piano** | Studio piano workspace with Full/Solo note labels, a compact Notes / Voicings / Setup inspector, 49 / 61 / 88-key ranges, Scale and Library shortcuts, Save idea, and recognized or exact-note Writer Harmony | [docs/piano.md](docs/piano.md) |
-| **Piano Roll** | Studio timeline editor (navigation label **Roll**) with all five tools, a Stack Builder / Selection inspector, Quick, snap, pitch-range, **Hum recorder** (mobile, web, desktop) and a per-roll playback sound | [docs/piano_roll.md](docs/piano_roll.md) |
-| **Writer** | Auto-saved drafts, named versions, project-scoped undo/redo, foldable sections, moves and merges, Harmony, Drums, Sample, Guitar Strum and Melody lanes. Split bars by beat, preview chord shapes and edit linked patterns. **Explore** draft phrases on Piano or Fretboard, audition harmony ideas and **Save copy** to an independent muted lane. | [docs/songwriter.md](docs/songwriter.md), [Writer guide](docs/writer_guide.md) |
-| **Import & practice** | Import `muzician-exchange` v1 with Harmony library shapes, Standard MIDI or Guitar Pro 3–8. Preview Guitar Pro tracks and tuning before creating a project; preserve string/fret positions when available. MIDI and Guitar Pro do not infer chords. Play along follows chords, melodies or drums with count-in, pause, variable tempo, loops and chord mute. Compact screens support portrait and landscape. | [Writer guide](docs/writer_guide.md) |
+| **Fretboard** | Studio 24-fret guitar workspace with Full/Solo note labels, clean/distorted electric sound, down/up strum audition, a compact Notes / Voicings / Setup inspector with common-first voicings and slidable moveable shapes, tuning and capo, Save idea, and **Add to Writer** for chord selections | [docs/fretboard.md](docs/fretboard.md) |
+| **Piano** | Studio piano workspace with Full/Solo note labels, a compact Notes / Voicings / Setup inspector, 49 / 61 / 88-key ranges, Scale and Library shortcuts, Save idea, and **Add to Writer** for recognized chords or exact notes | [docs/piano.md](docs/piano.md) |
+| **Piano Roll** | Studio timeline editor (navigation label **Roll**) with all five tools, a Stack Builder / Selection inspector, Quick, snap, pitch-range, **Hum recorder** (mobile, web, desktop), a per-roll playback sound and **Add to Writer** for the whole phrase | [docs/piano_roll.md](docs/piano_roll.md) |
+| **Writer** | Auto-saved drafts, named versions, project-scoped undo/redo, foldable sections, moves and merges. Tracks of Chords (with their rhythm and voicings), Notes, Drums and Audio run through the song, each with its sound; the **Mixer** sets one in a section or in the whole song. Split bars by beat, preview chord shapes and edit linked patterns. **Explore** draft phrases on Piano or Fretboard, audition harmony ideas and **Save copy** to an independent muted track. | [docs/songwriter.md](docs/songwriter.md), [Writer guide](docs/writer_guide.md) |
+| **Import & practice** | Import `muzician-exchange` v1 with its chord shapes, Standard MIDI or Guitar Pro 3–8. Preview Guitar Pro tracks and tuning before creating a project; preserve string/fret positions when available. MIDI and Guitar Pro do not infer chords. Play along follows a chord, notes or drums track with count-in, pause, variable tempo, loops and chord mute. Compact screens support portrait and landscape. | [Writer guide](docs/writer_guide.md) |
 | **Save System** | Project-scoped saves with Writer-managed section/category folders, composite Harmony chord snapshots, shared canonical content, protected linked work, and startup recovery for malformed or interrupted saved data | [docs/save_system.md](docs/save_system.md) |
-| **Settings** | Compact, divider-grouped device preferences for Mint or Lime appearance, Sharps/Flats spelling, project Harmony defaults, preview volume and scale warnings; preserved recovery backups remain available here; on web, Android, iOS, macOS and Windows, **Send feedback** opens the in-app feedback composer | [docs/save_system.md](docs/save_system.md), [docs/feedback.md](docs/feedback.md) |
+| **Settings** | Device preferences in five groups: Appearance (Lime or Mint, with the app icon to match on Android and iOS), Music (Sharps/Flats spelling, default chord instrument), Sound (preview volume, default guitar sound, metronome), Display (scale warnings) and Data & feedback; preserved recovery backups remain available here; on web, Android, iOS, macOS and Windows, **Send feedback** opens the in-app feedback composer | [docs/save_system.md](docs/save_system.md), [docs/feedback.md](docs/feedback.md) |
 | **Feedback** | Settings → **Send feedback** (web, Android, iOS, macOS and Windows), or shake an Android or iOS device: sends a message, an optional reply email and coarse app/device details to the developer; projects, lyrics, saves and audio never leave the device | [docs/feedback.md](docs/feedback.md), [privacy policy](https://muzician.bytebakehouseinc.xyz/privacy) |
 
 ## Project Structure
@@ -65,6 +65,7 @@ lib/
     hum_pcm_framer.dart       ← Pure PCM16 → PitchFrame windowing (no microphone needed to test)
     timbre_synth.dart         ← Organ / synth lead / bell sample renderers
   ui/
+    action_sheet.dart         ← The sheet for the actions of an object
     library_sheet.dart        ← Sheet and header every Library opens in
     save_browser_panel.dart   ← The Library: search, cards by folder, details, Organise
     core/                     ← Shared dialogs and info panels
@@ -74,6 +75,7 @@ lib/
     piano_roll/               ← Note editor and hum-to-MIDI
     songwriter/               ← Section, chord, lyric, melody, drum, strum, and audio writing
     save_system/              ← Save system barrel export
+    settings/                 ← Settings screen
 docs/
   fretboard.md
   piano.md
@@ -96,7 +98,7 @@ docs/
 
 - **View modes:** Both fretboard and piano offer **Full** (all note labels) and **Solo** (selected positions only), independently of Chord/Free input. Serialized values remain `exact` / `exactFocus` for compatibility. See [lib/features/fretboard/fretboard.dart](lib/features/fretboard/fretboard.dart) and [lib/features/piano/piano_keyboard.dart](lib/features/piano/piano_keyboard.dart).
 
-- **Appearance:** Settings → **Appearance** offers **Studio Flow · Mint** (default) and **Studio Flow · Lime**. The choice is saved on this device and applies to Fretboard, Piano, Piano Roll, Writer, and shared panels.
+- **Appearance:** Settings → **Appearance** offers **Studio Flow · Lime** (default) and **Studio Flow · Mint**. The choice is saved on this device and applies to Fretboard, Piano, Piano Roll, Writer, and shared panels. On Android and iOS the app icon follows it; see [docs/app_icon.md](docs/app_icon.md).
 
 
 ## Running the App

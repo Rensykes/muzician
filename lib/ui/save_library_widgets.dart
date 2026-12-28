@@ -10,7 +10,7 @@ import '../theme/studio_theme.dart';
 import 'save_previews/save_preview_thumbnail.dart';
 
 /// Icon of Writer in the app navigation, reused to mark linked saves.
-const IconData libraryWriterIcon = Icons.edit_outlined;
+const IconData libraryWriterIcon = Icons.article_outlined;
 
 /// Everything a card, a row or the detail shows about a save.
 class SaveDescription {

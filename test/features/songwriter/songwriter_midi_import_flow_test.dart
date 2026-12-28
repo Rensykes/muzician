@@ -14,6 +14,8 @@ import 'package:muzician/store/songwriter_store.dart';
 import 'package:muzician/store/writer_save_sync_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../support/writer_actions.dart';
+
 class _MemoryStorage implements WriterSaveSyncStorage {
   final values = <String, String>{};
 
@@ -151,9 +153,7 @@ void main() {
   }
 
   Future<void> tapImportAndWaitFor(WidgetTester tester, Finder finder) async {
-    await tester.tap(find.byKey(const Key('writerMenuButton')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('writerMenuTile_import')));
+    startWriterImport(tester);
     for (var attempt = 0; attempt < 30; attempt++) {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 50)),
@@ -186,7 +186,7 @@ void main() {
     expect(
       shown,
       contains(
-        '5 of the file\'s 5 notes imported, in 2 lanes, 2 bars over 1 section.',
+        '5 of the file\'s 5 notes imported, in 2 tracks, 2 bars over 1 section.',
       ),
     );
     expect(shown, contains('tempo 1 time'));

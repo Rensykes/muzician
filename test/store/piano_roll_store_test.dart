@@ -16,6 +16,17 @@ void main() {
     expect(notifier.suggestedImportAnchorTick(), 6);
   });
 
+  test('the snap takes every value the menu offers', () {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final notifier = container.read(pianoRollProvider.notifier);
+
+    for (final ticks in [1, 2, 4, 8, 16, 32]) {
+      notifier.setSnapTicks(ticks);
+      expect(container.read(pianoRollProvider).snapTicks, ticks);
+    }
+  });
+
   test('setKey(null) clears an existing key', () {
     final container = ProviderContainer();
     addTearDown(container.dispose);

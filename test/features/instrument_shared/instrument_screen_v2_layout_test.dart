@@ -9,6 +9,9 @@ import 'package:muzician/features/piano/piano_keyboard.dart';
 import 'package:muzician/models/app_theme_variant.dart';
 import 'package:muzician/models/fretboard.dart';
 import 'package:muzician/store/fretboard_store.dart';
+import 'package:muzician/models/project_config.dart';
+import 'package:muzician/models/save_system.dart';
+import 'package:muzician/store/save_system_store.dart';
 import 'package:muzician/store/piano_store.dart';
 import 'package:muzician/theme/studio_theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -37,7 +40,6 @@ Widget _screen({
               ],
             )
           : null,
-      instrumentContext: guitar ? 'Standard tuning · Capo off' : '61 keys',
       board: GlassFrame(
         padding: const EdgeInsets.all(4),
         child: guitar
@@ -402,14 +404,15 @@ void main() {
     final theme = ValueNotifier(AppThemeVariant.flowMint);
     addTearDown(theme.dispose);
     container.read(pianoProvider.notifier).loadExactMidis([60]);
-    var saves = 0;
+    final saves = container.read(saveSystemProvider.notifier);
+    saves.selectProject(saves.createProject('Song', const ProjectConfig())!);
     await _pumpScreen(
       tester,
       container,
       size: const Size(390, 844),
       guitar: false,
       theme: theme,
-      onSave: () => saves++,
+      onSave: () => fail('Save idea opened the Library.'),
     );
     await tester.tap(find.byKey(const Key('instrumentSelectionActions')));
     await tester.pumpAndSettle();
@@ -419,7 +422,7 @@ void main() {
       size: const Size(844, 390),
       guitar: false,
       theme: theme,
-      onSave: () => saves++,
+      onSave: () => fail('Save idea opened the Library.'),
     );
     expect(find.byKey(const Key('instrumentSelectionSheet')), findsOneWidget);
     await tester.tap(find.byTooltip('Close selection details'));
@@ -427,7 +430,10 @@ void main() {
     expect(find.byKey(const Key('instrumentSelectionSheet')), findsNothing);
     await tester.tap(find.byKey(const Key('instrumentSaveIdea')));
     await tester.pumpAndSettle();
-    expect(saves, 1);
+    await tester.tap(find.byKey(const Key('libraryNameConfirm')));
+    await tester.pumpAndSettle();
+    final idea = container.read(saveSystemProvider).saves.single;
+    expect(idea.snapshot, isA<PianoSnapshot>());
     expect(container.read(pianoProvider).selectedNotes, ['C']);
     expect(tester.takeException(), isNull);
   });

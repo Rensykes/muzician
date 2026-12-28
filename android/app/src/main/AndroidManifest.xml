@@ -1,13 +1,18 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Recording is optional: without this, Google Play hides the app from
+         devices that have no microphone. -->
+    <uses-feature
+        android:name="android.hardware.microphone"
+        android:required="false" />
     <application
-        android:label="muzician"
+        android:label="Muzician"
         android:name="${applicationName}"
         android:icon="@mipmap/launcher_icon">
         <activity
-            android:name=".MainActivity"
-            android:exported="true"
+            android:name=".MuzicianActivity"
+            android:exported="false"
             android:launchMode="singleTop"
             android:taskAffinity=""
             android:theme="@style/LaunchTheme"
@@ -22,11 +27,38 @@
               android:name="io.flutter.embedding.android.NormalTheme"
               android:resource="@style/NormalTheme"
               />
+        </activity>
+        <!-- The launcher opens one of these two entries, one icon per theme;
+             AppIcon.kt keeps exactly one enabled. The Lime entry carries the
+             name the activity had in 2.0.0, so icons already on a home screen
+             still open the app after the update: never rename it. Both lead to
+             the app through LauncherActivity, which says why. -->
+        <activity
+            android:name=".LauncherActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.NoDisplay" />
+        <activity-alias
+            android:name=".MainActivity"
+            android:targetActivity=".LauncherActivity"
+            android:exported="true"
+            android:icon="@mipmap/launcher_icon">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
-        </activity>
+        </activity-alias>
+        <activity-alias
+            android:name=".MainActivityMint"
+            android:targetActivity=".LauncherActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/launcher_icon_mint">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

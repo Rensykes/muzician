@@ -50,9 +50,13 @@ class SaveLibraryGroup {
 /// it also lists the saves its blocks link to. A linked save kept directly in
 /// the project is listed under its sections only, not again as unfiled.
 /// Folders with nothing to show are left out unless [includeEmpty].
+///
+/// Without a [rootFolderId] every top-level folder is listed, [firstFolderId]
+/// and what is in it before the others.
 List<SaveLibraryGroup> buildSaveLibrary(
   SaveSystemState state, {
   required String? rootFolderId,
+  String? firstFolderId,
   required bool Function(SaveEntry save) accepts,
   bool includeEmpty = false,
 }) {
@@ -86,7 +90,11 @@ List<SaveLibraryGroup> buildSaveLibrary(
   }
 
   if (rootFolderId == null) {
-    for (final folder in children[null] ?? const <SaveFolder>[]) {
+    final top = children[null] ?? const <SaveFolder>[];
+    for (final folder in [
+      ...top.where((folder) => folder.id == firstFolderId),
+      ...top.where((folder) => folder.id != firstFolderId),
+    ]) {
       visit(folder, [folder.name], null);
     }
   } else {

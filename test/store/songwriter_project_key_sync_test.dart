@@ -8,7 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  test('project key sync recomputes Writer Roman numerals without history', () {
+  test('project key sync recomputes Roman numerals, not an undo step', () {
     final container = ProviderContainer();
     addTearDown(container.dispose);
     final writer = container.read(songwriterProvider.notifier);
@@ -32,6 +32,7 @@ void main() {
       ),
     );
 
+    final steps = writer.undoCount;
     writer.syncProjectConfig(
       tempo: 120,
       beatsPerBar: 4,
@@ -49,6 +50,6 @@ void main() {
         .blocks
         .single;
     expect(block.romanNumeral, 'IV');
-    expect(writer.canUndo, isFalse);
+    expect(writer.undoCount, steps);
   });
 }

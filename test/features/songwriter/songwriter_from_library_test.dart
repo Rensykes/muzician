@@ -8,6 +8,8 @@ import 'package:muzician/models/songwriter.dart';
 import 'package:muzician/schema/rules/songwriter_rules.dart';
 import 'package:muzician/store/songwriter_store.dart';
 
+import '../../support/writer_tracks.dart';
+
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
@@ -29,8 +31,8 @@ void main() {
     await tester.tap(find.text('·').first);
     await tester.pumpAndSettle();
 
-    // The add menu now surfaces "Add from library" directly as a menu action.
-    expect(find.byKey(const Key('barActionAddLibrary')), findsOneWidget);
+    await tapWriterKey(tester, 'barActionAddChord');
+    expect(find.byKey(const Key('fromLibraryButton')), findsOneWidget);
   });
 
   test('addLibraryBlockAt inserts a save block at the given bar', () {

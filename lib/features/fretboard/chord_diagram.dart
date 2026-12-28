@@ -1,5 +1,7 @@
-/// ChordDiagram – compact CustomPainter chord diagram showing 6 strings × 4 frets.
+/// ChordDiagram – compact CustomPainter chord diagram showing 6 strings × 4 frets (more for a wider shape).
 library;
+
+import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
@@ -13,15 +15,11 @@ const double _mr = 12;
 const double _mt = 22;
 const double _mb = 6;
 const int _strings = 6;
-const int _slots = 4;
+const int _minSlots = 4;
 final double _sg = (_svgW - _ml - _mr) / (_strings - 1);
-final double _fg = (_svgH - _mt - _mb) / _slots;
 
 double _colX(int col) => _ml + col * _sg;
 int _stringToCol(int stringIndex) => _strings - 1 - stringIndex;
-double _wireY(int slot) => _mt + slot * _fg;
-double _dotY(int fret, int displayBase) =>
-    _mt + (fret - displayBase) * _fg + _fg / 2;
 
 class ChordDiagram extends StatelessWidget {
   final ChordVoicing voicing;
@@ -112,6 +110,13 @@ class _ChordDiagramPainter extends CustomPainter {
     canvas.translate((size.width - _svgW) / 2, (size.height - _svgH) / 2);
     final displayBase = voicing.baseFret < 1 ? 1 : voicing.baseFret;
     final isOpen = voicing.baseFret <= 1;
+    // Four frets, or as many as a wider shape needs to show every note.
+    final slots = voicing.positions.fold(
+      _minSlots,
+      (most, fret) => math.max(most, (fret ?? 0) - displayBase + 1),
+    );
+    final fg = (_svgH - _mt - _mb) / slots;
+    double wireY(int slot) => _mt + slot * fg;
 
     // Fret label
     if (!isOpen) {
@@ -126,15 +131,15 @@ class _ChordDiagramPainter extends CustomPainter {
         ),
         textDirection: TextDirection.ltr,
       )..layout();
-      tp.paint(canvas, Offset(_ml - 2 - tp.width, _wireY(0)));
+      tp.paint(canvas, Offset(_ml - 2 - tp.width, wireY(0)));
       tp.dispose();
     }
 
     // Fret wires
-    for (int i = 0; i <= _slots; i++) {
+    for (int i = 0; i <= slots; i++) {
       canvas.drawLine(
-        Offset(_ml, _wireY(i)),
-        Offset(_ml + (_strings - 1) * _sg, _wireY(i)),
+        Offset(_ml, wireY(i)),
+        Offset(_ml + (_strings - 1) * _sg, wireY(i)),
         Paint()
           ..color = (i == 0 && isOpen)
               ? const Color(0xFFCBD5E1)
@@ -147,8 +152,8 @@ class _ChordDiagramPainter extends CustomPainter {
     // String lines
     for (int col = 0; col < _strings; col++) {
       canvas.drawLine(
-        Offset(_colX(col), _wireY(0)),
-        Offset(_colX(col), _wireY(_slots)),
+        Offset(_colX(col), wireY(0)),
+        Offset(_colX(col), wireY(slots)),
         Paint()
           ..color = Colors.white.withValues(alpha: colors.isStudio ? .5 : 0.20)
           ..strokeWidth = 0.75,
@@ -193,8 +198,8 @@ class _ChordDiagramPainter extends CustomPainter {
         tp.paint(canvas, Offset(cx - tp.width / 2, _mt - 7 - tp.height));
       } else {
         // Fretted dot
-        final cy = _dotY(fret, displayBase);
-        if (cy < _mt - _fg / 2 || cy > _wireY(_slots) + _fg / 2) continue;
+        final cy = wireY(fret - displayBase) + fg / 2;
+        if (cy < _mt) continue;
         final fill =
             (rootNote != null &&
                 si < openNotes.length &&
@@ -206,7 +211,7 @@ class _ChordDiagramPainter extends CustomPainter {
         final label = _labelFor(si);
         canvas.drawCircle(
           Offset(cx, cy),
-          _fg * (label == null ? 0.32 : 0.42),
+          fg * (label == null ? 0.32 : 0.42),
           Paint()..color = fill,
         );
         if (label != null) {
