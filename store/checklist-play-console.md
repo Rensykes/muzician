@@ -1,12 +1,13 @@
 # Cosa resta da fare in Play Console
 
-I passi sono in ordine. Niente è stato caricato: li fai tu, o li fa Claude quando dai l'ok.
+**Stato (28 dicembre 2026):** test chiuso in revisione. Restano: esito della revisione, link YouTube, 12 tester per 14 giorni per la produzione. Stato di trader dichiarato il 28 dicembre: non-trader (da cambiare prima di attivare qualsiasi pagamento).
 
-## 1. Prepara la versione nuova dell'app
+I passi sono in ordine. La build è caricata; scheda, video e test li fai tu, o li fa Claude quando dai l'ok.
 
-- [ ] Unisci i menu nuovi e le icone Lime. Le immagini e il video mostrano quella versione, quindi l'app pubblicata deve essere la stessa.
-- [ ] Prima di creare il pacchetto, sistema le tre cose del punto 7.
-- [ ] Crea un AAB nuovo. Quello già caricato (2.0.0, codice 74) è di prima dei menu nuovi: il codice deve essere **più alto di 74**.
+## 1. Versione nuova dell'app
+
+- [x] Menu nuovi e icone Lime uniti in `main` (PR 73).
+- [x] AAB nuovo: build **77** sul test interno, come bozza (28 dicembre 2026).
 
 ## 2. Carica il video su YouTube
 
@@ -16,33 +17,20 @@ I passi sono in ordine. Niente è stato caricato: li fai tu, o li fa Claude quan
 - [ ] Contenuto **non** per bambini, senza limiti di età, incorporamento permesso, **monetizzazione spenta**.
 - [ ] Copia il link normale del video, senza il minuto di partenza.
 
-## 3. Cambia la scheda in inglese
+## 3. Scheda inglese e italiana (in bozza, 28 dicembre 2026)
 
-Play Console → **Cresci** → **Presenza sullo Store** → **Scheda dello Store principale**.
+- [x] Testi inglesi, icona, grafica in evidenza e screenshot di telefono e tablet caricati.
+- [x] Traduzione **Italiano (it-IT)** con nome e descrizioni.
+- [ ] Aggiungi il link del video di YouTube.
+- [x] Scheda salvata, pronta in **Panoramica della pubblicazione**.
 
-| Campo | Cosa mettere |
-|---|---|
-| Descrizione breve e completa | I due testi di [listing-en.md](listing-en.md) |
-| Icona | `graphics/icon-512.png` |
-| Grafica in evidenza | `graphics/feature-graphic-1024x500.png` |
-| Video | Il link di YouTube |
-| Screenshot del telefono | Gli 8 file di `screenshots/phone/`, nell'ordine dei numeri |
-| Tablet da 7 pollici | I 4 file di `screenshots/tablet-7in/` |
-| Tablet da 10 pollici | I 4 file di `screenshots/tablet-10in/` |
+## 4. Dove sta la scheda
 
-- [ ] Togli le immagini vecchie prima di salvare.
+Play Console → **Grow users** → **Store listings** → **Default store listing**.
 
-## 4. Aggiungi l'italiano
+## 5. Dichiarazione sull'intelligenza artificiale (fatta)
 
-- [ ] Nella stessa pagina: **Gestisci traduzioni** → aggiungi **Italiano (it-IT)**.
-- [ ] Incolla i due testi di [listing-it.md](listing-it.md). Per le immagini Google usa quelle inglesi.
-
-## 5. Controlla la dichiarazione sull'intelligenza artificiale
-
-La scelta attuale è «Don't label assets», fatta con l'icona vecchia.
-
-- [ ] L'icona nuova (la nota con il cappello) sembra creata con l'intelligenza artificiale. **Se è così, cambia la scelta** e segna l'icona e la grafica in evidenza, che usa lo stesso disegno.
-- [ ] Screenshot e video sono riprese vere dell'app con un titolo sopra: non vanno segnati.
+- [x] Icona e grafica in evidenza segnate come create o modificate con l'IA (28 dicembre 2026). Screenshot e video no.
 
 ## 6. Ricontrolla «Sicurezza dei dati»
 
@@ -56,20 +44,18 @@ Da decidere:
 
 - [ ] Insieme al feedback partono versione dell'app e di Android, e la libreria di Google aggiunge il modello del telefono. Per prudenza puoi aggiungere **Informazioni sulle app e prestazioni → Diagnostica**: raccolto, facoltativo, non condiviso.
 
-## 7. Tre correzioni consigliate prima dell'AAB
+## 7. Correzioni prima dell'AAB (fatte)
 
-- [ ] **Privacy.** La pagina pubblicata non parla del permesso del microfono né del modello del telefono. Testo pronto:
-
-  > **Microphone.** Muzician asks for the microphone only when you start the Hum recorder or record an audio track. The sound is used on your device, to write the notes or to keep your take, and is never sent anywhere.
-  >
-  > **Technical details.** When you send feedback, the Google library that delivers it also sends basic device details, such as the model, the system version and where the app was installed from.
-
-- [ ] **Dispositivi senza microfono.** Oggi l'app risulta richiederlo per forza e Google Play la nasconde a chi non ce l'ha. In `AndroidManifest.xml` serve `<uses-feature android:name="android.hardware.microphone" android:required="false" />`.
-- [ ] **Nome sotto l'icona.** Sul telefono si legge «muzician»: in `android:label` va scritto `Muzician`.
+- [x] **Privacy.** La pagina `https://www.bytebakehouseinc.xyz/muzician/privacy/` parla di microfono e modello del telefono. In Play Console va usato questo indirizzo. `web/privacy.html` ha lo stesso testo e va online con il prossimo deploy del sito.
+- [x] **Dispositivi senza microfono.** Il microfono non è più obbligatorio.
+- [x] **Nome sotto l'icona.** Ora è `Muzician`.
 
 ## 8. Avvia il test chiuso
 
-- [ ] **Test e release** → **Test** → **Test chiuso** → crea la release con l'AAB nuovo.
-- [ ] Aggiungi la lista dei tester: ne servono almeno 12, iscritti per 14 giorni di fila. Il test interno non conta.
-- [ ] Apri **Panoramica della pubblicazione** e premi **Invia per la revisione**. Le modifiche salvate finora non sono mai state inviate.
+- [x] Release con la build 77 sulla traccia **Closed testing - Alpha**, in bozza (28 dicembre 2026), con note in inglese e italiano.
+- [x] Paesi: tutti.
+- [x] Tester: lista «Test in house» assegnata.
+- [ ] Per la produzione servono almeno 12, iscritti per 14 giorni di fila (il test interno non conta). La lista «Test in house» ha 8 indirizzi.
+- [x] Anteprima confermata e dichiarazione sull'ID pubblicità compilata («No»).
+- [x] Inviate in revisione il 28 dicembre 2026 (15 modifiche, di solito entro 7 giorni).
 - [ ] Quando Google approva, manda ai tester il link di iscrizione.

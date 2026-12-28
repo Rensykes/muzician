@@ -46,6 +46,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- Privacy page: describes when the microphone is used and the technical details sent with feedback.
 - Library: redesigned for Fretboard, Piano, Piano Roll, drum loops and Writer saves. All the project's saves are listed at once under their folders, as cards with a chord box, keyboard, melody or drum preview; wide screens show folders, saves and details side by side, and going back to a narrow one shows every folder again. **Load** closes the Library. The list/grid switch and the previous/next arrows are gone.
 - Library: **Add to Writer** (previously **Use in Writer**) also works for saves inside project folders, not only at the project root.
 - Fretboard, Piano and Piano Roll: the **Scale** button is outlined and tinted while a scale is applied, and names it for screen readers.
