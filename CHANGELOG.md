@@ -42,6 +42,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Writer: **Play along** shows the strokes of the bar under Now and Next for a chord track with a rhythm, the one that sounds larger.
 - Writer: **Mixer**, in the Writer's menu, sets a track in the whole song: mute, volume and pan go to every section that has it, in one **Undo**. Where the sections differ it says **Mixed**, or in how many the track is muted, and changes nothing until you do. A section's Mixer can be widened to **Whole song**.
 - Writer: **Rename…** on a track of several sections gives the name to this section or to the whole song.
+- App icon: a new icon, the note with a wizard hat, and it follows the theme on Android and iOS: lime with **Studio Flow · Lime**, mint with **Studio Flow · Mint**. iOS says that the icon changed; Android changes it when you leave the app.
 
 ### Changed
 
@@ -108,6 +109,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Writer: the notice after an import and the list of saved chords say **Guitar** and **Library**, as the rest of the app does, instead of Fretboard and Harmony library.
 - Writer, Settings and imports speak of chords, tracks and guitar in the texts that still said Harmony, lanes and Fretboard. The *Harmony* tab beside **Voicings** is **Thirds**, what it offers.
 - Writer: voicings, saved chords and the melody's *Edit performance* use the icons of the Fretboard and Piano tabs.
+- Android, iOS, macOS, Windows and web: the installed icon and the splash screen are the lime ones, on a matching dark background; on Android the icon fills the shape the launcher gives it.
 
 ### Fixed
 

@@ -2,7 +2,7 @@
 name: Muzician Studio
 description: A touch-first songwriting workbench with interchangeable dark palettes.
 register: product
-default-theme: flowMint
+default-theme: flowLime
 status: implemented-refined
 ---
 
@@ -18,7 +18,7 @@ A guitarist or pianist writes during rehearsal in moderate/dim light, holding an
 
 ## Themes and semantic roles
 
-Settings → Appearance exposes two palettes, Studio Flow · Mint (default) and Studio Flow · Lime. They share behavior, composition and typeface and differ only in colour. Missing, unknown and retired preference values (`studio`, `studioMuzician`) resolve to Mint. `StudioPalette.isStudio` is false only for `StudioPalette.legacy`, the look of hosts mounted without an app theme. No system/light mode in this phase. Shared components resolve the nearest inherited palette so a dialog is not silently restyled by a global mutable singleton.
+Settings → Appearance exposes two palettes, Studio Flow · Lime (default) and Studio Flow · Mint. They share behavior, composition and typeface and differ only in colour. Missing and unknown preference values resolve to Lime; the retired `studio` and `studioMuzician` resolve to Mint. The app icon has one picture per palette (`assets/branding/`) and the splash is the Lime one on its own background, `#111112`; see [docs/app_icon.md](docs/app_icon.md). `StudioPalette.isStudio` is false only for `StudioPalette.legacy`, the look of hosts mounted without an app theme. No system/light mode in this phase. Shared components resolve the nearest inherited palette so a dialog is not silently restyled by a global mutable singleton.
 
 Studio Flow · Mint uses petrol `#10191C` with mint `#81EAC7` and amber `#FFCB83`. Studio Flow · Lime uses black `#0E0E10` with lime `#E4FA67` and peach `#FFAC85`. Both use flat backgrounds. In Writer, the Guitar Pro preview stacks on compact screens and splits into overview and import details on wide screens. A note-only section shows its material before **+ Add track**. Compact practice opens full screen without rotation; the instrument preview in Explore is independent of the saved performance target.
 

@@ -438,7 +438,7 @@ Stores app-wide preferences persisted to `SharedPreferences`:
 | `guitarTone` | `clean` | Device-local Clean or Distorted electric guitar, chosen in Settings (**Default guitar sound**) or in Fretboard's Sound menu; followed by the Writer's guitar tracks without a sound of their own and by older Melody lanes without one, and the sound a new guitar track starts with |
 | `showNoteLabels` | `true` | Render note-name text on instrument canvases |
 | `noteSpelling` | `sharps` | Global musical-label spelling; **Prefer flat note names** selects `flats` |
-| `themeVariant` | `flowMint` | Device-local `flowMint` or `flowLime` palette |
+| `themeVariant` | `flowLime` | Device-local `flowLime` or `flowMint` palette; the app icon follows it on Android and iOS ([app_icon.md](app_icon.md)) |
 | `humSensitivity` | `balanced` | Hum-to-MIDI pitch sensitivity preset |
 | `metronomeEnabled` | `true` | Click on every beat in the Writer and the Piano Roll; one switch, shown in Settings, the Writer menu and Roll setup |
 
@@ -447,11 +447,12 @@ its own must override `settingsProvider` with `SharedSettingsNotifier(app)`, as
 Writer's note editor does: a second `SettingsNotifier` starts from the defaults
 and its first change would store them over the user's preferences.
 
-Appearance and spelling are persisted in the existing settings JSON; missing or
-unknown theme values, including the retired `studio` and `studioMuzician`,
-select **Studio Flow · Mint**, and missing or unknown spelling values use
-Sharps. Settings → **Appearance** offers **Studio Flow · Mint** (default) and
-**Studio Flow · Lime**. The device-local theme applies
+Appearance and spelling are persisted in the existing settings JSON. Missing or
+unknown theme values select **Studio Flow · Lime**, the default; the retired
+`studio` and `studioMuzician` still select **Studio Flow · Mint**. Any change in
+Settings writes the whole JSON, so a device that ran an earlier version usually
+has `flowMint` stored and keeps it. Missing or unknown spelling values use
+Sharps. Settings → **Appearance** offers both themes. The device-local theme applies
 to Fretboard, Piano, Piano Roll, Writer, and shared panels. Theme selection is independent of project config
 and named Saves. Spelling is also a presentation preference: recognized chord
 summaries retain their quality and slash bass, while custom Save names, exact
