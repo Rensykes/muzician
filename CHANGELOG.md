@@ -113,6 +113,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- Android: the app is named **Muzician** under its icon, and devices without a microphone can install it from Google Play.
 - Writer: a chord added from the Fretboard or the Piano keeps the fingering or keys you selected, instead of getting a shape picked by Writer. **Play along** shows it, also after **Split bar**, and shows the shape picked for a chord in **Voicings** or the Library; shapes wider than four frets are drawn whole.
 - Writer: the tour no longer breaks on the narrowest phones (320 px).
 - Writer: changing the metronome or the hum sensitivity inside the note editor no longer resets the theme, note names and other settings to their defaults, and now applies to the whole app.

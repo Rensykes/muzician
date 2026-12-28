@@ -1,8 +1,13 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Recording is optional: without this, Google Play hides the app from
+         devices that have no microphone. -->
+    <uses-feature
+        android:name="android.hardware.microphone"
+        android:required="false" />
     <application
-        android:label="muzician"
+        android:label="Muzician"
         android:name="${applicationName}"
         android:icon="@mipmap/launcher_icon">
         <activity

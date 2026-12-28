@@ -67,3 +67,6 @@ skills-lock.json
 .github/skills/
 .github/AGENTS.md
 docs/design-exploration/
+
+# Store demo videos: kept on disk, not published
+store/video/
