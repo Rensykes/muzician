@@ -13,7 +13,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Writer: while playing, every track shows what is sounding: the playhead crosses melody, drum and strum rows, and the notes, hits and strokes of the moment light up. Pausing Play along keeps them in place.
 - Fretboard: 16 more tunings, now grouped as **Standard**, **Drop**, **Open** and **Alternate** in Setup: C#, C and B standard, Drop C#, A#, A and Double Drop D, Open Dm, E, Gm, A and C, DAEAC#E, CGDGBD, all fourths and New Standard. Guitar Pro tracks in these tunings now keep their string and fret.
 - Writer: preview Guitar Pro tracks before opening or practising, explore draft phrases on Piano or Fretboard, audition harmony ideas and save independent muted variations. Play along supports either phone orientation.
-- Appearance: **Studio Flow · Mint** and **Studio Flow · Lime**, two themes with a new layout and typeface for Writer, Fretboard, Piano, Piano Roll and Play along: one clear main action per screen, tracks drawn as note and drum previews, chord actions beside the chord, and a strip under the Piano keys that shows and moves the visible octaves. They replace Studio and Studio Muzician; Mint is the default.
+- Appearance: **Studio Flow · Mint** and **Studio Flow · Lime**, two themes with a new layout and typeface for Writer, Fretboard, Piano, Piano Roll and Play along: one clear main action per screen, tracks drawn as note and drum previews, chord actions beside the chord, and a strip under the Piano keys that shows and moves the visible octaves. They replace Studio and Studio Muzician; Lime is the default, and a theme you had already chosen stays.
 - Writer: a track can be moved up or down among the tracks of its kind, or to another section with **Move to section…** (refused when a block would fall past its end), and **Merge with next section…** joins two sections (the next section's bars go on this one's, with matching tracks fused and the rest passed over; refused when a repeat or an out-of-section block would be lost). **Move bars to new section…** leaves behind the tracks that have nothing in the moved interval. All safe with Undo.
 - Writer: sections can be **folded** by tapping their name, or all at once from the Writer menu — a folded section shows only its heading and a summary line, nothing is saved or lost, and playback reopens the section it enters; and **Move bars to new section…** moves a chosen interval of bars, with every track's chords, notes, patterns and lyrics, into a new section right after the original (blocks crossing a boundary are split there, an interval that would cut an audio clip or a repeating pattern is refused with the reason shown), so a long import without section marks can be broken into manageable sections. Both are safe with Undo.
 - Writer: **Play along** can follow any track: pick a Notes track to view it on Piano, Fretboard (a window of frets right of the nut around the sounding notes, with folded notes named) or Piano roll, or a Drums track as a read-only step sequencer that keeps the current column on screen; chord tracks keep the current/next chords.
@@ -42,6 +42,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Writer: **Play along** shows the strokes of the bar under Now and Next for a chord track with a rhythm, the one that sounds larger.
 - Writer: **Mixer**, in the Writer's menu, sets a track in the whole song: mute, volume and pan go to every section that has it, in one **Undo**. Where the sections differ it says **Mixed**, or in how many the track is muted, and changes nothing until you do. A section's Mixer can be widened to **Whole song**.
 - Writer: **Rename…** on a track of several sections gives the name to this section or to the whole song.
+- App icon: a new icon, the note with a wizard hat, and it follows the theme on Android and iOS: lime with **Studio Flow · Lime**, mint with **Studio Flow · Mint**. iOS says that the icon changed; Android changes it when you leave the app.
 
 ### Changed
 
@@ -108,6 +109,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Writer: the notice after an import and the list of saved chords say **Guitar** and **Library**, as the rest of the app does, instead of Fretboard and Harmony library.
 - Writer, Settings and imports speak of chords, tracks and guitar in the texts that still said Harmony, lanes and Fretboard. The *Harmony* tab beside **Voicings** is **Thirds**, what it offers.
 - Writer: voicings, saved chords and the melody's *Edit performance* use the icons of the Fretboard and Piano tabs.
+- Android, iOS, macOS, Windows and web: the installed icon and the splash screen are the lime ones, on a matching dark background; on Android the icon fills the shape the launcher gives it.
 
 ### Fixed
 

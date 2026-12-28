@@ -30,8 +30,8 @@ void main() {
     }
   });
 
-  test('theme variant defaults to Mint and both options round-trip', () {
-    expect(const AppSettings().themeVariant, AppThemeVariant.flowMint);
+  test('theme variant defaults to Lime and both options round-trip', () {
+    expect(const AppSettings().themeVariant, AppThemeVariant.flowLime);
 
     for (final variant in AppThemeVariant.values) {
       final restored = AppSettings.fromJson(
@@ -41,21 +41,24 @@ void main() {
     }
   });
 
-  test('missing, unknown, invalid, or retired theme variants become Mint', () {
+  test('missing, unknown or invalid theme variants become Lime', () {
     final cases = <Map<String, dynamic>>[
       {'noteVolume': 0.4},
       {'themeVariant': 'unknown', 'noteVolume': 0.7},
       {'themeVariant': 2, 'noteVolume': 0.35},
-      {'themeVariant': 'studio', 'noteVolume': 0.6},
-      {'themeVariant': 'studioMuzician', 'noteVolume': 0.7},
     ];
 
     for (final json in cases) {
       final restored = AppSettings.fromJson(json);
+      expect(restored.themeVariant, AppThemeVariant.flowLime);
+      expect(restored.noteVolume, json['noteVolume']);
+    }
+  });
+
+  test('retired theme variants stay Mint', () {
+    for (final name in ['studio', 'studioMuzician']) {
+      final restored = AppSettings.fromJson({'themeVariant': name});
       expect(restored.themeVariant, AppThemeVariant.flowMint);
-      if (json.containsKey('noteVolume')) {
-        expect(restored.noteVolume, json['noteVolume']);
-      }
     }
   });
 

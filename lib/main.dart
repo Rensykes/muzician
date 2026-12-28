@@ -25,6 +25,7 @@ import 'models/fretboard.dart' show FretboardInputMode, FretboardViewMode;
 import 'models/piano.dart' show PianoViewMode;
 import 'models/save_system.dart';
 import 'store/app_bootstrap.dart';
+import 'store/app_icon_sync.dart';
 import 'store/persisted_data_recovery_store.dart';
 import 'store/fretboard_store.dart';
 import 'store/piano_store.dart';
@@ -152,6 +153,8 @@ class _AppShellState extends ConsumerState<_AppShell> {
       return;
     }
 
+    // The icon follows the theme the user chose, known only from here on.
+    ref.read(appIconSyncProvider);
     // Audio preview is optional and can take longer than workspace hydration.
     unawaited(
       NotePlayer.instance.init().catchError((
