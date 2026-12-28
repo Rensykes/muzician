@@ -87,11 +87,12 @@ void _addF(
 void _selectNotes(
   ProviderContainer container, [
   List<String> notes = const ['C', 'E', 'G'],
+  List<(int, int)> cells = const [(4, 3), (3, 2), (2, 0)],
 ]) {
   final fretboard = container.read(fretboardProvider.notifier)
     ..setInputMode(FretboardInputMode.chord)
     ..clearSelectedNotes();
-  for (final (index, cell) in const [(4, 3), (3, 2), (2, 0)].indexed) {
+  for (final (index, cell) in cells.indexed) {
     fretboard.toggleCell(cell.$1, cell.$2, notes[index]);
   }
 }
@@ -186,6 +187,15 @@ void main() {
     expect(block.chordSymbol, 'C');
     expect(block.chordNotes, ['C', 'E', 'G']);
     expect(_saveOf(container, block).name, 'C');
+    // Played as it was on the neck, not with a shape Writer picks.
+    final native =
+        (_saveOf(container, block).snapshot as HarmonyChordSnapshot)
+                .instrumentState
+            as FretboardSnapshot;
+    expect(
+      {for (final cell in native.selectedCells) (cell.stringIndex, cell.fret)},
+      {(4, 3), (3, 2), (2, 0)},
+    );
     expect(added, 1);
     expect(find.text('Add to Writer'), findsNothing);
     expect(find.text('Added C · Verse, bar 2'), findsOneWidget);
@@ -255,7 +265,11 @@ void main() {
     _createProject(container);
     _addSection(container);
     final settings = container.read(settingsProvider.notifier);
-    _selectNotes(container, const ['D#', 'F#', 'A#']);
+    _selectNotes(
+      container,
+      const ['A#', 'D#', 'F#'],
+      const [(4, 1), (3, 1), (1, 7)],
+    );
     await _mount(
       tester,
       container,
@@ -338,6 +352,58 @@ void main() {
     final native = harmony.instrumentState as FretboardSnapshot;
     expect(native.inputMode, FretboardInputMode.chord);
     expect(native.selectedCells, hasLength(3));
+    await _flush(container);
+  });
+
+  testWidgets('a recognized chord replaces another with its own shape', (
+    tester,
+  ) async {
+    final container = await _newContainer();
+    _createProject(container);
+    final section = _addSection(container, bars: 1);
+    _addF(container, section);
+    _selectNotes(container);
+    await _mount(tester, container);
+
+    await _open(tester);
+    await _tap(tester, _bar(section.id, 0));
+    await _tap(tester, _confirm);
+
+    final harmony =
+        _saveOf(container, _blocks(container).single).snapshot
+            as HarmonyChordSnapshot;
+    expect(harmony.writerBlock.chordSymbol, 'C');
+    expect(
+      {
+        for (final cell
+            in (harmony.instrumentState as FretboardSnapshot).selectedCells)
+          (cell.stringIndex, cell.fret),
+      },
+      {(4, 3), (3, 2), (2, 0)},
+    );
+    await _flush(container);
+  });
+
+  testWidgets('a recognized piano chord keeps its keys', (tester) async {
+    final container = await _newContainer();
+    _createProject(container, instrument: HarmonyLaneInstrument.piano);
+    _addSection(container);
+    container.read(pianoProvider.notifier).loadExactMidis(const [52, 55, 72]);
+    await _mount(tester, container, binding: pianoBinding);
+
+    await _open(tester);
+    await _tap(tester, _confirm);
+
+    final harmony =
+        _saveOf(container, _blocks(container).single).snapshot
+            as HarmonyChordSnapshot;
+    expect(harmony.writerBlock.chordRootPc, 0);
+    expect(
+      (harmony.instrumentState as PianoSnapshot).selectedKeys.map(
+        (key) => key.midiNote,
+      ),
+      unorderedEquals([52, 55, 72]),
+    );
     await _flush(container);
   });
 

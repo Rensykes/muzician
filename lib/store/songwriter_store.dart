@@ -3809,13 +3809,16 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
   /// Harmony content with [chordSymbol] as its label and no inferred chord
   /// identity. Reusing a root Save promotes its existing entry in place.
   /// Otherwise, [snapshot] creates a save-lane placement and chord fields
-  /// create a recognized harmony-lane placement. When [replaceBlockId] is
+  /// create a recognized harmony-lane placement, played with the native shape
+  /// [voicing] when given and with one Writer picks otherwise. When
+  /// [replaceBlockId] is
   /// set, the stored source block is replaced in place so repeated placements
   /// keep their source ID, start, span, and lane repeat pattern.
   bool insertInstrumentSelectionAtBar({
     required String? sectionId,
     required int startBar,
     InstrumentSnapshot? snapshot,
+    InstrumentSnapshot? voicing,
     bool asExactHarmony = false,
     String? chordSymbol,
     String? chordQuality,
@@ -4084,7 +4087,13 @@ class SongwriterNotifier extends Notifier<SongwriterProjectSnapshot> {
       if (writerBlock == null || !_hasChordContent(writerBlock)) return false;
       final composite = _buildHarmonyChordSnapshot(
         writerBlock,
-        existing: candidate.embedded ?? source?.embedded,
+        existing: voicing != null && exactComposite == null
+            ? HarmonyChordSnapshot(
+                harmonyInstrument: selectedInstrument!,
+                writerBlock: writerBlock,
+                instrumentState: voicing,
+              )
+            : candidate.embedded ?? source?.embedded,
         instrument: selectedInstrument!,
       );
       if (composite == null) return false;

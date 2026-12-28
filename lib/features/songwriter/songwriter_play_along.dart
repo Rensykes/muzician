@@ -1819,6 +1819,12 @@ class _PlayAlongChords extends ConsumerWidget {
       numeral: preview.numeral,
       view: chordPreviewBarView(
         chord: preview,
+        voicing: attachedVoicingShape(
+          chord: preview,
+          voicings: chord.voicings,
+          saveState: saveState,
+          instrument: instrument,
+        ),
         instrument: instrument,
         spelling: spelling,
         tuning: fretboard.currentTuning,

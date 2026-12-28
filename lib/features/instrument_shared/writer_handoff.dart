@@ -154,6 +154,8 @@ List<WriterSource> _liveSources(
             sectionId: placement.sectionId,
             startBar: placement.startBar,
             snapshot: chord == null ? snapshot : null,
+            // A recognized chord keeps the shape it was played with.
+            voicing: chord == null ? null : snapshot,
             asExactHarmony: chord == null,
             chordSymbol: chord == null ? name : formatChordSymbol(chord),
             chordQuality: chord?.quality,

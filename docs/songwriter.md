@@ -1284,8 +1284,9 @@ Library-match scope is `getSavesInSubtree(folders, saves, selectedProjectId)`.
 filled in, so a recognized chord takes two taps:
 
 - **What**: the recognized chords, best first, and **Exact notes**. A detected
-  chord keeps its symbol, root, quality and pitch names; Writer picks its
-  voicing. **Exact notes** keeps the full instrument snapshot and the chosen
+  chord keeps its symbol, root, quality and pitch names, and the shape selected
+  on the instrument (`insertInstrumentSelectionAtBar(voicing:)`): its strings
+  and frets, or its keys. **Exact notes** keeps the full instrument snapshot and the chosen
   name, needs no recognized chord, has no symbolic identity and appears in the
   Library; **Change chord** replaces it.
 - **Where**: the section and the chord track, both as menus (a single matching

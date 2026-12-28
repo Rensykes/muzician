@@ -67,10 +67,11 @@ accessibility action.
 **Add to Writer**, on the Fretboard and the Piano, puts the selected chord in the
 song; on the Roll it puts the whole phrase, notes and timing unchanged. One sheet
 opens with the section, the track and the first free bars already filled in, so
-one more tap adds it. You stay on the instrument, and the notice offers **Open
-Writer**. A saved idea has the same action in the Library, also from **Versions** ›
-**Section blocks** in the Writer. A taken bar says what it holds; only a chord can
-be replaced, and the button then says so (*Replace bar 4*).
+one more tap adds it. A chord keeps the fingering, or the keys, you selected. You
+stay on the instrument, and the notice offers **Open Writer**. A saved idea has
+the same action in the Library, also from **Versions** › **Section blocks** in
+the Writer. A taken bar says what it holds; only a chord can be replaced, and the
+button then says so (*Replace bar 4*).
 
 ### Preview a bar's chord
 
@@ -447,7 +448,10 @@ of the header's second row, at every size.
 
 - The panel is a flat band across the Writer. **Now** shows the chord being
   played large, with its Roman numeral and the shape the bar plays (as in
-  *Preview a bar's chord*); under it a strip of beat marks follows the bar,
+  *Preview a bar's chord*): the fingering it was added with from the Fretboard
+  or the Library. A shape picked for the chord in **Voicings** or its
+  **Library** tab is shown instead, while it has the chord's notes, and the
+  parts of a split bar keep the bar's shape until you **Change** them. Under it a strip of beat marks follows the bar,
   lighting each beat as it sounds and cut where a chord of a split bar
   changes. **Next** shows the following chord smaller, dimmed, with the beats
   left before the change (**End** after the last chord); on the last beat

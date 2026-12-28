@@ -28,6 +28,7 @@ class PlayAlongChord {
     required this.lane,
     required this.block,
     this.segment,
+    this.voicings = const [],
   });
 
   final int startTick;
@@ -42,6 +43,10 @@ class PlayAlongChord {
 
   /// The sub-bar chord of an imported bar; null for a whole-block chord.
   final ChordSegment? segment;
+
+  /// The voicings attached to the chord's bar (from **Voicings** or the
+  /// Library), whose shape play-along draws before the bar's own.
+  final List<SongBlock> voicings;
 }
 
 /// The chord sounding at a tick, the one after it, and how far away it is.
@@ -84,8 +89,30 @@ List<PlayAlongChord> playAlongTimeline(
     final blocks = [
       ...tileLaneBlocks(lane, sectionLengthBars: section.lengthBars),
     ]..sort((a, b) => a.startBar.compareTo(b.startBar));
+    final voicings = [
+      for (final candidate in section.lanes)
+        if (candidate.kind == SongLaneKind.save &&
+            saveAnchorLane(section, candidate)?.id == lane.id)
+          ...tileLaneBlocks(candidate, sectionLengthBars: section.lengthBars),
+    ];
+    List<SongBlock> voicingsAt(int bar) => [
+      for (final voicing in voicings)
+        if (bar >= voicing.startBar && bar < voicing.endBar) voicing,
+    ];
     for (final block in blocks) {
       if (block.isSilent) continue;
+      // A repeated chord keeps the voicing of the bar it repeats.
+      final source = lane.blocks
+          .where((candidate) => candidate.id == block.id)
+          .firstOrNull;
+      List<SongBlock> voicingsFrom(int localTick) {
+        final offset = localTick ~/ measureTicks;
+        final here = voicingsAt(block.startBar + offset);
+        return here.isNotEmpty || source == null
+            ? here
+            : voicingsAt(source.startBar + offset);
+      }
+
       final blockStart = (pass.globalStartBar + block.startBar) * measureTicks;
       final blockEnd = _min(
         (pass.globalStartBar + block.endBar) * measureTicks,
@@ -116,6 +143,7 @@ List<PlayAlongChord> playAlongTimeline(
                 lane: last.lane,
                 block: last.block,
                 segment: last.segment,
+                voicings: last.voicings,
               ),
             );
             continue;
@@ -129,6 +157,7 @@ List<PlayAlongChord> playAlongTimeline(
               lane: lane,
               block: block,
               segment: segment,
+              voicings: voicingsFrom(segment.startTick),
             ),
           );
         }
@@ -143,6 +172,7 @@ List<PlayAlongChord> playAlongTimeline(
           repeatIndex: pass.repeatIndex,
           lane: lane,
           block: block,
+          voicings: voicingsFrom(0),
         ),
       );
     }
