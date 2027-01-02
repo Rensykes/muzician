@@ -114,6 +114,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- Android 13 and later: the splash screen follows the theme like the app icon, instead of always showing the Lime one.
 - Android: the app is named **Muzician** under its icon, and devices without a microphone can install it from Google Play.
 - Writer: a chord added from the Fretboard or the Piano keeps the fingering or keys you selected, instead of getting a shape picked by Writer. **Play along** shows it, also after **Split bar**, and shows the shape picked for a chord in **Voicings** or the Library; shapes wider than four frets are drawn whole.
 - Writer: the tour no longer breaks on the narrowest phones (320 px).

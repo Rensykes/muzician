@@ -37,8 +37,17 @@ entry is disabled, so the app would close at each change, with any song that
 exists only in memory. Through `LauncherActivity` the app has a task of its own
 and the change does not touch it.
 
-The recents screen and the splash of Android 12 and later show the icon of the
-application, Lime with both themes.
+The recents screen shows the icon of the application, Lime with both themes.
+
+### Splash
+
+From Android 13 the splash follows the theme: `MuzicianActivity` gives the
+system `LaunchThemeMint` (`values-v31/splash_mint.xml`) or `LaunchTheme`, which
+it keeps for the next launches. It applies as soon as the app learns the theme,
+so the launch after a change already shows it.
+
+Everywhere else the splash is a static resource and stays Lime: Android 12 and
+older, and iOS, where the launch screen cannot be changed by the app.
 
 The choice survives updates and `adb install -r`. `flutter run` starts
 `.MainActivity`, so it cannot open the app on a device left on Mint: choose Lime
@@ -64,5 +73,4 @@ It needs macOS and writes the icons of every platform and the splash:
   Android stays off there, or it would overwrite the adaptive icons.
 - `flutter_native_splash` makes the splash. Its colour in `pubspec.yaml` is the
   background of the Lime picture, and the script stops when they differ. From
-  Android 12 the system splash shows the Lime launcher icon instead of that
-  picture.
+  Android 12 the system splash shows a launcher icon instead of that picture.

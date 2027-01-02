@@ -1,5 +1,6 @@
 package io.bytebakehouse.muzician
 
+import android.os.Build
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -15,11 +16,23 @@ class MuzicianActivity : FlutterActivity() {
         ).setMethodCallHandler { call, result ->
             if (call.method == "setIcon") {
                 iconTheme = call.arguments as? String
+                iconTheme?.let(::showSplash)
                 result.success(null)
             } else {
                 result.notImplemented()
             }
         }
+    }
+
+    /**
+     * Picks the splash of the next launches, which Android keeps. Before
+     * Android 13 an app cannot, and the splash stays Lime.
+     */
+    private fun showSplash(theme: String) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        splashScreen.setSplashScreenTheme(
+            if (theme == "flowMint") R.style.LaunchThemeMint else R.style.LaunchTheme,
+        )
     }
 
     /**
