@@ -39,19 +39,22 @@ and the change does not touch it.
 
 The recents screen shows the icon of the application, Lime with both themes.
 
-### Splash
-
-From Android 13 the splash follows the theme: `MuzicianActivity` gives the
-system `LaunchThemeMint` (`values-v31/splash_mint.xml`) or `LaunchTheme`, which
-it keeps for the next launches. It applies as soon as the app learns the theme,
-so the launch after a change already shows it.
-
-Everywhere else the splash is a static resource and stays Lime: Android 12 and
-older, and iOS, where the launch screen cannot be changed by the app.
-
 The choice survives updates and `adb install -r`. `flutter run` starts
 `.MainActivity`, so it cannot open the app on a device left on Mint: choose Lime
 and leave the app once, or uninstall it first.
+
+### Splash
+
+From Android 13 the splash follows the theme: `MuzicianActivity` gives the
+system `LaunchThemeLime` or `LaunchThemeMint` (`values-v31/splash_themes.xml`),
+which it keeps for the next launches. It applies as soon as the app learns the
+theme, so the launch after a change already shows it. The very first launch
+after an install shows the background alone.
+
+On Android 12 and older and on iOS the splash is a static resource, so it has no
+picture: only the Lime dark background, which goes with either icon. Android 12
+would show the launcher icon by itself, hence the transparent
+`assets/branding/splash-none.png`. The web keeps the Lime note, like its icon.
 
 ## Changing the pictures
 
@@ -71,6 +74,6 @@ It needs macOS and writes the icons of every platform and the splash:
   cuts the hat or the notes.
 - `flutter_launcher_icons` makes the Lime icons of iOS, web, macOS and Windows.
   Android stays off there, or it would overwrite the adaptive icons.
-- `flutter_native_splash` makes the splash. Its colour in `pubspec.yaml` is the
-  background of the Lime picture, and the script stops when they differ. From
-  Android 12 the system splash shows a launcher icon instead of that picture.
+- `flutter_native_splash` makes the splash: the background alone on Android and
+  iOS, the note on the web. Its colour in `pubspec.yaml` is the background of
+  the Lime picture, and the script stops when they differ.

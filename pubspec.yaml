@@ -56,16 +56,21 @@ flutter_launcher_icons:
     generate: true
     image_path: "assets/branding/icon-lime.jpg"
 
+# On Android and iOS the splash is the background alone: a picture there is
+# fixed, and the app icon follows the theme. Only the web, whose icon stays
+# Lime, shows the note. Android 13+ gets the themed splash from
+# values-v31/splash_themes.xml.
 flutter_native_splash:
   color: "#111112"
-  image: assets/branding/splash-lime.png
+  image_web: assets/branding/splash-lime.png
   android: true
   ios: true
   web: true
   color_dark: "#111112"
-  image_dark: assets/branding/splash-lime.png
+  image_dark_web: assets/branding/splash-lime.png
   android_12:
-    # No image: Android shows the launcher icon itself.
+    # A transparent image: without one Android shows the launcher icon.
+    image: assets/branding/splash-none.png
     color: "#111112"
     color_dark: "#111112"
   android_gravity: center

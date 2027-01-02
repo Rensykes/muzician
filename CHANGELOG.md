@@ -114,7 +114,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
-- Android 13 and later: the splash screen follows the theme like the app icon, instead of always showing the Lime one.
+- The splash screen no longer shows the Lime icon to someone whose app icon is Mint: on Android 13 and later it follows the theme, on iOS and older Android it is the dark background alone.
 - Android: the app is named **Muzician** under its icon, and devices without a microphone can install it from Google Play.
 - Writer: a chord added from the Fretboard or the Piano keeps the fingering or keys you selected, instead of getting a shape picked by Writer. **Play along** shows it, also after **Split bar**, and shows the shape picked for a chord in **Voicings** or the Library; shapes wider than four frets are drawn whole.
 - Writer: the tour no longer breaks on the narrowest phones (320 px).

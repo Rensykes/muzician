@@ -26,12 +26,12 @@ class MuzicianActivity : FlutterActivity() {
 
     /**
      * Picks the splash of the next launches, which Android keeps. Before
-     * Android 13 an app cannot, and the splash stays Lime.
+     * Android 13 an app cannot, and the splash is the background alone.
      */
     private fun showSplash(theme: String) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
         splashScreen.setSplashScreenTheme(
-            if (theme == "flowMint") R.style.LaunchThemeMint else R.style.LaunchTheme,
+            if (theme == "flowMint") R.style.LaunchThemeMint else R.style.LaunchThemeLime,
         )
     }
 
