@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The splash of each theme, picked by MuzicianActivity.kt; LaunchTheme
+         itself shows the background alone. A file of its own:
+         flutter_native_splash rewrites styles.xml. -->
+    <style name="LaunchThemeLime" parent="@style/LaunchTheme">
+        <item name="android:windowSplashScreenBackground">@color/launcher_icon_background</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@mipmap/launcher_icon</item>
+    </style>
+    <style name="LaunchThemeMint" parent="@style/LaunchTheme">
+        <item name="android:windowSplashScreenBackground">@color/launcher_icon_mint_background</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@mipmap/launcher_icon_mint</item>
+    </style>
+</resources>
